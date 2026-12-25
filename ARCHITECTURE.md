@@ -78,3 +78,13 @@ Technical check before a pitch: prepare unfamiliar examples in English, Tamil an
 ## Event checklist
 
 According to the [event page](https://www.sarvam.ai/year-end-hackathon) and [FAQ](https://www.sarvam.ai/year-end-hackathon/faq) checked 25 December 2026, the public project must use a Sarvam product. The progress update form is separate from final submission. Follow the organiser's Discord instructions and aim to submit on 29 December IST before the clock reaches 00:00 on 30 December. Keep private notes, credentials and test participants out of the public repository. The private demo site is separate from a competition submission.
+
+## Expiring links in the Docker edition
+
+The earlier file exchange keeps working offline. The Docker edition adds two Node listeners around the same React reader. The loopback author listener validates a share using the existing book packet parser, serializes only the supported fields, and sends the snapshot to a Rust relay. The recipient listener serves the reader and retrieves snapshots by token. It has no route for creating shares or invoking Sarvam. A React preview asks the recipient to import before writing to IndexedDB.
+
+The Rust service owns token generation, storage and expiry. A random UUID identifies each snapshot. Redis writes the payload with `SET key value NX EX 86400`, which sets expiry in the same operation and prevents overwriting a previous share. Redis has a 256 MB memory limit with no eviction. At capacity, creation fails and the sender can use file exchange. Restarting Redis discards temporary shares. [Redis SET reference](https://redis.io/docs/latest/commands/set/)
+
+The Node gateway and the Rust service both limit the request body to the existing 30 MB packet limit. Axum's Bytes extractor has a configurable body limit. Node limits concurrent share requests and streams successful retrievals to the recipient. Redis and the relay are reachable only on the internal Compose network. [Axum request body limits](https://docs.rs/axum/latest/axum/extract/struct.DefaultBodyLimit.html)
+
+Compose waits for Redis to pass its ping check before starting the relay. The author HTTP health check and the exchange smoke test cover different stages of readiness. The smoke test exercises the real services and shortens the TTL of its own fixture to verify the expired-link response. [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)

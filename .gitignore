@@ -10,3 +10,5 @@ node_modules/
 portable/
 *.marginbook
 dist/ui.js
+
+relay/target/

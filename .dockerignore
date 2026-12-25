@@ -1,0 +1,9 @@
+**
+!package*.json
+!dist
+!dist/**
+!src
+!src/**
+!server.mjs
+**/.DS_Store
+dist/ui.js

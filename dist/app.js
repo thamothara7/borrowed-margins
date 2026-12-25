@@ -1,3 +1,4 @@
+import {ShareBook, SharedBook, mountShare} from '../src/share.jsx';
 import {sampleBook, sampleBookNote} from '../src/sample-book.js';
 import {paths} from '../src/icons.js';
 import {createReaderView} from '../src/reader.jsx';
@@ -24,9 +25,12 @@ async function init(){
   }catch{inMemory=true;state=seed()}
   render();
   if($('meta[name=local-server]')){
-    try{const res=await fetch('/api/status');if(res.ok && res.headers.get('content-type')?.includes('application/json'))ai=(await res.json()).available===true}catch{}
+    try{const res=await fetch('/api/status');if(res.ok && res.headers.get('content-type')?.includes('application/json')){const status=await res.json();ai=status.available===true;shareOrigin=status.shareOrigin||null}}catch{}
+    openIncomingLink();
+    window.addEventListener('hashchange',openIncomingLink);
   }
 }
+let unmountShare=null, shareOrigin=null;
 let commits=Promise.resolve();
 function save(){
   if(inMemory)return;
@@ -55,9 +59,10 @@ function stopMedia(){
   recSession++;
   if(recorder){recorder.onstop=null;clearInterval(recorder.tick);clearTimeout(recorder.timer);if(recorder.state!=='inactive')recorder.stop();recorder.stream.getTracks().forEach(t=>t.stop());recorder=null}
 }
-function close(){stopMedia();voice=null;draft=null;dlg.querySelectorAll('audio').forEach(a=>a.pause());dlg.close();dlg.innerHTML='';busy=false}
+function clearShare(){unmountShare?.();unmountShare=null}
+function close(){clearShare();stopMedia();voice=null;draft=null;dlg.querySelectorAll('audio').forEach(a=>a.pause());dlg.close();dlg.innerHTML='';busy=false}
 function modal(title,html,canClose=true){
-  stopMedia();dlg.querySelectorAll('audio').forEach(a=>a.pause());
+  clearShare();stopMedia();dlg.querySelectorAll('audio').forEach(a=>a.pause());
   dlg.innerHTML=`<div class="top"><h2 id="dialog-title">${title}</h2>${canClose?tool('close','close','Close'):''}</div>${html}`;
   if(!dlg.open)dlg.showModal();
   dlg.scrollTop=0;
@@ -307,21 +312,26 @@ function receiveBook({book:incoming,notes:incomingNotes}){
     hint(first);
   }
 }
-function shareBook(b){
-  const available=state.notes.map((note,index)=>({note,index})).filter(({note})=>
-    note.box==='outgoing' && note.anchor?.book===b.id);
-  modal('Share book',`<p>Download <b>${safe(b.title)}</b> and send the file to your friend. They can open it using <b>Import book</b>.</p>
-    <small>Anyone with the file can read its contents. Share only books you have permission to distribute.</small>
-    ${available.length?`<fieldset><legend>Include your notes</legend>${available.map(({note,index})=>
-      `<label class="share-choice"><input type="checkbox" name="share-note" value="${index}"><span>${note.audio?'Voice':'Text'} note · Scene ${note.anchor.page+1}<br>${safe(note.anchor.line.length>90?note.anchor.line.slice(0,90)+'…':note.anchor.line)}</span></label>`).join('')}</fieldset>`:''}
-    ${btn('downloadbook',ico('download')+'Download book','primary full',b.id)}`);
+function shareView(title,component,props){
+  modal(title,'<div id="share-view"></div>');
+  unmountShare=mountShare($('#share-view'),component,props);
 }
-function exportBook(b){
-  const selected=[...dlg.querySelectorAll('input[name=share-note]:checked')].map(box=>state.notes[Number(box.value)]);
-  const raw=bookPacket(b,selected);
-  const filename=b.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g,'-').slice(0,80).trim()||'book';
-  download(raw,filename+'.marginbook');
-  tell('Book file prepared for sharing.');
+function openIncomingLink(){
+  const match=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(location.hash);
+  if(match)shareView('Shared book',SharedBook,{token:match[1],onImport:shared=>{
+    receiveBook(shared);
+    history.replaceState(null,'',location.pathname+location.search);
+  }});
+}
+function shareBook(b){
+  shareView('Share book',ShareBook,{
+    book:b,notes:state.notes.filter(note=>note.box==='outgoing' && note.anchor?.book===b.id),
+    origin:shareOrigin,onDownload:raw=>{
+      const filename=b.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g,'-').slice(0,80).trim()||'book';
+      download(raw,filename+'.marginbook');
+      tell('Book file prepared for sharing.');
+    }
+  });
 }
 function practice(k){
   const n=state.notes[k],b=allBooks().find(b=>b.id===n.foundIn);
@@ -352,7 +362,7 @@ function prefs(){
   ${btn('night',ico(state.prefs.night?'sun':'moon')+(state.prefs.night?'Light page':'Dark page'),'outline full')+btn('close','Done','primary full')}`)
 }
 function privacy(){
-  modal('Storage & privacy',`<p>Stories, progress and notes live in this browser. Clearing site data can erase them. No accounts, automatic uploads or sync.</p>
+  modal('Storage & privacy',`<p>Stories, progress and notes live in this browser. Clearing site data can erase them. Creating a share link uploads the book and selected notes for up to 24 hours. Anyone with the link can import a copy.</p>
   <p>Sealing controls when a message appears. Anyone with the file or device can inspect it. Deleting here cannot recall another copy.</p>
   <p>${ai?'Sarvam is configured. Only explicit AI actions send audio, your message text or a finished pasted scene for processing.':'Local mode. The included stories use editorial tags. Sarvam tools appear only with a configured local server.'}</p>
   ${btn('reset','Erase local data','danger full')+btn('close','Close','textbtn full')}`)
@@ -411,7 +421,6 @@ async function action(a,v,el){
     case 'importbook':await importBook(el);break;
     case 'samplebook':receiveBook(readBookPacket(bookPacket(sampleBook,[sampleBookNote])));break;
     case 'share':shareBook(b);break;
-    case 'downloadbook':exportBook(b);break;
     case 'review':book=b;quiz=0;answers=[];showQuiz();break;
     case 'practice':practice(Number(v));break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
