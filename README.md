@@ -4,14 +4,14 @@ A reader can open a personal voice capsule when a scene echoes the sender's memo
 
 ## Try the reader
 
-Open the [live reader](https://thamothara7.github.io/borrowed-margins/) or download the [offline edition](https://thamothara7.github.io/borrowed-margins/Borrowed_Margins.html).
+Download the [offline reader](https://github.com/thamothara7/borrowed-margins/releases/download/v0.1.0/Borrowed_Margins.html) and open it in a current browser.
 
 1. On **Bookshelf**, choose **Import book → Try a sample book**. Open **The Window Seat** and finish its two scenes. The second scene reveals a fictional note pinned to a sentence.
 2. Select a sentence and choose **Add note to selection** to write a note or record a voice clip. The bookmark beside a paragraph pins the whole paragraph.
 3. Choose **Share book**, select the notes you want to send, and download the book file. To test the exchange, import it in a second browser profile.
 4. In **One More Tea**, finish the first three scenes to uncover the existing theme-based sample. Finish a story to try a short recall exercise.
 
-The live reader stores books, progress, and notes in your browser. It uses local mode. To try live Saaras transcription or Sarvam 105B suggestions, run the optional adapter below with your own key.
+The offline reader stores books, progress, and notes in your browser. To try live Saaras transcription or Sarvam 105B suggestions, run the optional adapter below with your own key.
 
 ## Run on a Mac
 
