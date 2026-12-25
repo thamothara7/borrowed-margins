@@ -35,14 +35,14 @@ Open [the local reader](http://127.0.0.1:4173). Stop it with Control+C. Run `npm
 
 ### Enable live Sarvam tools
 
-1. Follow the API key link in the [Sarvam event FAQ](https://www.sarvam.ai/year-end-hackathon/faq). Keep it private.
-2. Once, run `cp -n .env.example .env`. Open the local `.env` in your editor and add the value after `SARVAM_API_KEY=`. Keep this file outside `dist/`. Never commit it or paste the key into browser code, chat, a presentation or a recording.
-3. Restart `npm start` and reload the localhost reader. Open **Leave a note** and expand **Optional Sarvam tools**. A configured key makes the controls available. The first successful request verifies access.
-4. With your own consented test clip, choose **Transcribe**. Check Tamil words, amounts and English names. Correct the transcript. Use **Suggest moment**, check its quoted evidence, then accept or change the selected moment.
-5. For a second live route, add a short passage you wrote. With a theme capsule waiting, finish a scene and choose **Suggest with Sarvam**. Verify the evidence before choosing **Check notes**. When there is no relevant event, choose **Skip**. Only the current scene goes to this request.
-6. A failed call leaves manual placement available. If controls are missing, check that you opened the localhost URL after restarting. The [status route](http://127.0.0.1:4173/api/status) exposes only a boolean.
+1. Create an API subscription key in the [Sarvam Dashboard](https://indus.sarvam.ai/key-management) using the [authentication guide](https://docs.sarvam.ai/api-reference/authentication).
+2. Run `cp -n .env.example .env` once. Open the local `.env` in your editor and add the value after `SARVAM_API_KEY=`. Git ignores this file.
+3. Run `docker compose up --build --wait` and open the [author reader](http://localhost:4180). For the Node-only edition, restart `npm start` and open [the local reader](http://127.0.0.1:4173).
+4. Choose **Sarvam AI** in the footer, then **Test Saaras** and **Test Sarvam 105B**. A successful check displays a transcript or a suggested theme with evidence. The checks send a synthetic voice clip and a fictional scene and use API credits.
+5. Open **Leave a note → Optional Sarvam tools** to transcribe your own recording with Saaras or suggest a moment with 105B. Review the transcript and quoted evidence before saving. On an imported scene with a theme capsule waiting, **Suggest with Sarvam** can suggest a moment from that scene.
 
-The hosted preview and single-file edition run in local mode. Neither uses a subscription key. The Node service listens on the loopback interface only. Do not expose this development adapter to the internet.
+From the terminal, use `node scripts/check-sarvam.mjs` for Docker or `node scripts/check-sarvam.mjs http://127.0.0.1:4173` for the Node-only edition. The recipient, hosted preview and offline editions keep using manual placement. Only the local author server reads the subscription key.
+
 
 ## Import and share books
 
@@ -69,12 +69,12 @@ The file contains a readable copy of the imported text and any selected notes. R
 | `dist/app.js` | Dialogs, recording, playback, and local persistence |
 | `src/import-book.js`, `dist/exchange.js` | Book import and share files |
 | `dist/style.css` | Layout, typography, reader themes, breakpoints |
-| `server.mjs` | Optional speech and classification requests, local static server |
+| `server.mjs`, `sarvam.mjs` | Local server and optional Sarvam adapters |
 | `bundle.mjs` | Rebuild one-file portable HTML |
 | `test/reader.test.js` | Executable checks with simulated API transport |
 | `ARCHITECTURE.md` | Research, tradeoffs, data flows, UX and evaluation |
 | `field-test.csv` | Empty volunteer test sheet |
 
-Tests exercise the logic, exchange format, local HTTP interface and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, live Sarvam responses and effects on reading habits remain to be tested. CSS was checked at desktop and simulated phone widths. This is a prototype for the Read More Books track. Before submission demonstrate at least one real Sarvam call in the actual app.
+Tests exercise the logic, exchange format, local HTTP interface and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. The Sarvam connection checks need a configured key. CSS was checked at desktop and simulated phone widths. This is a prototype for the Read More Books track. Before submission demonstrate at least one real Sarvam call in the actual app.
 
 The story copy is original fiction. The three cover panels were generated for this project. The bundled Fraunces and DM Sans fonts are accompanied by their OFL notices in `dist/art/`.

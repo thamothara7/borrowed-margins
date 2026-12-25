@@ -85,7 +85,7 @@ test('105B adapter limits outbound content, checks literal evidence and ignores 
     const result=await sarvam('/api/theme',payload,'application/json','test-key',async(url,options)=>{
       assert(!options.body.includes('forbidden'));assert(!options.body.includes('நினைவிருக்கா'));
       assert.equal(url,'https://api.sarvam.ai/v2/chat/completions');
-      const body=JSON.parse(options.body);assert.equal(body.model,'sarvam-105b');assert.equal(body.response_format.type,'json_schema');
+      const body=JSON.parse(options.body);assert.equal(body.model,'sarvam-105b');assert.equal(body.reasoning_effort,'none');assert.equal(body.response_format.type,'json_schema');
       return Response.json({choices:[{message:{content:JSON.stringify({theme:'included',quote,extra:'hidden'})}}]});
     });
     assert.deepEqual(result.match,quote==='kept a seat'?{theme:'included',quote}:null);
@@ -93,6 +93,7 @@ test('105B adapter limits outbound content, checks literal evidence and ignores 
 });
 test('adapter errors cannot echo the key or upstream body',async()=>{
   await assert.rejects(sarvam('/api/transcribe',Buffer.from('stub'),'audio/mp4','test-key',async()=>new Response('test-key',{status:429})),e=>!e.message.includes('test-key')&&e.status===502);
+  await assert.rejects(sarvam('/api/transcribe',Buffer.from('stub'),'audio/mp4','test-key',async()=>new Response('test-key',{status:403})),e=>!e.message.includes('test-key')&&e.message.includes('Check the key'));
   await assert.rejects(sarvam('/api/theme',Buffer.from('{}'),'application/json','test-key'),e=>e.status===400);
 });
 async function withApp(key,fn){
@@ -123,4 +124,34 @@ test('no credential value is required in the browser source',async()=>{
     const s=await readFile('dist/'+file,'utf8');
     assert(!s.includes('SARVAM_API_KEY'));assert(!s.includes('api-subscription-key'));
   }
+});
+
+test('author connection checks send only built-in samples and report independent model access',async()=>{
+  const sent=[];
+  const app=createApp({apiKey:'test-key',transport:async(url,{body})=>{
+    sent.push(url);
+    if(body instanceof FormData){
+      const file=body.get('file');
+      assert.equal(file.type,'audio/mpeg');
+      assert(file.size>1000);
+      return Response.json({transcript:'There is room on the bus.'});
+    }
+    const request=JSON.parse(body);
+    const {text}=JSON.parse(request.messages.at(-1).content);
+    assert(text.includes('made room for me'));
+    return Response.json({choices:[{message:{content:JSON.stringify({theme:'included',quote:'made room for me'})}}]});
+  }});
+  await new Promise(ok=>app.listen(0,'127.0.0.1',ok));
+  const root='http://127.0.0.1:'+app.address().port;
+  const check=(model,origin=root,body)=>fetch(root+'/api/sarvam/check/'+model,{
+    method:'POST',headers:{Origin:origin,'X-BM-Request':'1'},body
+  });
+  try {
+    assert.equal((await check('saaras','https://example.test')).status,403);
+    assert.equal((await check('saaras',root,'private text')).status,413);
+    assert.equal(sent.length,0);
+    assert.deepEqual(await (await check('saaras')).json(),{transcript:'There is room on the bus.'});
+    assert.deepEqual(await (await check('105b')).json(),{match:{theme:'included',quote:'made room for me'}});
+    assert.equal(sent.length,2);
+  }finally{app.close()}
 });

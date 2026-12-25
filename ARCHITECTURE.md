@@ -88,3 +88,8 @@ The Rust service owns token generation, storage and expiry. A random UUID identi
 The Node gateway and the Rust service both limit the request body to the existing 30 MB packet limit. Axum's Bytes extractor has a configurable body limit. Node limits concurrent share requests and streams successful retrievals to the recipient. Redis and the relay are reachable only on the internal Compose network. [Axum request body limits](https://docs.rs/axum/latest/axum/extract/struct.DefaultBodyLimit.html)
 
 Compose waits for Redis to pass its ping check before starting the relay. The author HTTP health check and the exchange smoke test cover different stages of readiness. The smoke test exercises the real services and shortens the TTL of its own fixture to verify the expired-link response. [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)
+
+
+### Verifying the Sarvam connection
+
+The author-only connection panel tests the same adapters used for writing and reading. It issues same-origin POST requests with empty bodies. The server supplies a four-second eSpeak NG recording of an original sentence for Saaras and a fictional scene for Sarvam 105B. These checks use credits and run only when requested. The runtime reads the key from its environment, and the browser receives only configuration status and results. The recipient listener rejects both sample checks and regular Sarvam routes. [Saaras REST API](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) · [Sarvam Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions)

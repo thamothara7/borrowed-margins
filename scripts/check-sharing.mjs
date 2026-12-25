@@ -17,6 +17,7 @@ assert.equal((await create(author,'{}')).status,400);
 assert.equal((await create(status.shareOrigin,raw)).status,403);
 assert.equal((await create(author,raw,'http://localhost:4181')).status,403);
 assert.equal((await fetch(status.shareOrigin+'/api/theme',{method:'POST',headers,body:'{}'})).status,403);
+assert.equal((await fetch(status.shareOrigin+'/api/sarvam/check/saaras',{method:'POST',headers})).status,403);
 const response = await create(author,raw);
 assert.equal(response.status,201);
 const link = new URL((await response.json()).url);

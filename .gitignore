@@ -12,3 +12,4 @@ portable/
 dist/ui.js
 
 relay/target/
+!fixtures/sarvam-demo.mp3

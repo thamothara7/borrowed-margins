@@ -5,5 +5,8 @@
 !src
 !src/**
 !server.mjs
+!sarvam.mjs
+!fixtures
+!fixtures/sarvam-demo.mp3
 **/.DS_Store
 dist/ui.js

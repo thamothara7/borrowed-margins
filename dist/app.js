@@ -1,3 +1,4 @@
+import {SarvamPanel} from '../src/sarvam-panel.jsx';
 import {ShareBook, SharedBook, mountShare} from '../src/share.jsx';
 import {sampleBook, sampleBookNote} from '../src/sample-book.js';
 import {paths} from '../src/icons.js';
@@ -7,6 +8,7 @@ import {bookIntro, bookPacket, maxBookPacket, readBookPacket} from './exchange.j
 import {originals,themes} from './stories.js';
 import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from './core.js';
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
+const authorServer=Boolean($('meta[name=author-server]'));
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ico=(name,w=19)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3.4:1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 const btn=(act,html,cls='outline',v='',label='')=>`<button type="button" class="${cls}" data-a="${act}" data-v="${safe(v)}" ${label?`aria-label="${safe(label)}" title="${safe(label)}"`:''}>${html}</button>`;
@@ -23,9 +25,19 @@ async function init(){
     db=await reqValue(request);
     state=await reqValue(db.transaction('shelf').objectStore('shelf').get('state'))||seed();
   }catch{inMemory=true;state=seed()}
+  const localServer=Boolean($('meta[name=local-server]'));
+  if(localServer){
+    try{
+      const res=await fetch('/api/status',{signal:AbortSignal.timeout(2000)});
+      if(res.ok && res.headers.get('content-type')?.includes('application/json')){
+        const status=await res.json();
+        ai=status.available===true;
+        shareOrigin=status.shareOrigin||null;
+      }
+    }catch{}
+  }
   render();
-  if($('meta[name=local-server]')){
-    try{const res=await fetch('/api/status');if(res.ok && res.headers.get('content-type')?.includes('application/json')){const status=await res.json();ai=status.available===true;shareOrigin=status.shareOrigin||null}}catch{}
+  if(localServer){
     openIncomingLink();
     window.addEventListener('hashchange',openIncomingLink);
   }
@@ -53,7 +65,7 @@ function render(){
   const reading=screen==='reader';
   document.documentElement.classList.toggle('dark',reading&&state.prefs.night);
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
-  renderView({state, screen, book, page, filter, inMemory, books:allBooks(), onSelection:anchor=>compose(anchor)});
+  renderView({state, screen, book, page, filter, inMemory, books:allBooks(), authorServer, onSelection:anchor=>compose(anchor)});
 }
 function stopMedia(){
   recSession++;
@@ -402,6 +414,7 @@ async function action(a,v,el){
     case 'help':help();break;
     case 'privacy':privacy();break;
     case 'type':prefs();break;
+    case 'sarvam':if(authorServer)shareView('Sarvam AI',SarvamPanel,{configured:ai});break;
     case 'night':state.prefs.night=!state.prefs.night;save();render();prefs();break;
     case 'record':await record();break;
     case 'stop':if(recorder?.state==='recording')recorder.stop();break;
