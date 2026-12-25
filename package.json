@@ -1,0 +1,27 @@
+{
+  "name": "borrowed-margins",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Personal voice capsules discovered through reading",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "portable": "node bundle.mjs",
+    "build": "esbuild dist/app.js --bundle --format=iife --minify --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/ui.js",
+    "prestart": "npm run build",
+    "preportable": "npm run build",
+    "pretest": "npm run build"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

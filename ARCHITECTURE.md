@@ -1,0 +1,80 @@
+# Borrowed Margins · Architecture and interaction design
+
+Design review for the Sarvam Year-End Hackathon, 25 December 2026
+
+## Product decision
+
+A friend knows the memory they want to share. They may never have read your book. They record the memory and choose the kind of scene it belongs to. When you finish a scene with that meaning, you can hear their real recording, explain the connection and send a reply. A specific paragraph can also carry a note in a shared story.
+
+[BookClub](https://www.bookclub.com/) describes voice notes at audiobook timestamps. [Gloss](https://apps.apple.com/in/app/gloss-read-with-friends/id6762062764) describes friends' notes at the same page. [Avid](https://avid.chat/features/cross-book-connections) surfaces candidate connections across books. The experiment here is whether a personal note attached to an event can travel across stories and motivate someone to read again. These examples are a limited feature comparison. Originality across the whole market is unverified.
+
+## Architecture decision
+
+Use vanilla JavaScript modules, native browser APIs and a small optional Node.js adapter. One process serves the interface and both Sarvam calls on the same origin. The private preview and portable edition work without a server-side account. The sender exports one capsule, keeping the recipient's reading history entirely on their own device.
+
+| Decision | Reason | Cost or trigger for change |
+| --- | --- | --- |
+| Browser JavaScript | Recording, permissions, audio playback, forms and local storage already live here. | Extract view components if the app grows beyond these screens. |
+| Node.js 24 | Built-in fetch, FormData and test runner. One language for both sides with a shared validator. | The server is for one computer. A public service would need authentication, abuse controls and per-user limits. |
+| Defer Rust | The decisions per scene are tiny. Speech recognition and language inference occur remotely. The client still needs browser bindings with Rust. | Profile large-book parsing, on-device search or audio conversion on actual phones first. Consider a worker thread, then a small Rust/Wasm library for a measured bottleneck. |
+| IndexedDB | Notes, reading progress and stories survive reload without a remote account. Audio is a size-limited data URL for portable JSON export. | The small prototype rewrites one revision-checked snapshot. Large libraries should use a record per book and separate Blob records. Base64 adds roughly a third to raw size. |
+| File exchange | The recipient needs no cloud account. There is no shared directory of people or uploaded voice archive. | File possession grants access. Without a returned file, no sender learns about a discovery. |
+| Six actions | Both languages can map to a common key. Scene checks are predictable, cheap and testable. | Fixed categories miss subtle meaning. Validate additional categories with real mismatches. |
+
+Engineering sources include [Rust](https://rust-lang.org/), [Rust and WebAssembly](https://rust-lang.org/what/wasm/), [Node globals](https://nodejs.org/download/docs/v24.15.0/api/globals.html), [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API), [microphone permissions](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) and [recording type support](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported_static). This is an architectural judgment. No Rust versus JavaScript performance benchmark was run.
+
+## End-to-end sequence
+
+1. **Capture** — The sender taps Record, gives the browser permission, records up to 20 seconds and reviews the result. File import and text remain available. A typed caption is useful when a friend's browser cannot play the original codec.
+2. **Understand** — On the configured local server, explicit Transcribe sends only the clip. The user can correct the result. Suggest moment sends only the text they see. Classify once at creation. With a paragraph pin the sender specifies the destination directly.
+3. **Seal** — Save a created note locally. An export contains the original clip, caption, display name, random ID, format version and either a category, an anchor or a parent ID. A pin includes one paragraph from a bundled story. Progress, credentials and other notes are excluded.
+4. **Import** — Reject oversized data, unsupported media, unknown categories, invalid paragraph references and duplicate incoming IDs. Strip extra properties. Outgoing and incoming copies stay distinct. A reply requires the original outgoing ID, which is a pairing check only.
+5. **Read** — A scene becomes eligible only when the reader finishes it. Bundled stories use a short editorial list per scene. Pasted prose is segmented into roughly 820-character chunks at paragraph or word boundaries. The reader chooses a matching action manually or asks for a suggestion on the current chunk.
+6. **Discover** — On an exact action match, or the same story, scene and paragraph, move waiting notes into Discovered. Present a quiet invitation. Playback needs a tap. If several notes qualify, each remains accessible. A dismissed note stays in the library.
+7. **Reply and recall** — The modal obscures the page. The friend can describe the scene from memory and export the reply. Three optional recall prompts follow an included story. The next review appears after 24 hours. Pasted stories have one general question with a beginning/end comparison. Results are self-reported.
+
+## What the AI actually does
+
+The taxonomy is shared between `stories.js` and the server. Examples include thanking someone, quietly helping, finding something lost and switching roles. The model never selects a recipient, accesses sealed notes in bulk or plays audio. Users decide which suggested action to keep.
+
+| Local route | Input and upstream service | Return or fallback |
+| --- | --- | --- |
+| GET `/api/status` | No upstream request | Availability flag only |
+| POST `/api/transcribe` | Up to 1.5 MB of audio. Adapter creates multipart data for `/speech-to-text` with `saaras:v4`, `codemix` and language detection. | Editable transcript. If unclear, record again or type. |
+| POST `/api/theme` | One note of at most 650 characters or one completed scene of at most 1,250. `/v2/chat/completions` with `sarvam-105b`, reasoning disabled and a strict schema. | Single action and verbatim evidence, or no suggestion. Both client and server check the quote. |
+
+The adapter uses a same-origin custom request header, loopback host check, per-process rate cap, body limits, timeouts, fixed upstream endpoints, no automatic retries and generic errors. Only the server reads the subscription key. The optional tooling sends data to a third party. Use consented recordings and material you have permission to process. A press of Stop releases the microphone. Closing a dialog ignores late results but cannot undo an API request already sent.
+
+[Sarvam's REST guide](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) gives the 30-second transcription limit and supported containers. The app targets 20 seconds for short messages. The local adapter caps bytes and trusts the browser for duration. [Saaras modes](https://docs.sarvam.ai/api/api-guides-tutorials/models/saaras) describe the mixed-script output. [Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions) documents V2, JSON schema and the reasoning control. Live account and language quality checks are pending.
+
+### Why an exact quote is only a first check
+
+A passage saying “Nobody helped him” contains the word “helped”. A matching quotation can still describe a negation. Suggestions must show the reader the evidence and permit a correction or skip. The current design can classify one action per pasted passage. Multiple overlapping actions in the bundled stories use editorial tags. Forcing a suggestion could reveal a personal note too early.
+
+## UI and UX specification
+
+- **Shelf** — A quiet ivory background, deep green actions, one warm accent, original illustrated covers and a short note hint. At small widths the cover sits beside the summary. The primary action is always available from the header.
+- **Reader** — A narrow text column, generous line spacing, four sizes and a dark page option. Only a small bookmark at each included paragraph. A scene break is an explicit button and remains usable when speech is unavailable.
+- **Composer** — Name, audio or text, optional reviewed transcript and a trigger. A pinned note shows its passage. Replies go directly to their parent. Permission prompts appear on user action. A stop button, timer and discard option keep the recording under the sender's control.
+- **Capsules** — Sealed hides content. Discovered allows replay. Created allows export and a same-browser trial. The seal is a reading interaction. The files are unencrypted and sender names are self-declared.
+- **Accessibility** — Labelled native controls, focus rings, alternative text entry, no autoplay, reduced motion support and mobile reflow. Check keyboard-only, VoiceOver, zoom, Tamil line breaks and color contrast on target devices before claiming [WCAG 2.2](https://www.w3.org/TR/wcag/) conformance.
+- **Storage failure** — If IndexedDB is blocked or another tab overwrites the revision, switch to a visible temporary session. Export important new capsules before leaving. There is no automated backup or cloud recovery.
+
+## Test the product claim
+
+The [retrieval practice study](https://pubmed.ncbi.nlm.nih.gov/16507066/) found an advantage on delayed prose recall after testing. A [meta-analysis of self-reference](https://pubmed.ncbi.nlm.nih.gov/9136641/) supports connecting material to personal experience. Neither establishes that these capsules increase book completion or improve plot memory.
+
+Run a small directional test with consenting friend pairs and the same story. Randomly assign the reader in each pair to receive the same kind of message either immediately before reading or at the matching scene. Use written or voice notes consistently within each comparison. Keep the schedule and amount of reading equal. Stop after one scene on the first day. Give both groups the same invitation to return. Record next-day continuation, completion, interruptions and three closed-book questions 24 hours after finishing. Count missing checks separately. Use the included blank CSV. Never store names, message contents or recordings there.
+
+Technical check before a pitch: prepare unfamiliar examples in English, Tamil and Tanglish, including negatives and scenes where the action is only planned. Have two readers independently mark the correct action or none. Compare AI suggestions to their labels. Count early reveals and false alerts separately from misses. Measure actual request latency and transcript corrections. A high agreement rate on the hand-tagged stories would say nothing about AI accuracy.
+
+## Next build decisions
+
+1. **This week** — Verify one real voice exchange, one Saaras transcription and one 105B placement using the local server. Try an iPhone-to-Chrome handoff in both directions. Keep a written caption if the codec fails. Film an honest example of the app staying quiet on an unrelated scene.
+2. **If readers ask for full books** — Add a local DRM-free EPUB importer, spine order, structural anchors and a versioned text hash. Keep untrusted HTML inert. A paragraph ID should survive font and screen changes. Test duplicate sentences and editions before promising exact matching.
+3. **If sharing files is the main obstacle** — Add authenticated invitations, a recipient-only inbox, expiring object access, consent, revocation for undelivered files and deletion rules. Never expose the loopback server on a public host. Consider client-side encryption with established audited libraries and keep matching on device where possible.
+4. **Before scale** — Split media out of the state snapshot, handle storage quotas, tune accessibility, and measure on real phones. A vector database is unnecessary for a small controlled set of actions.
+
+## Event checklist
+
+According to the [event page](https://www.sarvam.ai/year-end-hackathon) and [FAQ](https://www.sarvam.ai/year-end-hackathon/faq) checked 25 December 2026, the public project must use a Sarvam product. The progress update form is separate from final submission. Follow the organiser's Discord instructions and aim to submit on 29 December IST before the clock reaches 00:00 on 30 December. Keep private notes, credentials and test participants out of the public repository. The private demo site is separate from a competition submission.

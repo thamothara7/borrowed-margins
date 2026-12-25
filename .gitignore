@@ -1,0 +1,12 @@
+.env*
+!.env.example
+*.margin
+*.wav
+*.mp3
+*.m4a
+*.webm
+.DS_Store
+node_modules/
+portable/
+*.marginbook
+dist/ui.js
