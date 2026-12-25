@@ -5,20 +5,22 @@
   "type": "module",
   "description": "Personal voice capsules discovered through reading",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
     "portable": "node bundle.mjs",
-    "build": "esbuild dist/app.js --bundle --format=iife --minify --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/ui.js",
+    "build": "node scripts/build-client.mjs",
     "prestart": "npm run build",
     "preportable": "npm run build",
     "pretest": "npm run build",
     "build:preview": "npm run portable && node scripts/build-preview.mjs"
   },
   "dependencies": {
+    "dropbox": "^10.66.0",
     "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

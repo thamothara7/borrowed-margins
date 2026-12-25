@@ -11,7 +11,7 @@ import {bad} from './src/http-error.mjs';
 export {sarvam};
 
 const root=fileURLToPath(new URL('./dist/',import.meta.url));
-const types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',webp:'image/webp',ttf:'font/ttf',txt:'text/plain'};
+const types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',webp:'image/webp',ttf:'font/ttf',txt:'text/plain',mjs:'text/javascript; charset=utf-8',bcmap:'application/octet-stream',wasm:'application/wasm',pfb:'application/octet-stream',icc:'application/octet-stream',bin:'application/octet-stream',otf:'font/otf'};
 async function bytes(req,limit) {
   function tooLarge(){
     req.resume();
@@ -39,7 +39,7 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
     const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     try{
       const port=req.socket.localPort;
       const validHost = recipientOnly ? req.headers.host === recipient?.host :
@@ -100,7 +100,8 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
         return json(200,data);
       }
       const file=path==='/'?'index.html':path.slice(1);
-      if(req.method!=='GET'||!/^(art\/)?[a-z0-9_-]+\.(html|js|css|ttf|txt|webp)$/i.test(file))bad(404,'Missing file.');
+      const pdfAsset=/^pdf\/(?:[a-z_]+\/)?[a-z0-9_.-]+\.(?:mjs|js|bcmap|wasm|pfb|icc|bin|ttf|otf|txt)$/i.test(file);
+      if(req.method!=='GET'||(!pdfAsset&&!/^(art\/)?[a-z0-9_-]+\.(html|js|css|ttf|txt|webp)$/i.test(file)))bad(404,'Missing file.');
       const payload=await readFile(root+file);
       res.writeHead(200,{'Content-Type':types[file.split('.').pop()]});res.end(file==='index.html'?payload.toString().replace('<head>','<head><meta name="local-server" content="yes">'+(recipientOnly?'':'<meta name="author-server" content="yes">')):payload);
     }catch(e){if(res.headersSent||res.destroyed){res.destroy();return}const status=e.status||(e.code==='ENOENT'?404:502);json(status,{error:e.status?e.message:status===404?'Missing file.':'Service unavailable. Try manual mode.'})}

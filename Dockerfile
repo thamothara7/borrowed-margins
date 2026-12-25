@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN npm ci
 COPY dist dist
 COPY src src
+COPY scripts/build-client.mjs scripts/
 RUN npm run build
 FROM node:24-bookworm-slim
 WORKDIR /app

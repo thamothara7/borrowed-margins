@@ -5,3 +5,5 @@ relay/target
 dist/ui.js
 portable
 site
+
+dist/pdf

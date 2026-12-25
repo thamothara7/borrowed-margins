@@ -93,3 +93,22 @@ Compose waits for Redis to pass its ping check before starting the relay. The au
 ### Verifying the Sarvam connection
 
 The author-only connection panel tests the same adapters used for writing and reading. It issues same-origin POST requests with empty bodies. The server supplies a four-second eSpeak NG recording of an original sentence for Saaras and a fictional scene for Sarvam 105B. These checks use credits and run only when requested. The runtime reads the key from its environment, and the browser receives only configuration status and results. The recipient listener rejects both sample checks and regular Sarvam routes. [Saaras REST API](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) · [Sarvam Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions)
+
+## Static library and cloud storage
+
+The public build publishes allowlisted browser assets instead of running the Node server. Import, reading, thumbnails and file exchange work without an account. The Docker author deployment keeps its existing Sarvam and expiring-link integrations.
+
+| Layer | Responsibility |
+| --- | --- |
+| Import | EPUB and DOCX extract text from bounded ZIP resources. PDF.js loads on demand with a same-origin worker and support files. Each importer returns text, metadata and an optional cover. |
+| Reader | One normalized scene and paragraph model keeps existing annotation offsets independent of book format. Cover images are resized before persistence. A PDF import captures page one and reads extracted text, so its reader layout is reflowed. |
+| Local persistence | IndexedDB v2 keeps books in separate records and keeps order, notes and progress in the shelf record. The first subsequent write migrates v1 libraries without dropping user books. Atomic transactions and revision checks protect updates across tabs. |
+| Shelf | Shared visual tokens and components cover empty, filtered and populated states. Search uses title and author. Rendering adds 24 results at a time, and thumbnails load lazily. |
+| Cloud | The browser writes explicit `.marginbook` snapshots. Google Identity Services grants short-lived `drive.file` access. Dropbox uses its official SDK for a short-lived PKCE authorization code flow in the application's folder. Access tokens stay in memory. |
+| Exchange | Cloud snapshots reuse the validated file format with optional JPEG cover and source format. Old packets still open. The recipient can restore a separate copy through the app. |
+
+Google Identity Services supports browser-issued access tokens and browser API calls. Per-file scope avoids requiring broad Drive access. Dropbox recommends PKCE for browser clients and app-folder access for scoped file management. Providers are configured with public identifiers, and closing or reloading the reader discards its access tokens. [Google token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Dropbox OAuth](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
+
+EPUB follows the package spine and checks the `cover-image` property and EPUB 2 cover metadata. External publication assets are excluded from extraction. PDF.js handles same-origin worker rendering and text extraction. Scanned pages without an embedded text layer require OCR before import. [EPUB 3.3](https://www.w3.org/TR/epub-33/) · [PDF.js examples](https://mozilla.github.io/pdf.js/examples/)
+
+The backup contract favors independently restorable snapshots over sync conflicts. A user's progress and the original uploaded files stay outside the snapshot. Scheduled backups, indexing a very large library without loading book text, searchable scanned pages and merging concurrent cloud edits would require separate storage and processing changes.

@@ -1,11 +1,13 @@
+import {openLibrary} from '../src/library-store.js';
+import {CloudPanel} from '../src/cloud-panel.jsx';
+import {cloudSupported, finishDropbox} from '../src/cloud.js';
 import {SarvamPanel} from '../src/sarvam-panel.jsx';
 import {ShareBook, SharedBook, mountShare} from '../src/share.jsx';
-import {sampleBook, sampleBookNote} from '../src/sample-book.js';
 import {paths} from '../src/icons.js';
 import {createReaderView} from '../src/reader.jsx';
-import {paginateBook, readBookFile} from '../src/import-book.js';
-import {bookIntro, bookPacket, maxBookPacket, readBookPacket} from './exchange.js';
-import {originals,themes} from './stories.js';
+import {bookFileTypes, paginateBook, readBookFile} from '../src/import-book.js';
+import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from './exchange.js';
+import {themes} from './stories.js';
 import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from './core.js';
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
 const authorServer=Boolean($('meta[name=author-server]'));
@@ -13,18 +15,16 @@ const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'
 const ico=(name,w=19)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3.4:1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 const btn=(act,html,cls='outline',v='',label='')=>`<button type="button" class="${cls}" data-a="${act}" data-v="${safe(v)}" ${label?`aria-label="${safe(label)}" title="${safe(label)}"`:''}>${html}</button>`;
 const tool=(a,ic,label,v='')=>btn(a,ico(ic,21),'icon',v,label);
-let db,state,screen='shelf',book,page=0,filter='waiting',ai=false,timer,recorder=null,busy=false,recSession=0,draft=null,voice=null,quiz=0,answers=[],inMemory=false;
-const allBooks=()=>[...state.books,...originals];
+let storage,state,screen='shelf',book,page=0,filter='waiting',ai=false,timer,recorder=null,busy=false,recSession=0,draft=null,voice=null,quiz=0,answers=[],inMemory=false;
+const allBooks=()=>state.books;
 const notes=(box)=>state.notes.filter(n=>n.box===box);
 function tell(msg){clearTimeout(timer);$('#toast').textContent=msg;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,4600)}
-const reqValue=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function init(){
   try{
-    const request=indexedDB.open('borrowed-margins',1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('shelf');
-    db=await reqValue(request);
-    state=await reqValue(db.transaction('shelf').objectStore('shelf').get('state'))||seed();
+    storage=await openLibrary();
+    state=storage.initial||seed();
   }catch{inMemory=true;state=seed()}
+  state.notes=state.notes.filter(note=>!note.sample);
   const localServer=Boolean($('meta[name=local-server]'));
   if(localServer){
     try{
@@ -41,31 +41,31 @@ async function init(){
     openIncomingLink();
     window.addEventListener('hashchange',openIncomingLink);
   }
+  finishDropbox().then(connected=>{if(connected)openCloud();}).catch(error=>tell(error.message));
 }
 let unmountShare=null, shareOrigin=null;
 let commits=Promise.resolve();
 function save(){
   if(inMemory)return;
   const revision=state.rev;state.rev++;
-  const value=structuredClone(state);
-  commits=commits.then(()=>new Promise((resolve)=>{
-    if(inMemory)return resolve();
-    const tx=db.transaction('shelf','readwrite'), store=tx.objectStore('shelf');
-    const previous=store.get('state');
-    previous.onsuccess=()=>{
-      if((previous.result?.rev||0)!==revision){tx.abort();return}
-      store.put(value,'state');
-    };
-    tx.oncomplete=resolve;
-    tx.onabort=()=>{inMemory=true;tell('Could not save. Check storage or another tab. Export new notes before leaving.');render();resolve()};
-  }));
+  const value={...structuredClone({...state,books:undefined}),books:state.books.slice()};
+  commits=commits.then(async()=>{
+    if(inMemory)return;
+    try {await storage.write(value,revision);}
+    catch {
+      inMemory=true;
+      tell('Could not save. Check storage or another tab. Back up new books before leaving.');
+      render();
+    }
+  });
+  return commits;
 }
 const renderView = createReaderView(mount);
 function render(){
   const reading=screen==='reader';
   document.documentElement.classList.toggle('dark',reading&&state.prefs.night);
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
-  renderView({state, screen, book, page, filter, inMemory, books:allBooks(), authorServer, onSelection:anchor=>compose(anchor)});
+  renderView({state, screen, book, page, filter, inMemory, books:allBooks(), authorServer, cloudEnabled:cloudSupported(), onSelection:anchor=>compose(anchor)});
 }
 function stopMedia(){
   recSession++;
@@ -83,14 +83,29 @@ function modal(title,html,canClose=true){
 }
 function go(next){close();screen=next;render();window.scrollTo(0,0);const h=document.querySelector('main h1');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}}
 function startRead(b,p){book=b;page=p??(state.reading[book.id]?.page||0);go('reader')}
-function move(delta){
-  if(page+delta>=book.scenes.length){
-    const p=state.reading[book.id]||={};
-    p.finished ||= Date.now();p.page=0;save();go('shelf');
-    modal('Story complete',`<p>You finished <b>${safe(book.title)}</b>. Try recalling it now, or come back tomorrow for a memory check.</p><div class="end">${btn('close','Bookshelf')+btn('review','Try recall','primary',book.id)}</div>`);
-  }else{
-    page+=delta;(state.reading[book.id]||={}).page=page;save();go('reader');
-  }
+let savingPage=false;
+async function move(delta){
+  if(savingPage)return;
+  savingPage=true;
+  const previousBook=book, nextPage=page+delta;
+  const progress=state.reading[book.id]||={};
+  try{
+    if(nextPage>=book.scenes.length){
+      progress.finished ||= Date.now();
+      progress.page=0;
+      await save();
+      if(screen!=='reader'||book!==previousBook)return;
+      go('shelf');
+      modal('Story complete',`<p>You finished <b>${safe(book.title)}</b>. Try recalling it now, or come back tomorrow for a memory check.</p><div class="end">${btn('close','Bookshelf')+btn('review','Try recall','primary',book.id)}</div>`);
+      return;
+    }
+    progress.page=nextPage;
+    await save();
+    if(screen==='reader'&&book===previousBook){
+      page=nextPage;
+      go('reader');
+    }
+  }finally{savingPage=false;}
 }
 function reveal(tags){
   const hits=state.notes.filter(n=>readScene(n,book,page,tags));
@@ -104,12 +119,12 @@ function chooseScene(info=''){
 }
 function themeOptions(chosen){return '<option value="">Choose a moment</option>'+Object.entries(themes).map(([k,v])=>`<option value="${k}" ${chosen===k?'selected':''}>${v}</option>`).join('')}
 function help(){
-  modal('How it works',`<ol><li><b>Leave a note.</b> Record up to 20 seconds or write a memory. Choose a moment, like an unexpected kindness, or select a sentence or use the bookmark beside a paragraph.</li><li><b>Give it to a friend.</b> Use Share book to download a book file with any selected notes. Send it privately and have your friend choose Import book. You can also exchange individual capsules. For a quick test choose “Try it here”.</li><li><b>Read at your own pace.</b> Finish a matching scene to open the note, then describe what you remember. You can send a reply back as a file.</li></ol><p class="muted">The sample is a fictional written note. To try it, finish three scenes of One More Tea. ${ai?'Optional Sarvam suggestions are available.':'This version uses hand-tagged moments in the included stories.'}</p>${btn('close','Got it','primary full')}`)
+  modal('How it works',`<ol><li><b>Leave a note.</b> Record up to 20 seconds or write a memory. Choose a moment, like an unexpected kindness, or select a sentence or use the bookmark beside a paragraph.</li><li><b>Give it to a friend.</b> Use Share book to download a book file with any selected notes. Send it privately and have your friend choose Import book. You can also exchange individual capsules. For a quick test choose “Try it here”.</li><li><b>Read at your own pace.</b> Finish a matching scene to open the note, then describe what you remember. You can send a reply back as a file.</li></ol><p class="muted">${ai?'Optional Sarvam suggestions are available.':'Choose a matching moment as you read.'}</p>${btn('close','Got it','primary full')}`)
 }
 function hint(n){
   if(!n)return;
   const choices=allBooks().filter(b=>n.anchor?n.anchor.book===b.id:b.tags?.flat().includes(n.theme));
-  modal('A note from '+safe(n.from),`<p>${n.anchor?'This capsule is pinned to a particular passage.':n.sample?'Look for a small act of kindness. This sample is a fictional written note.':'Read one of these stories to find a moment your friend chose.'}</p>${choices.map(b=>btn('hintread',ico('book')+safe(b.title),'outline full',b.id+'|'+state.notes.indexOf(n))).join('')}<p class="muted">If you have passed the moment, choosing the story here restarts it. Finish the matching scene to open your note.</p>`)
+  modal('A note from '+safe(n.from),`<p>${n.anchor?'This capsule is pinned to a particular passage.':n.sample?'Look for a small act of kindness. This sample is a fictional written note.':choices.length?'Read one of these stories to find a moment your friend chose.':'Choose a book and look for a moment your friend might have picked.'}</p>${choices.map(b=>btn('hintread',ico('book')+safe(b.title),'outline full',b.id+'|'+state.notes.indexOf(n))).join('')}<p class="muted">If you have passed the moment, choosing the story here restarts it. Finish the matching scene to open your note.</p>`)
 }
 function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
@@ -270,20 +285,19 @@ function importNote(note){
   else hint(note);
 }
 function newBook(){
-  modal('Import book',`<p>Choose a text-based EPUB, plain text file, or shared Borrowed Margins book.</p>
-    <label for="book-file">Book file</label><input type="file" id="book-file" accept=".epub,.txt,.marginbook">
+  modal('Import book',`<p>Choose a PDF, EPUB, DOCX, TXT, Markdown or shared book file.</p>
+    <label for="book-file">Book file</label><input type="file" id="book-file" accept="${bookFileTypes}">
     <details><summary>Paste text instead</summary>
       <label for="title">Title</label><input id="title" maxlength="120" placeholder="Book title">
       <label for="paste">Book text</label><textarea id="paste" rows="7" maxlength="60000" placeholder="Use blank lines between paragraphs"></textarea>
       ${btn('savebook','Add pasted book','outline full')}
     </details>
-    <p id="warning" role="alert" class="error"></p>${btn('importbook','Import file','primary full')}
-    ${btn('samplebook','Try a sample book','textbtn full')}`);
+    <p id="warning" role="alert" class="error"></p>${btn('importbook','Import file','primary full')}`);
 }
-function addBook(title,text,author){
+function addBook(title,text,author,thumbnail,sourceFormat){
   const scenes=paginateBook(text);
   if(!scenes.length)throw Error('Enter some readable book text.');
-  state.books.unshift({id:id(),title,author,scenes,intro:bookIntro(scenes),genre:'Imported book'});
+  state.books.unshift({id:id(),title,author,scenes,thumbnail,sourceFormat,words:countWords(scenes),intro:bookIntro(scenes),genre:'Imported book'});
   save();go('shelf');tell('Book added to your bookshelf.');
 }
 async function importBook(element){
@@ -297,8 +311,9 @@ async function importBook(element){
       const shared=readBookPacket(await file.text());
       if(ticket===recSession)receiveBook(shared);
     } else {
-      const {title,text,author}=await readBookFile(file);
-      if(ticket===recSession)addBook(title,text,author);
+      const {title,text,author,thumbnail}=await readBookFile(file);
+      const ext=file.name.split('.').at(-1).toUpperCase();
+      if(ticket===recSession)addBook(title,text,author,thumbnail,ext==='MD'?'MARKDOWN':ext);
     }
   } catch(error){
     if(ticket===recSession)warn(error.message);
@@ -327,6 +342,9 @@ function receiveBook({book:incoming,notes:incomingNotes}){
 function shareView(title,component,props){
   modal(title,'<div id="share-view"></div>');
   unmountShare=mountShare($('#share-view'),component,props);
+}
+function openCloud(initialBook){
+  if(cloudSupported())shareView('Cloud storage',CloudPanel,{books:allBooks(),notes:state.notes,initialBook,onRestore:receiveBook});
 }
 function openIncomingLink(){
   const match=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(location.hash);
@@ -367,14 +385,15 @@ function options(b){
   modal(safe(b.title),`<p>${safe(b.intro)}</p><small>${b.scenes.length} scenes · ${p.finished?'Completed':'Scene '+((p.page||0)+1)}${p.total?' · Last recall '+p.result+'/'+p.total:''}</small>
     ${btn('read',p.finished?'Read again':'Read story','primary full',b.id)}
     ${p.finished?btn('review','Recall story','outline full',b.id):p.page?btn('restart','Start over','outline full',b.id):''}
-    ${b.cover===undefined?btn('dropbook','Remove story','danger full',b.id):''}`)
+    ${cloudSupported()?btn('cloud','Back up book','outline full',b.id):''}
+    ${btn('dropbook','Remove book','danger full',b.id)}`)
 }
 function prefs(){
   modal('Reading settings',`<label for="size">Text size</label><select id="size">${['Small','Regular','Large','Extra large'].map((s,i)=>`<option value="${i}" ${i===state.prefs.size?'selected':''}>${s}</option>`).join('')}</select>
   ${btn('night',ico(state.prefs.night?'sun':'moon')+(state.prefs.night?'Light page':'Dark page'),'outline full')+btn('close','Done','primary full')}`)
 }
 function privacy(){
-  modal('Storage & privacy',`<p>Stories, progress and notes live in this browser. Clearing site data can erase them. Creating a share link uploads the book and selected notes for up to 24 hours. Anyone with the link can import a copy.</p>
+  modal('Storage & privacy',`<p>Books, progress and notes live in this browser. Cloud backups send a readable copy and any notes you select to your connected storage provider. Clearing site data can erase local copies. Creating a share link uploads the book and selected notes for up to 24 hours. Anyone with the link can import a copy.</p>
   <p>Sealing controls when a message appears. Anyone with the file or device can inspect it. Deleting here cannot recall another copy.</p>
   <p>${ai?'Sarvam is configured. Only explicit AI actions send audio, your message text or a finished pasted scene for processing.':'Local mode. The included stories use editorial tags. Sarvam tools appear only with a configured local server.'}</p>
   ${btn('reset','Erase local data','danger full')+btn('close','Close','textbtn full')}`)
@@ -398,9 +417,9 @@ async function action(a,v,el){
     }
     case 'options':options(b);break;
     case 'restart':state.reading[b.id]={page:0};save();startRead(b,0);break;
-    case 'prev':move(-1);break;
-    case 'next':if(book.tags)reveal(book.tags[page]);else if(notes('waiting').some(m=>m.theme&&!m.sample))chooseScene();else reveal([]);break;
-    case 'advance':move(1);break;
+    case 'prev':await move(-1);break;
+    case 'next':if(savingPage)break;if(book.tags)reveal(book.tags[page]);else if(notes('waiting').some(m=>m.theme&&!m.sample))chooseScene();else reveal([]);break;
+    case 'advance':await move(1);break;
     case 'skipscene':reveal([]);break;
     case 'manual':if(validTheme($('#moment').value))reveal([$('#moment').value]);else warn('Choose a moment or skip.');break;
     case 'view':openNote(Number(v));break;
@@ -432,14 +451,14 @@ async function action(a,v,el){
       addBook(title,text);break
     }
     case 'importbook':await importBook(el);break;
-    case 'samplebook':receiveBook(readBookPacket(bookPacket(sampleBook,[sampleBookNote])));break;
     case 'share':shareBook(b);break;
+    case 'cloud':openCloud(b?.id);break;
     case 'review':book=b;quiz=0;answers=[];showQuiz();break;
     case 'practice':practice(Number(v));break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
     case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);delete state.reading[v];save();go('shelf')}break;
     case 'remove':if(confirm('Delete this copy of the capsule?')){state.notes.splice(Number(v),1);save();render()}break;
-    case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser and restore the sample?')){state={...seed(),rev:state.rev};save();book=null;draft=null;voice=null;go('shelf')}break;
+    case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...seed(),rev:state.rev};save();book=null;draft=null;voice=null;go('shelf')}break;
   }
 }
 document.addEventListener('visibilitychange',()=>{

@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
+import {countWords} from '../dist/exchange.js';
 import {due} from '../dist/core.js';
 import {paths} from './icons.js';
 
@@ -51,26 +52,31 @@ function Stamp({locked = true}) {
   </span>;
 }
 
-const coverTitles = [['One More','Tea'], ['Thursday','Class'], ['The Last','Frame']];
+function BookCover({book}) {
+  const color=[...book.title].reduce((sum,char)=>sum+char.codePointAt(0),0)%4;
+  return <span className="cover library-cover" data-color={color} aria-hidden="true">
+    {book.thumbnail ? <img src={book.thumbnail} alt="" loading="lazy" decoding="async"/> :
+      <span className="cover-type">
+        <span>{book.title}</span>
+        {book.author&&<small>{book.author}</small>}
+      </span>}
+  </span>;
+}
 
 function BookCard({book, progress = {}}) {
-  const cover = coverTitles[book.cover];
   const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
-  const words = book.scenes.reduce((total, scene) =>
-    total + scene.reduce((count, text) => count + text.split(/\s+/u).length, 0), 0);
+  const words = book.words ?? countWords(book.scenes);
   return <article className="card">
     <Button action="read" value={book.id} label={`Read ${book.title}`} className="pick">
-      <span className={`cover c${book.cover ?? 3}`} aria-hidden="true">
-        <span className="print">{cover ? <>{cover[0]}<br/><em>{cover[1]}</em></> : book.title}</span>
-      </span>
+      <BookCover book={book}/>
     </Button>
     <div className="desc">
       <div className="between">
-        <span className="meta">{book.author || book.genre} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))} min read</span>
+        <span className="meta">{book.sourceFormat || book.author || 'Book'} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))} min read</span>
         <Button action="options" value={book.id} icon="more" label={`Story options for ${book.title}`} className="tiny"/>
       </div>
       <Button action="read" value={book.id} className="titlelink">{book.title}</Button>
-      <p>{book.intro}</p>
+      <p className="book-detail">{book.author || book.intro}</p>
       <div className="bookfoot">
         {progress.finished
           ? <Button action="review" value={book.id} icon="undo" className="link">{due(progress, Date.now()) ? 'Recall today' : 'Recall story'}</Button>
@@ -82,27 +88,50 @@ function BookCard({book, progress = {}}) {
   </article>;
 }
 
-function Shelf({books, state, waiting}) {
-  const first = waiting[0];
-  return <main className="shell">
+function Shelf({books,state,waiting,cloudEnabled}) {
+  const [search,setSearch]=useState('');
+  const [sort,setSort]=useState('recent');
+  const [limit,setLimit]=useState(24);
+  const query=search.trim().toLocaleLowerCase();
+  const filtered=books.filter(book=>[book.title,book.author].some(value=>value?.toLocaleLowerCase().includes(query)));
+  if(sort==='title')filtered.sort((a,b)=>a.title.localeCompare(b.title));
+  return <main className="shell library">
     <div className="page-head">
-      <h1>Your <em>bookshelf</em></h1>
+      <div><h1>Your <em>library</em></h1>{books.length>0 && <p className="library-count">{books.length} {books.length===1?'book':'books'}</p>}</div>
       <div className="row actions">
-        <Button action="import" icon="download">Import capsule</Button>
+        {cloudEnabled&&<Button action="cloud" icon="upload">Cloud storage</Button>}
         <Button action="add" icon="plus" className="primary">Import book</Button>
       </div>
     </div>
-    <section className="notice">
+    {waiting.length>0&&<section className="notice">
       <Stamp/>
-      <div>
-        <div>{waiting.length > 1 ? <><b>{waiting.length} notes</b> are waiting for you to discover.</> :
-          first ? <>A {first.sample ? 'sample ' : ''}note from <b>{first.from}</b> is waiting inside a story.</> :
-          'Leave a friend a message to find while they read.'}</div>
-        <small>{first ? 'Finish a matching scene to open it.' : 'Choose a moment or pin it to a passage.'}</small>
+      <div><b>{waiting.length} {waiting.length===1?'capsule is':'capsules are'} waiting.</b><small>Finish a matching scene to open a note.</small></div>
+      <Button action="hint" className="link">See hint</Button>
+    </section>}
+    {books.length>0 ? <>
+      <div className="library-filter">
+        <div><label htmlFor="find-book">Find a book</label>
+          <input id="find-book" type="search" placeholder="Search title or author" value={search}
+            onChange={event=>{setSearch(event.target.value);setLimit(24);}}/>
+        </div>
+        <div><label htmlFor="sort-books">Sort by</label>
+          <select id="sort-books" value={sort} onChange={event=>{setSort(event.target.value);setLimit(24);}}>
+            <option value="recent">Recently added</option><option value="title">Title</option>
+          </select>
+        </div>
       </div>
-      <Button action={first ? 'hint' : 'compose'} className="link">{first ? 'See hint' : 'Create capsule'}</Button>
-    </section>
-    <div className="grid">{books.map(book => <BookCard key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
+      {filtered.length ? <div className="grid library-grid">{filtered.slice(0,limit).map(book=>
+        <BookCard key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
+        : <div className="library-empty"><h2>No matching books</h2>
+          <Button className="outline" onClick={()=>setSearch('')}>Clear search</Button></div>}
+      {filtered.length>limit&&<Button className="outline more-books" onClick={()=>setLimit(limit+24)}>Show more books</Button>}
+    </> : <section className="library-empty">
+      <span className="library-empty-icon"><Icon name="book" size={38}/></span>
+      <h2>Start your library</h2>
+      <p>Import a book from this device and start reading.</p>
+      <small>PDF, EPUB, DOCX, TXT and Markdown</small>
+      <Button action="add" icon="plus" className="primary">Choose a book</Button>
+    </section>}
   </main>;
 }
 

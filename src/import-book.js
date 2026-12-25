@@ -1,6 +1,8 @@
+import {readPdf} from './pdf-book.js';
 import { strFromU8, unzipSync } from 'fflate';
 import { maxBookText } from '../dist/exchange.js';
 
+export const bookFileTypes='.epub,.pdf,.txt,.md,.markdown,.docx,.marginbook';
 export const maxBookFile = 25_000_000;
 const maxExpandedBytes = 35_000_000;
 const documentBase = 'https://epub.invalid/';
@@ -48,8 +50,9 @@ function chapterText(body) {
 async function readEpub(file) {
   let size = 0;
   let files;
+  const archive=new Uint8Array(await file.arrayBuffer());
   try {
-    files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+    files = unzipSync(archive, {
       filter({name, originalSize}) {
         const keep = /\.(?:xml|opf|xhtml|html|htm)$/i.test(name);
         if (keep && (size += originalSize) > maxExpandedBytes) throw Error('too large');
@@ -65,12 +68,17 @@ async function readEpub(file) {
   const packageUrl = new URL(packagePath, documentBase);
   const manifest = parseXml(files, archivePath(packagePath));
   const items = new Map(Array.from(manifest.getElementsByTagNameNS('*','item'), item =>
-    [item.getAttribute('id'), item.getAttribute('href')]));
+    [item.getAttribute('id'),item]));
+  const legacyCover = Array.from(manifest.getElementsByTagNameNS('*','meta'))
+    .find(meta=>meta.getAttribute('name')==='cover')?.getAttribute('content');
+  const cover = [...items.values()].find(item=>item.getAttribute('properties')?.split(/\s+/u).includes('cover-image'))
+    ?? items.get(legacyCover);
+  const thumbnail = cover ? await epubCover(archive,cover,packageUrl).catch(()=>undefined) : undefined;
   const chapters = [];
   let length = 0;
   for (const entry of manifest.getElementsByTagNameNS('*','itemref')) {
     if (entry.getAttribute('linear') === 'no') continue;
-    const href = items.get(entry.getAttribute('idref'));
+    const href = items.get(entry.getAttribute('idref'))?.getAttribute('href');
     if (!href) throw Error('The EPUB refers to a missing chapter.');
     const chapter = parseXml(files, archivePath(href, packageUrl));
     const body = chapter.getElementsByTagNameNS('*','body')[0];
@@ -83,8 +91,59 @@ async function readEpub(file) {
   return {
     title: manifest.getElementsByTagNameNS('*','title')[0]?.textContent.trim(),
     author: manifest.getElementsByTagNameNS('*','creator')[0]?.textContent.trim().slice(0,120),
-    text: chapters.join('\n\n')
+    thumbnail, text: chapters.join('\n\n')
   };
+}
+
+async function epubCover(archive, item, base) {
+  const type=item.getAttribute('media-type');
+  if(!['image/jpeg','image/png','image/webp','image/gif'].includes(type))return;
+  const path=archivePath(item.getAttribute('href'),base);
+  const covers=unzipSync(archive,{filter:({name,originalSize,size})=>
+    name===path && Math.max(originalSize,size)<=4_000_000});
+  if(!covers[path])return;
+  const bitmap=await createImageBitmap(new Blob([covers[path]],{type}));
+  try {
+    const ratio=Math.min(1,480/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
+    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+    const context=canvas.getContext('2d');
+    context.fillStyle='#fff';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',.82);
+  } finally {bitmap.close();}
+}
+
+async function readDocx(file) {
+  const files=unzipSync(new Uint8Array(await file.arrayBuffer()),{
+    filter:({name,originalSize,size})=>['word/document.xml','docProps/core.xml'].includes(name)
+      && Math.max(originalSize,size)<=maxExpandedBytes
+  });
+  const body=parseXml(files,'word/document.xml').getElementsByTagNameNS('*','body')[0];
+  if(!body)throw Error('The DOCX has no document body.');
+  const paragraphs=[];
+  let length=0;
+  for(const paragraph of body.getElementsByTagNameNS('*','p')){
+    const pieces=[];
+    const walker=document.createTreeWalker(paragraph,NodeFilter.SHOW_ELEMENT);
+    for(let item=walker.nextNode();item;item=walker.nextNode()){
+      if(item.namespaceURI!==paragraph.namespaceURI)continue;
+      if(item.localName==='t')pieces.push(item.textContent);
+      if(item.localName==='br')pieces.push('\n');
+      if(item.localName==='tab')pieces.push(' ');
+    }
+    const value=pieces.join('').trim();
+    if(!value)continue;
+    length+=value.length+2;
+    if(length>maxBookText)throw Error('This book exceeds the 2 million character limit.');
+    paragraphs.push(value);
+  }
+  const props=Object.hasOwn(files,'docProps/core.xml')?parseXml(files,'docProps/core.xml'):null;
+  const title=props?.getElementsByTagNameNS('*','title')[0]?.textContent.trim();
+  const author=props?.getElementsByTagNameNS('*','creator')[0]?.textContent.trim().slice(0,120);
+  return {title,author,text:paragraphs.join('\n\n')};
 }
 
 export async function readBookFile(file) {
@@ -93,7 +152,9 @@ export async function readBookFile(file) {
   const fallback = file.name.replace(/\.[^.]+$/, '');
   let result;
   if (extension === 'epub') result = await readEpub(file);
-  else if (extension === 'txt') {
+  else if (extension === 'pdf') result = await readPdf(file);
+  else if (extension === 'docx') result = await readDocx(file);
+  else if (['txt','md','markdown'].includes(extension)) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' :
       bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
@@ -102,7 +163,7 @@ export async function readBookFile(file) {
     } catch {
       throw Error('Save the text file as UTF-8 and try again.');
     }
-  } else throw Error('Choose an EPUB or a plain text (.txt) book.');
+  } else throw Error('Choose a PDF, EPUB, DOCX, TXT or Markdown file.');
   if (!result.text.trim() || result.text.includes('\u0000')) throw Error('This book has no readable text.');
   if (result.text.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
   return {...result, title:(result.title || fallback || 'Untitled book').slice(0,120)};

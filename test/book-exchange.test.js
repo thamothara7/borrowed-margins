@@ -52,3 +52,14 @@ test('reviewers can import the sample and find its sentence note only in the sec
   assert.equal(readScene(note,book,1,[]),true);
   assert.equal(note.anchor.line,'The window seat was still warm.');
 });
+
+
+test('backup packets preserve an imported cover and reject external or active content',()=>{
+  const thumbnail='data:image/jpeg;base64,/9j/2Q==';
+  const {book:restored}=readBookPacket(bookPacket({...book,thumbnail,sourceFormat:'PDF'},[]));
+  assert.equal(restored.thumbnail,thumbnail);
+  assert.equal(restored.sourceFormat,'PDF');
+  for(const invalid of ['https://example.com/art.jpg','data:image/svg+xml;base64,AAAA']){
+    assert.throws(()=>bookPacket({...book,thumbnail:invalid},[]));
+  }
+});

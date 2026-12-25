@@ -5,13 +5,16 @@ export const maxBookText = 2_000_000;
 export const maxBookPacket = 30_000_000;
 const maxSharedNotes = 100;
 const bookIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const formats=new Set(['PDF','EPUB','DOCX','TXT','MARKDOWN']);
+const validThumbnail=value=>typeof value==='string' && value.length<=280_000 &&
+  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/u.test(value);
 const invalid = () => { throw Error('This is not a valid Borrowed Margins book file.'); };
 
 export function bookPacket(book, notes) {
   if (notes.length > maxSharedNotes) throw Error('Choose up to 100 notes to share at a time.');
   const original = originals.find(item => item.id === book.id);
   const reference = original ? {id: original.id} : {
-    id: book.id, title: book.title, author: book.author, scenes: book.scenes
+    id: book.id, title: book.title, author: book.author, scenes: book.scenes, thumbnail:book.thumbnail, sourceFormat:book.sourceFormat
   };
   const capsules = notes.map(note => JSON.parse(packet(note, [book])));
   const raw = JSON.stringify({format:'bm-book-1', book:reference, notes:capsules});
@@ -45,8 +48,11 @@ export function readBookPacket(raw) {
         if (size > maxBookText) invalid();
       }
     }
-    const {id, title, author, scenes} = source;
-    book = {id, title, author, scenes, genre:'Imported book', intro:bookIntro(scenes)};
+    const {id, title, author, scenes, thumbnail, sourceFormat} = source;
+    if(thumbnail!==undefined && !validThumbnail(thumbnail))invalid();
+    if(sourceFormat!==undefined && !formats.has(sourceFormat))invalid();
+    book = {id, title, author, scenes, thumbnail, sourceFormat, genre:'Imported book', intro:bookIntro(scenes)};
+    book.words=countWords(scenes);
   }
 
   const seen = new Set();
@@ -62,4 +68,9 @@ export function readBookPacket(raw) {
 export function bookIntro(scenes) {
   const paragraph = scenes[0][0];
   return paragraph.length > 105 ? paragraph.slice(0, 105).trimEnd() + '…' : paragraph;
+}
+
+
+export function countWords(scenes){
+  return scenes.reduce((total,scene)=>total+scene.reduce((count,text)=>count+text.split(/\s+/u).length,0),0);
 }

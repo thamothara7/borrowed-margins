@@ -1,21 +1,34 @@
 # Borrowed Margins
 
-A reader can open a personal voice capsule when a scene echoes the sender's memory. You can also choose a specific paragraph in one of three illustrated stories. The recipient can tell the story back from memory, in their own voice.
+Import books into a personal library, pin text or voice notes to a passage, and share a copy with a friend.
 
 ## Try the reader
 
-Download the [offline reader](https://github.com/thamothara7/borrowed-margins/releases/download/v0.1.0/Borrowed_Margins.html) and open it in a current browser.
+Open the [public reader](https://borrowed-margins.vercel.app/). Your library starts empty.
 
-1. On **Bookshelf**, choose **Import book → Try a sample book**. Open **The Window Seat** and finish its two scenes. The second scene reveals a fictional note pinned to a sentence.
+1. Choose **Import book** and select a PDF, EPUB, DOCX, TXT or Markdown file, or paste text. PDF covers use page one. EPUB covers use the image declared in the book. Books without cover art get a title cover.
 2. Select a sentence and choose **Add note to selection** to write a note or record a voice clip. The bookmark beside a paragraph pins the whole paragraph.
-3. Choose **Share book**, select the notes you want to send, and download the book file. To test the exchange, import it in a second browser profile.
-4. In **One More Tea**, finish the first three scenes to uncover the existing theme-based sample. Finish a story to try a short recall exercise.
+3. Choose **Share book** to download a readable copy with the notes you select, or **Cloud storage** to back up a copy to a connected account.
 
-The offline reader stores books, progress, and notes in your browser. To try live Saaras transcription or Sarvam 105B suggestions, run the optional adapter below with your own key.
+The public reader uses a static deployment. A [local server](#run-the-docker-edition) provides optional Sarvam features and expiring links. Run `npm run build:preview` to assemble the public files in `site/`. Run `npm run portable` for a single HTML edition. PDF import and cloud authorization use the served edition over HTTPS or localhost.
 
-## Public preview
+## Connect cloud storage
 
-Vercel serves the static reader. It supports EPUB and TXT import, passage notes and file exchange. The Docker edition below runs the server for 24-hour links and Sarvam. Run `npm run build:preview` to assemble the same public files locally in `site/`.
+Cloud storage is optional. Your books and progress remain usable in the browser without signing in. A backup is a `.marginbook` snapshot of the readable text, cover and any notes you select. It omits reading progress and the original PDF or EPUB file. A restore imports a copy and preserves existing local books.
+
+### Google Drive
+
+1. Enable the **Google Drive API** in your Google Cloud project. Configure your OAuth consent screen and request the `https://www.googleapis.com/auth/drive.file` scope. If the app is in testing mode, add the accounts you want to use as test users.
+2. Create an OAuth **Web application** client. Add `https://borrowed-margins.vercel.app` as an authorized JavaScript origin. For development add the matching localhost origin, such as `http://localhost:4180`. Use [the public privacy page](https://borrowed-margins.vercel.app/privacy.html) for the branding form when publishing this app.
+3. In **Cloud storage → Provider configuration**, enter the client ID and save. Choose **Connect Google Drive**, then **Back up to Google Drive** or **Find backups**. The app lists backups it created with that Google application. [Google setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+
+### Dropbox
+
+1. Create a scoped app with **App folder** access in the [Dropbox App Console](https://www.dropbox.com/developers/apps). Enable `files.metadata.read`, `files.content.read`, and `files.content.write` in Permissions.
+2. Register `https://borrowed-margins.vercel.app/` as a redirect URI. Register the exact localhost URL including the trailing slash for each local origin you use.
+3. In **Cloud storage → Provider configuration**, enter the public app key and save. Choose **Dropbox → Connect Dropbox** and grant access. [Dropbox OAuth documentation](https://developers.dropbox.com/oauth-guide)
+
+To make the public identifiers available to every visitor, set `BM_GOOGLE_CLIENT_ID` and `BM_DROPBOX_APP_KEY` in the Vercel project's build environment and redeploy. These values are public. Leave client secrets out of the frontend. The app discards access tokens when the browser session is refreshed, so reconnect before using the storage again.
 
 ## Run the Docker edition
 
@@ -27,7 +40,7 @@ Redis keeps each shared copy in memory for up to 24 hours. Anyone holding its li
 
 ## Run on a Mac
 
-Use Node.js 22.12 or newer. In Terminal, change into the unzipped project folder and install the frontend dependencies.
+Use Node.js 22.13 or newer. In Terminal, change into the unzipped project folder and install the frontend dependencies.
 
 ```sh
 npm ci
@@ -50,7 +63,7 @@ From the terminal, use `node scripts/check-sarvam.mjs` for Docker or `node scrip
 
 ## Import and share books
 
-1. On **Bookshelf**, choose **Import book** and select a text-based EPUB or a plain text (.txt) file. You can also paste text. EPUB import extracts the reading text in chapter order. PDF files, image-only EPUBs, and DRM-protected EPUBs are outside the supported formats.
+1. On **Bookshelf**, choose **Import book**. PDF import extracts selectable text, EPUB follows the declared chapter order, and DOCX extracts text from the main document. TXT and Markdown are read as text. Scanned PDFs require OCR before import, and password-protected PDFs must be unlocked first. DRM-protected EPUBs remain unsupported.
 2. In the reader, select a line or sentence within a paragraph and choose **Add note to selection**. Use the bookmark beside a paragraph to pin the entire paragraph. You can type a note, record up to 20 seconds, or attach a short audio file.
 3. Choose **Share book**, select any notes to include, and download the `.marginbook` file. Send it to your friend through your preferred channel. They can open it through **Import book** and discover the notes when they finish the matching scene.
 

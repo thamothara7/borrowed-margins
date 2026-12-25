@@ -15,7 +15,9 @@ test('each theme is reachable and every scene is tagged consistently',()=>{
   assert.deepEqual(seen,new Set(Object.keys(themes)));
 });
 test('same hidden note opens at three different locations without matching earlier words',()=>{
-  const n=seed().notes[0];
+  assert.deepEqual(seed().notes,[]);
+  assert.deepEqual(seed().books,[]);
+  const n={box:'waiting',theme:'quiet'};
   assert.deepEqual(originals.map(b=>b.tags.findIndex((tags,i)=>readScene(n,b,i,tags))+1),[3,3,2]);
   for(const b of originals) for(const [i,t] of b.tags.entries()) {
     assert.equal(readScene({...n,box:'open'},b,i,t),false);
@@ -105,7 +107,7 @@ async function withApp(key,fn){
 test('client files work without a key, server data stays outside the static root',async()=>{
   await withApp('',async root=>{
     assert.deepEqual(await (await fetch(root+'/api/status')).json(),{available:false});
-    for(const file of ['/', '/ui.js','/app.js','/core.js','/stories.js','/style.css','/art/stories.webp'])assert.equal((await fetch(root+file)).status,200);
+    for(const file of ['/', '/ui.js','/app.js','/core.js','/stories.js','/style.css','/art/stories.webp','/pdf/pdf.min.mjs','/pdf/pdf.worker.min.mjs'])assert.equal((await fetch(root+file)).status,200);
     for(const file of ['/.env','/server.mjs','/package.json','/art/../.env'])assert.equal((await fetch(root+file)).status,404);
     assert.equal((await fetch(root+'/api/theme',{method:'POST',headers:{Origin:root,'x-bm-request':'1'}})).status,503);
   });

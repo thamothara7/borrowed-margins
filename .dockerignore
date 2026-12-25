@@ -10,3 +10,7 @@
 !fixtures/sarvam-demo.mp3
 **/.DS_Store
 dist/ui.js
+
+dist/pdf
+!scripts
+!scripts/build-client.mjs

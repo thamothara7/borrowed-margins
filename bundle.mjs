@@ -6,7 +6,6 @@ const inline=async(f,type)=>'data:'+type+';base64,'+(await readFile('dist/'+f)).
 const html=await text('index.html');
 let css=await text('style.css');
 for (const m of [...css.matchAll(/url\((art\/[^)]+\.ttf)\)/g)])css=css.replace(m[0],'url('+await inline(m[1],'font/ttf')+')');
-css=':root{--art:url('+await inline('art/stories.webp','image/webp')+')}\n'+css.replaceAll('url(art/stories.webp)','var(--art)');
 const licenses=await Promise.all(['Fraunces','DMSans'].map(n=>text('art/'+n+'-license.txt')));
 const js=(await text('ui.js')).replace(/<\/script/gi,'<\\/script');
 new Script(js);
