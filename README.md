@@ -13,6 +13,10 @@ Download the [offline reader](https://github.com/thamothara7/borrowed-margins/re
 
 The offline reader stores books, progress, and notes in your browser. To try live Saaras transcription or Sarvam 105B suggestions, run the optional adapter below with your own key.
 
+## Public preview
+
+Vercel serves the static reader. It supports EPUB and TXT import, passage notes and file exchange. The Docker edition below runs the server for 24-hour links and Sarvam. Run `npm run build:preview` to assemble the same public files locally in `site/`.
+
 ## Run the Docker edition
 
 Run `docker compose up --build --wait` and open [the author reader](http://localhost:4180). Select **Share book**, check the notes to include, and choose **Create 24-hour link**. Open the link in a second browser profile and choose **Import shared book**. File sharing still works in the static reader.

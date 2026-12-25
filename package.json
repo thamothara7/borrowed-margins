@@ -14,7 +14,8 @@
     "build": "esbuild dist/app.js --bundle --format=iife --minify --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/ui.js",
     "prestart": "npm run build",
     "preportable": "npm run build",
-    "pretest": "npm run build"
+    "pretest": "npm run build",
+    "build:preview": "npm run portable && node scripts/build-preview.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.4",

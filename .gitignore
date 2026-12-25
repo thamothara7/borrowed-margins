@@ -13,3 +13,6 @@ dist/ui.js
 
 relay/target/
 !fixtures/sarvam-demo.mp3
+
+.vercel/
+site/
