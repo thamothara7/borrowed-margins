@@ -13,7 +13,7 @@ function NavIcon({name, size = 18}) {
  * Clean single-row translucent app Navbar combining brand mark,
  * pill-segmented primary navigation, help action, and user profile pill.
  */
-export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null}) {
+export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null, streakDays = 0}) {
   const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
     ? account.name.split(' ')[0]
     : (account?.email ? account.email.split('@')[0] : account ? (account.provider === 'google' ? 'Google' : 'Dropbox') : 'Sign in');
@@ -43,12 +43,18 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
       </nav>
 
       <div className="bm-nav-actions">
+        <button type="button" data-a="profile" className={`bm-streak-pill ${streakDays > 0 ? 'has-streak' : ''}`}
+          aria-label={streakDays > 0 ? `${streakDays} day reading streak. Open profile.` : 'Open reader profile'}
+          title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>
+          <span aria-hidden="true">{streakDays > 0 ? '🔥' : '📖'}</span>
+          {streakDays > 0 && <span>{streakDays}</span>}
+        </button>
         <button type="button" data-a="help" className="icon bm-nav-help" aria-label="How it works" title="How it works">
           <NavIcon name="help" size={18}/>
         </button>
         {cloudEnabled && (
-          <button type="button" data-a="account"
-            aria-label={account ? `Signed in as ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
+          <button type="button" data-a={account ? 'profile' : 'account'}
+            aria-label={account ? `Open profile for ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
             title={account ? `${account.name} (${account.email || account.provider})` : 'Sign in'}
             className={account ? 'outline account-pill bm-nav-account' : 'outline bm-nav-account'}>
             {account

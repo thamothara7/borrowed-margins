@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
-import {due} from '../../shared/core.js';
+import {computeReadingStats, due} from '../../shared/core.js';
 import {SARVAM_LANGUAGES, SARVAM_VOICES} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
@@ -82,13 +82,17 @@ function BookCard({book, progress = {}}) {
   </SpotlightCard>;
 }
 
-function Shelf({books, state, waiting, cloudEnabled, account}) {
+function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'saved', lastSavedAt = null}) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recent');
   const [limit, setLimit] = useState(24);
   const query = search.trim().toLocaleLowerCase();
   const filtered = books.filter(book => [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query)));
   if (sort === 'title') filtered.sort((a, b) => a.title.localeCompare(b.title));
+  const stats = computeReadingStats(state);
+  const {streak} = stats;
+  const lastBook = stats.lastReadBookId ? books.find(b => b.id === stats.lastReadBookId) : null;
+  const goalPct = Math.min(100, Math.round((streak.todayScenes / streak.dailyGoal) * 100));
 
   return <main className="shell library">
     <div className="page-head">
@@ -101,6 +105,33 @@ function Shelf({books, state, waiting, cloudEnabled, account}) {
         <Button action="add" icon="plus" className="primary">Import book</Button>
       </div>
     </div>
+    {books.length > 0 && <section className="reading-strip" aria-label="Reading progress and streak">
+      <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
+        <span className="strip-flame" aria-hidden="true">{streak.current > 0 ? '🔥' : '📖'}</span>
+        <div>
+          <strong>{streak.current} day{streak.current === 1 ? '' : 's'}</strong>
+          <small>{streak.goalMet ? 'Daily goal met' : `${streak.todayScenes}/${streak.dailyGoal} scenes today`}</small>
+        </div>
+      </button>
+      <div className="strip-week" aria-label="Last 7 days">
+        {streak.last7Days.map(day => (
+          <span key={day.key} className={`strip-dot ${day.count > 0 ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
+            title={`${day.key}: ${day.count} ${day.count === 1 ? 'scene' : 'scenes'}`}>
+            {day.label}
+          </span>
+        ))}
+      </div>
+      <div className="strip-goal" aria-hidden="true">
+        <div style={{width: `${goalPct}%`}}/>
+      </div>
+      <div className="strip-right">
+        <span className={`autosave-chip ${saveStatus === 'error' ? 'is-error' : ''}`}>
+          <span className="autosave-dot" aria-hidden="true"/>
+          {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save issue' : lastSavedAt ? 'Auto-saved' : 'Saved'}
+        </span>
+        {lastBook && <Button action="read" value={lastBook.id} className="strip-resume">Resume</Button>}
+      </div>
+    </section>}
     {waiting.length > 0 && <section className="notice">
       <Stamp/>
       <div>
@@ -514,9 +545,16 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         {page > 0 ? <Button action="prev" icon="left" className="textbtn" aria-keyshortcuts="ArrowLeft">Previous <kbd className="kbd">←</kbd></Button> : <span/>}
         <Button action="next" className="primary" aria-keyshortcuts="ArrowRight Enter">{page === book.scenes.length - 1 ? 'Finish story' : 'Finish scene'} <kbd className="kbd kbd-primary">→</kbd></Button>
       </div>
-      <p className="footnote">{waiting.length ? 'Sealed notes are checked at each scene break.' : 'Your place is saved in this browser.'} <span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> to turn scenes, <kbd className="kbd">Enter</kbd> to continue</span></p>
+      <p className="footnote">
+        <span className="autosave-inline">{propsStatusLabel(waiting.length)}</span>
+        {' '}<span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> to turn scenes, <kbd className="kbd">Enter</kbd> to continue</span>
+      </p>
     </main>
   </>;
+}
+
+function propsStatusLabel(waitingCount) {
+  return waitingCount ? 'Auto-saved · Sealed notes checked at each scene break.' : 'Auto-saved in this browser.';
 }
 
 export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
@@ -552,10 +590,11 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
 
 function App(props) {
   const waiting = props.state.notes.filter(note => note.box === 'waiting');
+  const streak = computeReadingStats(props.state).streak;
   return <>
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
-      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account}/>
+      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account} streakDays={streak.current}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <Footer aiEnabled={props.aiEnabled}/>
     </>}

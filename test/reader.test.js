@@ -404,3 +404,46 @@ test('Sarvam Bulbul v3 text-to-speech synthesizes scene audio with caching and v
   );
   await closeCache();
 });
+
+test('reading streak, 7-day history, and stats compute accurately', async () => {
+  const {computeStreak, computeReadingStats, recordReadingActivity, dateKey, dayMs} = await import('../shared/core.js');
+  const now = new Date(2026, 11, 26, 12, 0, 0).getTime(); // Dec 26, 2026 noon local
+  let activity = {days: {}, totalScenes: 0, dailyGoal: 2};
+
+  // Record 3 consecutive days (Dec 24, 25, 26)
+  activity = recordReadingActivity(activity, now - 2 * dayMs, 1);
+  activity = recordReadingActivity(activity, now - 1 * dayMs, 2);
+  activity = recordReadingActivity(activity, now, 2);
+  const s1 = computeStreak(activity, now);
+  assert.equal(s1.current, 3);
+  assert.equal(s1.best, 3);
+  assert.equal(s1.todayScenes, 2);
+  assert.equal(s1.goalMet, true);
+  assert.equal(s1.totalScenes, 5);
+  assert.equal(s1.last7Days.length, 7);
+  assert.equal(s1.last7Days.at(-1).key, dateKey(now));
+
+  // Forgiving: tomorrow (no reading yet today, read yesterday) keeps streak alive at 3
+  const tomorrow = computeStreak(activity, now + dayMs);
+  assert.equal(tomorrow.current, 3);
+  assert.equal(tomorrow.readToday, false);
+
+  // Two days later without reading breaks current streak, preserves best=3
+  const broken = computeStreak(activity, now + 2 * dayMs);
+  assert.equal(broken.current, 0);
+  assert.equal(broken.best, 3);
+
+  const stats = computeReadingStats({
+    books: [{id: 'a', scenes: [['x']]}, {id: 'b', scenes: [['y']]}],
+    reading: {a: {page: 1, lastReadAt: now}, b: {finished: now - 1000, lastReadAt: now - 1000}},
+    notes: [{box: 'outgoing'}, {box: 'open'}, {box: 'waiting'}],
+    activity
+  }, now);
+  assert.equal(stats.booksCount, 2);
+  assert.equal(stats.finishedCount, 1);
+  assert.equal(stats.inProgressCount, 1);
+  assert.equal(stats.capsulesCreated, 1);
+  assert.equal(stats.capsulesDiscovered, 1);
+  assert.equal(stats.capsulesWaiting, 1);
+  assert.equal(stats.lastReadBookId, 'a');
+});

@@ -4,7 +4,141 @@ export const validTheme = t => typeof t === 'string' && Object.hasOwn(themes,t);
 export const dayMs = 86400000;
 
 export function seed() {
-  return {rev:0,books:[],reading:{},notes:[],prefs:{size:1,night:false,margin:'medium'},name:'',walkthroughDone:false};
+  return {
+    rev:0,
+    books:[],
+    reading:{},
+    notes:[],
+    prefs:{size:1,night:false,margin:'medium'},
+    name:'',
+    bio:'',
+    activity:{days:{},totalScenes:0,dailyGoal:2},
+    walkthroughDone:false
+  };
+}
+
+export function dateKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function normalizeActivity(activity) {
+  const raw = activity && typeof activity === 'object' ? activity : {};
+  const days = raw.days && typeof raw.days === 'object' ? {...raw.days} : {};
+  const totalScenes = Number.isFinite(raw.totalScenes) && raw.totalScenes >= 0 ? Math.floor(raw.totalScenes) : 0;
+  const dailyGoal = Number.isInteger(raw.dailyGoal) && raw.dailyGoal >= 1 && raw.dailyGoal <= 20 ? raw.dailyGoal : 2;
+  return {days, totalScenes, dailyGoal};
+}
+
+export function recordReadingActivity(activity, now = Date.now(), scenes = 1) {
+  const base = normalizeActivity(activity);
+  const key = dateKey(now);
+  const inc = Math.max(1, Math.floor(scenes));
+  base.days[key] = (Number(base.days[key]) || 0) + inc;
+  base.totalScenes += inc;
+  // Prune entries older than 365 days so state stays compact.
+  const keys = Object.keys(base.days).sort();
+  while (keys.length > 365) {
+    const oldest = keys.shift();
+    delete base.days[oldest];
+  }
+  return base;
+}
+
+export function computeStreak(activity, now = Date.now()) {
+  const {days, dailyGoal, totalScenes} = normalizeActivity(activity);
+  const activeDates = Object.keys(days).filter(k => (Number(days[k]) || 0) > 0).sort();
+  const todayKey = dateKey(now);
+  const yesterdayKey = dateKey(now - dayMs);
+  const todayScenes = Number(days[todayKey]) || 0;
+  const readToday = todayScenes > 0;
+
+  // Compute current streak (forgiving: stays alive if read today or yesterday).
+  let current = 0;
+  if (readToday || (Number(days[yesterdayKey]) || 0) > 0) {
+    let cursor = readToday ? new Date(now) : new Date(now - dayMs);
+    while ((Number(days[dateKey(cursor.getTime())]) || 0) > 0) {
+      current++;
+      cursor = new Date(cursor.getTime() - dayMs);
+    }
+  }
+
+  // Compute best consecutive streak across recorded history.
+  let best = 0;
+  let run = 0;
+  let prevTime = null;
+  for (const key of activeDates) {
+    const [y, m, d] = key.split('-').map(Number);
+    const t = new Date(y, m - 1, d).getTime();
+    if (prevTime !== null && Math.round((t - prevTime) / dayMs) === 1) {
+      run++;
+    } else {
+      run = 1;
+    }
+    if (run > best) best = run;
+    prevTime = t;
+  }
+  if (current > best) best = current;
+
+  const weekdayLetters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const last7Days = [];
+  for (let i = 6; i >= 0; i--) {
+    const ts = now - i * dayMs;
+    const key = dateKey(ts);
+    const count = Number(days[key]) || 0;
+    last7Days.push({
+      key,
+      label: weekdayLetters[new Date(ts).getDay()],
+      count,
+      isToday: i === 0
+    });
+  }
+
+  return {
+    current,
+    best,
+    todayScenes,
+    dailyGoal,
+    goalMet: todayScenes >= dailyGoal,
+    readToday,
+    totalScenes,
+    last7Days
+  };
+}
+
+export function computeReadingStats(state, now = Date.now()) {
+  const books = Array.isArray(state?.books) ? state.books : [];
+  const reading = state?.reading && typeof state.reading === 'object' ? state.reading : {};
+  const notes = Array.isArray(state?.notes) ? state.notes : [];
+  let finishedCount = 0;
+  let inProgressCount = 0;
+  let lastReadBookId = null;
+  let lastReadAt = 0;
+
+  for (const b of books) {
+    const p = reading[b.id];
+    if (!p) continue;
+    if (p.finished) finishedCount++;
+    else if ((p.page || 0) > 0) inProgressCount++;
+    if ((p.lastReadAt || 0) > lastReadAt) {
+      lastReadAt = p.lastReadAt;
+      lastReadBookId = b.id;
+    }
+  }
+
+  return {
+    booksCount: books.length,
+    finishedCount,
+    inProgressCount,
+    capsulesCreated: notes.filter(n => n.box === 'outgoing').length,
+    capsulesDiscovered: notes.filter(n => n.box === 'open').length,
+    capsulesWaiting: notes.filter(n => n.box === 'waiting').length,
+    lastReadBookId,
+    streak: computeStreak(state?.activity, now)
+  };
 }
 export function readScene(note,book,page,tags) {
   if(note.box!=='waiting') return false;

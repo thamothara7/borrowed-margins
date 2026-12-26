@@ -1,9 +1,10 @@
 import {openLibrary} from './lib/library-store.js';
 import {CloudPanel} from './components/CloudPanel.jsx';
 import {
-  activeUser, cloudSupported, deleteCloudCapsule, finishDropbox, libraryEnabled,
+  activeUser, cloudSupported, deleteCloudCapsule, disconnect, finishDropbox, libraryEnabled,
   onAuthChange, parseShareHash, saveCloudCapsule, setRuntimeCloudDefaults, syncCapsules
 } from './lib/cloud.js';
+import {ProfileModal} from './components/ProfileModal.jsx';
 import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
 import {Walkthrough} from './components/Walkthrough.jsx';
@@ -14,7 +15,7 @@ import {bookFileTypes, paginateBook, readBookFile} from './lib/import-book.js';
 import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from '../shared/exchange.js';
 import {originals, themes} from '../shared/stories.js';
 import {SARVAM_LANGUAGES} from '../shared/languages.js';
-import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from '../shared/core.js';
+import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due,normalizeActivity,recordReadingActivity} from '../shared/core.js';
 
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
 const authorServer=Boolean($('meta[name=author-server]'));
@@ -26,6 +27,11 @@ const tool=(a,ic,label,v='')=>btn(a,ico(ic,21),'icon',v,label);
 let storage,state,screen='shelf',book,page=0,filter='waiting',ai=false,timer,recorder=null,busy=false,recSession=0,draft=null,voice=null,quiz=0,answers=[],inMemory=false;
 let unmountShare=null, shareOrigin=null;
 let commits=Promise.resolve();
+let saveStatus='saved', lastSavedAt=null;
+const DRAFT_KEY='bm-note-draft';
+function loadDraft(){try{const raw=localStorage.getItem(DRAFT_KEY);return raw?JSON.parse(raw):null;}catch{return null;}}
+function saveDraft(value){try{if(value&&(value.body||value.sender))localStorage.setItem(DRAFT_KEY,JSON.stringify(value));else localStorage.removeItem(DRAFT_KEY);}catch{}}
+function clearDraft(){try{localStorage.removeItem(DRAFT_KEY);}catch{}}
 
 const allBooks=()=>state.books;
 const notes=(box)=>state.notes.filter(n=>n.box===box);
@@ -40,7 +46,9 @@ function hydrateState(loaded){
   const next={
     ...base,
     ...loaded,
-    prefs:{...base.prefs,...(loaded?.prefs||{})}
+    prefs:{...base.prefs,...(loaded?.prefs||{})},
+    bio:typeof loaded?.bio==='string'?loaded.bio.slice(0,120):'',
+    activity:normalizeActivity(loaded?.activity)
   };
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
@@ -175,14 +183,20 @@ async function init(){
 }
 
 function save(){
-  if(inMemory)return Promise.resolve();
+  if(inMemory){saveStatus='error';return Promise.resolve();}
+  saveStatus='saving';
   const revision=state.rev;state.rev++;
   const value={...structuredClone({...state,books:undefined}),books:state.books.slice()};
   commits=commits.then(async()=>{
     if(inMemory)return;
-    try {await storage.write(value,revision);}
-    catch {
+    try {
+      await storage.write(value,revision);
+      saveStatus='saved';
+      lastSavedAt=Date.now();
+      render();
+    } catch {
       inMemory=true;
+      saveStatus='error';
       tell('Could not save. Check storage or another tab. Back up new books before leaving.');
       render();
     }
@@ -198,6 +212,7 @@ function render(){
   renderView({
     state, screen, book, page, filter, inMemory, books:allBooks(),
     authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), account:activeUser(),
+    saveStatus, lastSavedAt,
     onSelection:anchor=>compose(anchor)
   });
 }
@@ -222,11 +237,20 @@ function go(next){
   const h=document.querySelector('main h1');
   if(h){h.tabIndex=-1;h.focus({preventScroll:true})}
 }
-function startRead(b,p){book=b;page=p??(state.reading[book.id]?.page||0);go('reader')}
+function startRead(b,p){
+  book=b;
+  page=p??(state.reading[book.id]?.page||0);
+  const progress=state.reading[book.id]||={page};
+  progress.lastReadAt=Date.now();
+  save();
+  go('reader');
+}
 
 function move(delta){
   const nextPage=page+delta;
   const progress=state.reading[book.id]||={};
+  progress.lastReadAt=Date.now();
+  if(delta>0)state.activity=recordReadingActivity(state.activity,Date.now(),1);
   if(nextPage>=book.scenes.length){
     progress.finished ||= Date.now();
     progress.page=0;
@@ -285,8 +309,10 @@ function dataUrlToBlob(dataUrl) {
 
 function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
+  const savedDraft=!replyTo?loadDraft():null;
   const userName=activeUser()?.name;
-  const defaultName=!isPlaceholderName(state.name)?state.name:(!isPlaceholderName(userName)?userName:'');
+  const defaultName=!isPlaceholderName(state.name)?state.name:(!isPlaceholderName(userName)?userName:(savedDraft?.sender||''));
+  const defaultBody=savedDraft?.body||'';
   const user=activeUser();
   const canCloudSend=Boolean(user && libraryEnabled());
   modal(replyTo?'Reply from memory':'Leave a note',`
@@ -296,11 +322,18 @@ function compose(anchor=null,replyTo=null){
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
-  <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…"></textarea>
+  <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…">${safe(defaultBody)}</textarea>
+  ${defaultBody?`<small class="muted">Draft auto-restored from your last session.</small>`:''}
   ${ai?`<div class="sarvam-translate-box"><select id="target-lang" aria-label="Target language">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe','outline')}${btn('translatevoice','Translate voice','outline')}${btn('translatetext','Translate text','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):''}</div><small class="muted">Sarvam AI · Saaras v4 voice, Mayura v1 translation (11 languages) &amp; 105B themes.</small></div>`:''}
   ${anchor?`<label>Pinned passage</label><blockquote class="pinned-quote">${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
   <p class="error" id="warning" role="alert"></p>
   <div class="end">${btn('close','Cancel')+btn('seal',replyTo?'Save reply':'Seal capsule','primary')}</div>`);
+  if(!replyTo){
+    const sEl=$('#sender'), bEl=$('#body');
+    const persistDraft=()=>saveDraft({sender:sEl?.value||'',body:bEl?.value||''});
+    sEl?.addEventListener('input',persistDraft);
+    bEl?.addEventListener('input',persistDraft);
+  }
 }
 
 function warn(s){let w=$('#warning');if(!w&&dlg.open){w=document.createElement('p');w.className='error';w.id='warning';w.setAttribute('role','alert');dlg.append(w)}if(w){w.textContent=s;w.scrollIntoView({block:'nearest'})}else tell(s)}
@@ -430,7 +463,7 @@ function seal(){
   if(!draft.replyTo&&!draft.anchor&&!validTheme(theme))throw Error('Choose a moment for your note.');
   const recipientEmail=$('#capsule-recipient')?.value.trim().toLowerCase()||'';
   const n={id:id(),box:'outgoing',from,body,audio:voice?.data,theme,...(recipientEmail?{recipientEmail}:{}),...draft};
-  const rawPacket=packet(n,state.books);state.name=from;state.notes.push(n);save();voice=null;
+  const rawPacket=packet(n,state.books);state.name=from;state.notes.push(n);clearDraft();save();voice=null;
   const user=activeUser();
   const cloudSync=Boolean(user && libraryEnabled());
   if(cloudSync){
@@ -556,6 +589,26 @@ function receiveBook({book:incoming,notes:incomingNotes,share}){
 function shareView(title,component,props){
   modal(title,'<div id="share-view"></div>');
   unmountShare=mountShare($('#share-view'),component,props);
+}
+function openProfile(){
+  const account=activeUser();
+  shareView('Reader profile',ProfileModal,{
+    state,
+    account,
+    cloudEnabled:cloudSupported(),
+    saveStatus,
+    lastSavedAt,
+    onUpdateProfile:patch=>{
+      if('name' in patch)state.name=String(patch.name||'').slice(0,40);
+      if('bio' in patch)state.bio=String(patch.bio||'').slice(0,120);
+      if('dailyGoal' in patch)state.activity=normalizeActivity({...state.activity,dailyGoal:patch.dailyGoal});
+      save();
+    },
+    onOpenCloud:()=>openCloud(),
+    onContinueBook:target=>startRead(target),
+    onSignOut:account?()=>{disconnect(account.provider);close();render();tell('Signed out.');}:undefined,
+    onClose:close
+  });
 }
 function openCloud(initialBook){
   if(cloudSupported())shareView('Account & cloud storage',CloudPanel,{
@@ -733,6 +786,7 @@ async function action(a,v,el){
     }
     case 'importbook':await importBook(el);break;
     case 'share':if(b)shareBook(b);break;
+    case 'profile':openProfile();break;
     case 'cloud':case 'account':openCloud(b?.id);break;
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
