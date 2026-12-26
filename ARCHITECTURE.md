@@ -153,7 +153,23 @@ flowchart LR
 | `bm:auth:<provider>:<sha256>` | Redis / LRU | 120 s | Expires naturally; reduces repeated OAuth userinfo calls |
 | `bm:lib:list:<provider>:<owner>` | Redis / LRU | 60 s | Invalidated on `PUT` or `DELETE /api/library` |
 | `bm:lib:book:<provider>:<owner>:<id>` | Redis / LRU | 300 s | Invalidated on `PUT` or `DELETE /api/library?id=<id>` |
-| `bm:rl:<scope>:<ip>` | Redis / LRU | 60 s | Fixed-window counter for AI rate limiting |
+| `bm:rl:<scope>:<sha256>:<bucket>` | Redis Lua / LRU log | `2 × window` | Atomic sliding-window counter in Redis; isolated in-memory timestamp log fallback |
 | `book:<uuid>` (relay) | Redis | 24 h | Atomic `SET NX EX 86400`; read-only until expiry |
+
+#### API rate-limiting policies
+
+All API routes enforce sliding-window limits with standard `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `RateLimit-Policy`, and `Retry-After` headers (keys hashed with SHA-256; proxy IP headers trusted only when `TRUST_PROXY=1` or running on Vercel).
+
+| Scope | Endpoint(s) | Limit | Key |
+| --- | --- | --- | --- |
+| `sarvam` | `POST /api/transcribe`, `/api/theme` | 15 / 60 s | Client IP |
+| `sarvam-check` | `POST /api/sarvam/check/*` | 6 / 60 s | Client IP |
+| `share-create` | `POST /api/shares` | 10 / 60 s | Client IP |
+| `share-read` | `GET /api/shares/:id` | 60 / 60 s | Client IP |
+| `library-auth` | `/api/library` (pre-auth gate) | 60 / 60 s | Client IP |
+| `library-read` | `GET /api/library` | 120 / 60 s | `provider:owner` |
+| `library-write` | `PUT /api/library` | 20 / 60 s | `provider:owner` |
+| `library-delete` | `DELETE /api/library` | 20 / 60 s | `provider:owner` |
+| `public-config` | `GET /api/cloud-config`, `/api/health`, `/api/status` | 120 / 60 s | Client IP |
 
 All provider credentials and feature flags are owned exclusively by the backend environment (`/api/cloud-config` and `/api/health`). Browser settings cannot override OAuth client IDs or database connections. PostgreSQL enforces per-account isolation via `(provider, owner, book_id)` primary keys derived from verified provider tokens.

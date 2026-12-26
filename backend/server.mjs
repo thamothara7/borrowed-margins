@@ -10,7 +10,7 @@ import {publicCloudConfig} from './cloud-config.mjs';
 import {libraryRequest, maxBackupBytes} from './library.mjs';
 import {databaseStatus, recordShareMetadata} from './db.mjs';
 import {cacheStatus} from './cache.mjs';
-import {checkRateLimit} from './rate-limit.mjs';
+import {checkRateLimit, clientIpFromNode, rateLimitHeaders} from './rate-limit.mjs';
 
 export {sarvam};
 
@@ -79,9 +79,19 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
   };
 
   return createServer(async (req, res) => {
-    const json = (status, data) => {
-      res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+    const json = (status, data, extraHeaders = {}) => {
+      res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extraHeaders});
       res.end(JSON.stringify(data));
+    };
+    const enforceLimit = async (scope, key, options) => {
+      const result = await checkRateLimit(scope, key, options);
+      const headers = rateLimitHeaders(result);
+      for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+      if (!result.allowed) {
+        json(429, {error: `Too many requests. Try again in ${result.retryAfter}s.`, retryAfter: result.retryAfter});
+        return false;
+      }
+      return true;
     };
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -95,13 +105,16 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
       if (!validHost) bad(403, 'Unknown reader address.');
 
       const path = new URL(req.url, 'http://localhost').pathname;
+      const clientIp = clientIpFromNode(req);
 
       if (path === '/api/health' && req.method === 'GET') {
+        if (!await enforceLimit('public-config', clientIp)) return;
         const health = await healthPayload();
         return json(health.ok ? 200 : 503, health);
       }
 
       if (path === '/api/cloud-config' && req.method === 'GET') {
+        if (!await enforceLimit('public-config', clientIp)) return;
         const config = publicCloudConfig();
         return json(200, {
           ...config,
@@ -113,12 +126,13 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         const payload = req.method === 'PUT' ? await bytes(req, maxBackupBytes) : undefined;
         const response = await libraryRequest(new Request('http://' + req.headers.host + req.url, {
           method: req.method, headers: req.headers, body: payload
-        }), {transport});
+        }), {transport, clientIp});
         res.writeHead(response.status, Object.fromEntries(response.headers));
         return res.end(Buffer.from(await response.arrayBuffer()));
       }
 
       if (path === '/api/status' && req.method === 'GET') {
+        if (!await enforceLimit('public-config', clientIp)) return;
         const publicOauth = resolveOauth();
         return json(200, {
           available: !recipientOnly && Boolean(apiKey),
@@ -134,6 +148,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         if (create && (recipientOnly || req.headers.origin !== 'http://' + req.headers.host ||
           req.headers['x-bm-request'] !== '1')) bad(403, 'Create links in the local reader.');
         if (!create && (!token || req.method !== 'GET')) bad(404, 'Unknown share.');
+        if (!await enforceLimit(create ? 'share-create' : 'share-read', clientIp)) return;
         if (activeShares >= 4) bad(503, 'The sharing service is busy. Try again shortly.');
         activeShares++;
         try {
@@ -178,8 +193,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         const check = /^\/api\/sarvam\/check\/(saaras|105b)$/.exec(path)?.[1];
         if (!check && path !== '/api/transcribe' && path !== '/api/theme') bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
-        const rate = await checkRateLimit('sarvam', req.socket.remoteAddress || 'local', {limit: 20, windowSeconds: 60});
-        if (!rate.allowed) bad(429, 'Please wait a minute before another request.');
+        if (!await enforceLimit(check ? 'sarvam-check' : 'sarvam', clientIp)) return;
         if (check) {
           await bytes(req, 0);
           return json(200, await checkSarvam(check, apiKey, transport));

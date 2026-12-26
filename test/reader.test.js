@@ -5,6 +5,7 @@ import {originals, themes} from '../shared/stories.js';
 import {seed, id, packet, readPacket, receive, segment, validTheme, readScene, verifiedEvidence, due, dayMs} from '../shared/core.js';
 import {sarvam, createApp} from '../backend/server.mjs';
 import {cacheGet, cacheSet, cacheDel, cacheGetJson, cacheStatus, closeCache} from '../backend/cache.mjs';
+import {checkRateLimit, clientIpFromNode, resetRateLimits} from '../backend/rate-limit.mjs';
 
 const note = {id: id(), from: 'Rani', body: 'நினைவிருக்கா? Remember the seat?', theme: 'included', box: 'outgoing'};
 
@@ -221,5 +222,78 @@ test('server exposes backend-configured OAuth IDs in /api/cloud-config and cache
   assert.equal(st.connected, true);
   assert(st.hits >= 1);
   assert(st.misses >= 1);
+  await closeCache();
+});
+
+test('sliding-window rate limiter prevents bursts, isolates keys, and sets Retry-After headers', async () => {
+  resetRateLimits();
+  const t0 = 1_700_000_000_000;
+  // Consume 3/3 in window.
+  for (let i = 0; i < 3; i++) {
+    const r = await checkRateLimit('sarvam', 'user-a', {limit: 3, windowSeconds: 60, nowMs: t0 + i * 100});
+    assert.equal(r.allowed, true);
+    assert.equal(r.remaining, 2 - i);
+  }
+  // 4th request denied with positive retryAfter.
+  const denied = await checkRateLimit('sarvam', 'user-a', {limit: 3, windowSeconds: 60, nowMs: t0 + 1000});
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.remaining, 0);
+  assert(denied.retryAfter >= 58 && denied.retryAfter <= 60);
+
+  // Different key unaffected.
+  const other = await checkRateLimit('sarvam', 'user-b', {limit: 3, windowSeconds: 60, nowMs: t0 + 1000});
+  assert.equal(other.allowed, true);
+
+  // Still blocked 59s later (true sliding window — no fixed-window reset burst).
+  const stillBlocked = await checkRateLimit('sarvam', 'user-a', {limit: 3, windowSeconds: 60, nowMs: t0 + 59_000});
+  assert.equal(stillBlocked.allowed, false);
+
+  // Oldest event expires at +60_001ms, allowing exactly one request.
+  const recovered = await checkRateLimit('sarvam', 'user-a', {limit: 3, windowSeconds: 60, nowMs: t0 + 60_001});
+  assert.equal(recovered.allowed, true);
+
+  // Cache churn does not evict rate-limit state.
+  await cacheSet('churn:1', 'x', 60);
+  const blockedAgain = await checkRateLimit('sarvam', 'user-a', {limit: 3, windowSeconds: 60, nowMs: t0 + 60_050});
+  assert.equal(blockedAgain.allowed, false);
+
+  // Spoofed X-Forwarded-For ignored without TRUST_PROXY.
+  const prevTrust = process.env.TRUST_PROXY;
+  delete process.env.TRUST_PROXY;
+  assert.equal(
+    clientIpFromNode({headers: {'x-forwarded-for': '1.2.3.4'}, socket: {remoteAddress: '127.0.0.1'}}),
+    '127.0.0.1'
+  );
+  process.env.TRUST_PROXY = '1';
+  assert.equal(
+    clientIpFromNode({headers: {'x-forwarded-for': '1.2.3.4, 10.0.0.1'}, socket: {remoteAddress: '127.0.0.1'}}),
+    '1.2.3.4'
+  );
+  if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+  else process.env.TRUST_PROXY = prevTrust;
+
+  // Verify HTTP headers on live app endpoint including 429 + Retry-After on sarvam-check (limit 6/min).
+  resetRateLimits();
+  await withApp('test-key', async root => {
+    const res1 = await fetch(root + '/api/cloud-config');
+    assert.equal(res1.status, 200);
+    assert.equal(res1.headers.get('ratelimit-limit'), '120');
+    assert.equal(res1.headers.get('ratelimit-policy'), '120;w=60');
+    assert(Number(res1.headers.get('ratelimit-remaining')) < 120);
+
+    let lastStatus = 0;
+    let lastRetry = null;
+    for (let i = 0; i < 7; i++) {
+      const r = await fetch(root + '/api/sarvam/check/saaras', {
+        method: 'POST',
+        headers: {Origin: root, 'X-BM-Request': '1'}
+      });
+      lastStatus = r.status;
+      lastRetry = r.headers.get('retry-after');
+    }
+    assert.equal(lastStatus, 429);
+    assert(Number(lastRetry) >= 1);
+  });
+  resetRateLimits();
   await closeCache();
 });

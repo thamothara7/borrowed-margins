@@ -40,7 +40,11 @@ export async function accountBackup(provider,{id,packet,method}={}){
       ...(packet===undefined?{}:{'Content-Type':'application/json'})},
     body:packet,signal:AbortSignal.timeout(20000)
   });
-  if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'Account backup failed.');
+  if(!response.ok){
+    const body=await response.json().catch(()=>null);
+    const wait=response.status===429?(body?.retryAfter||response.headers.get('Retry-After')):null;
+    throw Error(wait?`Too many requests. Try again in ${wait}s.`:(body?.error||'Account backup failed.'));
+  }
   return httpMethod==='GET'&&id?response.text():response.json();
 }
 

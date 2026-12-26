@@ -275,7 +275,11 @@ async function post(path,body,extraHeaders={}){
   const isAudio=body instanceof Blob;
   const response=await fetch('/api/'+path,{method:'POST',body:isAudio?body:JSON.stringify(body),
     headers:{'Content-Type':isAudio?body.type:'application/json','X-BM-Request':'1',...extraHeaders},signal:AbortSignal.timeout(21000)});
-  const data=await response.json();if(!response.ok)throw Error(data.error||'Service unavailable. Choose manually.');
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){
+    const wait=response.status===429?(data.retryAfter||response.headers.get('Retry-After')):null;
+    throw Error(wait?`Too many requests. Try again in ${wait}s.`:(data.error||'Service unavailable. Choose manually.'));
+  }
   return data;
 }
 

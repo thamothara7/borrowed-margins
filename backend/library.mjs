@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {bookPacket, countWords, readBookPacket} from '../shared/exchange.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
 import {cacheDel, cacheGet, cacheGetJson, cacheSet} from './cache.mjs';
+import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
 import {
   deleteLibraryBook, getLibraryBook, listLibraryBooks, saveLibraryBook, upsertUser
 } from './db.mjs';
@@ -49,10 +50,15 @@ export async function verifyProviderAccount(provider, authorization, transport =
   return profile;
 }
 
-export async function libraryRequest(request, {transport = fetch} = {}) {
+export async function libraryRequest(request, {transport = fetch, clientIp} = {}) {
   const config = publicCloudConfig();
   if (!config.library) return json({error: 'Account backups are unavailable on this server.'}, 503);
   if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return json({error: 'Method not allowed.'}, 405);
+
+  // Pre-auth IP limit prevents unauthenticated Bearer spam against OAuth userinfo APIs.
+  const ip = clientIp || clientIpFromRequest(request);
+  const authLimit = await checkRateLimit('library-auth', ip);
+  if (!authLimit.allowed) return rateLimitResponse(authLimit);
 
   const provider = request.headers.get('X-BM-Provider');
   const authorization = request.headers.get('Authorization');
@@ -65,8 +71,14 @@ export async function libraryRequest(request, {transport = fetch} = {}) {
     const account = await verifyProviderAccount(provider, authorization, transport);
     if (!account) return json({error: 'Reconnect with account access to use backups.'}, 401);
     const {owner} = account;
+
+    const opScope = request.method === 'PUT' ? 'library-write' : request.method === 'DELETE' ? 'library-delete' : 'library-read';
+    const userLimit = await checkRateLimit(opScope, `${provider}:${owner}`);
+    if (!userLimit.allowed) return rateLimitResponse(userLimit);
+    const rlHeaders = rateLimitHeaders(userLimit);
+
     const id = new URL(request.url).searchParams.get('id');
-    if (id && !validId.test(id)) return json({error: 'Invalid book ID.'}, 400);
+    if (id && !validId.test(id)) return Response.json({error: 'Invalid book ID.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
 
     await upsertUser(account).catch(() => {});
 
@@ -105,15 +117,15 @@ export async function libraryRequest(request, {transport = fetch} = {}) {
         packet
       });
       await cacheDel(listKey, bookKey);
-      return json({saved: true, id, size});
+      return Response.json({saved: true, id, size}, {headers: {'Cache-Control': 'no-store', ...rlHeaders}});
     }
 
     if (request.method === 'DELETE') {
-      if (!id) return json({error: 'Specify a book ID to delete.'}, 400);
+      if (!id) return Response.json({error: 'Specify a book ID to delete.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       const deleted = await deleteLibraryBook(provider, owner, id);
       await cacheDel(listKey, bookKey);
-      if (!deleted) return json({error: 'Backup not found.'}, 404);
-      return json({deleted: true, id});
+      if (!deleted) return Response.json({error: 'Backup not found.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      return Response.json({deleted: true, id}, {headers: {'Cache-Control': 'no-store', ...rlHeaders}});
     }
 
     // GET single book (cache-aside)
@@ -121,14 +133,14 @@ export async function libraryRequest(request, {transport = fetch} = {}) {
       const cached = await cacheGet(bookKey);
       if (cached !== null) {
         return new Response(cached, {
-          headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'HIT'}
+          headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}
         });
       }
       const packet = await getLibraryBook(provider, owner, id);
-      if (packet === null) return json({error: 'Backup not found.'}, 404);
+      if (packet === null) return Response.json({error: 'Backup not found.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       await cacheSet(bookKey, packet, BOOK_TTL);
       return new Response(packet, {
-        headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'MISS'}
+        headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rlHeaders}
       });
     }
 
@@ -136,13 +148,13 @@ export async function libraryRequest(request, {transport = fetch} = {}) {
     const cachedList = await cacheGetJson(listKey);
     if (cachedList) {
       return Response.json(cachedList, {
-        headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT'}
+        headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}
       });
     }
     const result = await listLibraryBooks(provider, owner);
     await cacheSet(listKey, result, LIST_TTL);
     return Response.json(result, {
-      headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS'}
+      headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rlHeaders}
     });
   } catch {
     return json({error: 'Account backups are temporarily unavailable.'}, 503);

@@ -114,18 +114,69 @@ export async function cacheGetJson(key) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
-export async function cacheIncr(key, windowSeconds = 60) {
-  const ttl = Math.max(1, Math.floor(windowSeconds));
+const SLIDING_WINDOW_LUA = `
+local cur = redis.call('INCR', KEYS[1])
+if cur == 1 then
+  redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[1]) * 2)
+end
+local prev = tonumber(redis.call('GET', KEYS[2]) or '0')
+local windowMs = tonumber(ARGV[1])
+local elapsed = tonumber(ARGV[2]) % windowMs
+local weight = (windowMs - elapsed) / windowMs
+return {cur, prev, math.floor(prev * weight + cur)}
+`;
+
+export async function cacheSlidingWindow(key, windowSeconds = 60, limit = 30, nowMs = Date.now()) {
+  const windowMs = Math.max(1000, Math.floor(windowSeconds) * 1000);
+  const bucket = Math.floor(nowMs / windowMs);
+  const elapsed = nowMs % windowMs;
+  const resetAtMs = (bucket + 1) * windowMs;
+  const retryAfter = Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000));
+
   const client = await getRedis();
   if (client) {
     try {
-      const fullKey = 'bm:rl:' + key;
-      const count = await client.incr(fullKey);
-      if (count === 1) await client.expire(fullKey, ttl);
-      return count;
+      const curKey = `bm:rl:${key}:${bucket}`;
+      const prevKey = `bm:rl:${key}:${bucket - 1}`;
+      const result = await client.eval(SLIDING_WINDOW_LUA, {
+        keys: [curKey, prevKey],
+        arguments: [String(windowMs), String(nowMs)]
+      });
+      const count = Number(result?.[2] ?? 1);
+      // Roll back the increment if already over limit so denied bursts don't extend forever.
+      if (count > limit) {
+        await client.decr(curKey).catch(() => {});
+        const capped = count - 1;
+        return {
+          allowed: false,
+          count: capped,
+          remaining: 0,
+          limit,
+          resetAt: Math.ceil(resetAtMs / 1000),
+          retryAfter,
+          backend: 'redis'
+        };
+      }
+      return {
+        allowed: true,
+        count,
+        remaining: Math.max(0, limit - count),
+        limit,
+        resetAt: Math.ceil(resetAtMs / 1000),
+        retryAfter: 0,
+        backend: 'redis'
+      };
     } catch {}
   }
 
+  // Fallback handled by caller's isolated in-memory sliding window log.
+  return null;
+}
+
+export async function cacheIncr(key, windowSeconds = 60) {
+  const res = await cacheSlidingWindow(key, windowSeconds, Number.MAX_SAFE_INTEGER);
+  if (res) return res.count;
+  const ttl = Math.max(1, Math.floor(windowSeconds));
   const now = Date.now();
   const memKey = 'rl:' + key;
   const entry = memoryStore.get(memKey);
