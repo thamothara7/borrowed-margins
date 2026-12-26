@@ -70,14 +70,19 @@ test('paginateBook keeps every scene with separators inside the 1250-char AI lim
   assert(scenes.every(scene => scene.join('\n\n').length <= 820));
 });
 
-test('extractPdfPageText de-hyphenates wrapped prose and groups spaced paragraphs', async () => {
+test('extractPdfPageText de-hyphenates wrapped prose, deduplicates layered runs, and groups spaced paragraphs', async () => {
   const {extractPdfPageText} = await import('../client/lib/pdf-book.js');
   const text = extractPdfPageText([
     {str: 'The quiet morn-', hasEOL: true, transform: [1, 0, 0, 12, 72, 700], width: 100, height: 12},
     {str: 'ing train arrived.', hasEOL: true, transform: [1, 0, 0, 12, 72, 686], width: 110, height: 12},
+    {str: 'A second paragraph.', hasEOL: true, transform: [1, 0, 0, 12, 72, 658], width: 110, height: 12},
     {str: 'A second paragraph.', hasEOL: true, transform: [1, 0, 0, 12, 72, 658], width: 110, height: 12}
   ]);
   assert.equal(text, 'The quiet morning train arrived.\n\nA second paragraph.');
+  const repeated = extractPdfPageText([
+    {str: 'Boston Farnham Sebastopol Tokyo Beijing Boston Farnham Sebastopol Tokyo Beijing', hasEOL: true, transform: [1, 0, 0, 10, 72, 600], width: 300, height: 10}
+  ]);
+  assert.equal(repeated, 'Boston Farnham Sebastopol Tokyo Beijing');
 });
 
 test('book shares preserve validated sender and receiver IDs and build clean hash links', async () => {

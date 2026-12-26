@@ -118,8 +118,8 @@ blockquote{font:1.25rem/1.58 var(--serif);padding:4px 0 4px 18px;border-left:2px
 .passage{margin-bottom:1.15em}
 .passage-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.5rem}
 .prose p{font-family:var(--serif);line-height:1.78;margin:0;white-space:pre-line}
-.pin{width:34px;height:34px;margin-top:.15em;opacity:.72}
-.pin:hover,.pin:focus-visible{opacity:1}
+.pin{width:34px;height:34px;margin-top:.15em;opacity:.26;transition:opacity .18s,background .18s,color .18s}
+.passage-row:hover .pin,.pin:hover,.pin:focus-visible{opacity:.95}
 .pager{margin-top:34px;border-top:1px solid var(--line);padding-top:22px}.pager .textbtn{color:var(--green)}
 .footnote{margin:24px auto 0;text-align:center}.discovered{width:100%;color:var(--green);margin:12px auto;font-weight:bold}
 
