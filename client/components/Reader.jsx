@@ -16,6 +16,7 @@ import {Footer} from './ui/Footer.jsx';
 import {AudioPlayer} from './ui/AudioPlayer.jsx';
 import {Progress, ProgressRing} from './ui/Progress.jsx';
 import {StreakIcon} from './ui/StreakIcon.jsx';
+import {LandingHero} from './LandingHero.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -87,7 +88,7 @@ function BookCard({book, progress = {}}) {
   </SpotlightCard>;
 }
 
-function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'saved', lastSavedAt = null}) {
+function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false, saveStatus = 'saved', lastSavedAt = null}) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recent');
   const [limit, setLimit] = useState(24);
@@ -99,11 +100,25 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
   const lastBook = stats.lastReadBookId ? books.find(b => b.id === stats.lastReadBookId) : null;
   const goalPct = Math.min(100, Math.round((streak.todayScenes / streak.dailyGoal) * 100));
 
+  if (books.length === 0) {
+    return <main className="shell library library-landing">
+      {waiting.length > 0 && <section className="notice">
+        <Stamp/>
+        <div>
+          <b><ShinyText>{waiting.length} {waiting.length === 1 ? 'capsule is' : 'capsules are'} waiting.</ShinyText></b>
+          <small>Import a matching book or open the hint to discover a note.</small>
+        </div>
+        <Button action="hint" className="link">See hint</Button>
+      </section>}
+      <LandingHero aiEnabled={aiEnabled}/>
+    </main>;
+  }
+
   return <main className="shell library">
     <div className="page-head">
       <div>
         <h1><BlurText text="Your"/> <em><BlurText text="library" delay={90}/></em></h1>
-        {books.length > 0 && <p className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</p>}
+        <p className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</p>
       </div>
       <div className="row actions">
         {cloudEnabled && <Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
@@ -185,16 +200,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
         : <div className="library-empty"><h2>No matching books</h2>
           <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
       {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}
-    </FadeContent> : <SpotlightCard className="library-empty" spotlightColor="rgba(172, 69, 40, 0.08)">
-      <span className="library-empty-icon"><Icon name="book" size={38}/></span>
-      <h2>Start your library</h2>
-      <p>Import a book from this device, sign in for cloud backups and link sharing, or take the walkthrough.</p>
-      <small>PDF, EPUB, DOCX, TXT, Markdown (.md) and .marginbook</small>
-      <div className="row empty-actions">
-        <Button action="add" icon="plus" className="primary">Choose a book</Button>
-        <Button action="walkthrough" className="outline">Walkthrough</Button>
-      </div>
-    </SpotlightCard>}
+    </FadeContent> : null}
   </main>;
 }
 
