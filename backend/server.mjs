@@ -8,6 +8,7 @@ import {sarvam, checkSarvam} from './sarvam.mjs';
 import {bad} from './http-error.mjs';
 import {publicCloudConfig} from './cloud-config.mjs';
 import {libraryRequest, maxBackupBytes} from './library.mjs';
+import {capsulesRequest, maxCapsuleBytes} from './capsules.mjs';
 import {databaseStatus, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
 import {sharesRequest} from './shares.mjs';
 import {cacheStatus} from './cache.mjs';
@@ -126,6 +127,15 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
       if (path === '/api/library') {
         const payload = req.method === 'PUT' ? await bytes(req, maxBackupBytes) : undefined;
         const response = await libraryRequest(new Request('http://' + req.headers.host + req.url, {
+          method: req.method, headers: req.headers, body: payload
+        }), {transport, clientIp});
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        return res.end(Buffer.from(await response.arrayBuffer()));
+      }
+
+      if (path === '/api/capsules') {
+        const payload = req.method === 'PUT' ? await bytes(req, maxCapsuleBytes) : undefined;
+        const response = await capsulesRequest(new Request('http://' + req.headers.host + req.url, {
           method: req.method, headers: req.headers, body: payload
         }), {transport, clientIp});
         res.writeHead(response.status, Object.fromEntries(response.headers));

@@ -297,3 +297,29 @@ test('sliding-window rate limiter prevents bursts, isolates keys, and sets Retry
   resetRateLimits();
   await closeCache();
 });
+
+test('/api/capsules returns 503 when DATABASE_URL is unset and 401/405 when configured without auth', async () => {
+  const prevDb = process.env.DATABASE_URL;
+  const prevGoogle = process.env.BM_GOOGLE_CLIENT_ID;
+  delete process.env.DATABASE_URL;
+  await withApp('', async root => {
+    const res = await fetch(root + '/api/capsules');
+    assert.equal(res.status, 503);
+  });
+
+  process.env.DATABASE_URL = 'postgres://localhost/test-unused';
+  process.env.BM_GOOGLE_CLIENT_ID = '123-abc.apps.googleusercontent.com';
+  try {
+    await withApp('', async root => {
+      assert.equal((await fetch(root + '/api/capsules')).status, 401);
+      assert.equal((await fetch(root + '/api/capsules', {method: 'POST'})).status, 405);
+    });
+  } finally {
+    if (prevDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDb;
+    if (prevGoogle === undefined) delete process.env.BM_GOOGLE_CLIENT_ID;
+    else process.env.BM_GOOGLE_CLIENT_ID = prevGoogle;
+  }
+  resetRateLimits();
+  await closeCache();
+});

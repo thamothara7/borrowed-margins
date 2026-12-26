@@ -48,6 +48,49 @@ export async function accountBackup(provider,{id,packet,method}={}){
   return httpMethod==='GET'&&id?response.text():response.json();
 }
 
+export async function syncCapsules(provider){
+  const response=await fetch('/api/capsules',{
+    method:'GET',
+    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok){
+    const body=await response.json().catch(()=>null);
+    throw Error(body?.error||'Could not sync capsules.');
+  }
+  return response.json();
+}
+
+export async function saveCloudCapsule(provider,{id,packet,recipientEmail,box,where,foundIn,foundOn}){
+  const response=await fetch('/api/capsules?id='+encodeURIComponent(id),{
+    method:'PUT',
+    headers:{
+      Authorization:'Bearer '+accessToken(provider),
+      'X-BM-Provider':provider,
+      'Content-Type':'application/json'
+    },
+    body:JSON.stringify({packet,recipientEmail,box,where,foundIn,foundOn}),
+    signal:AbortSignal.timeout(20000)
+  });
+  if(!response.ok){
+    const body=await response.json().catch(()=>null);
+    throw Error(body?.error||'Could not save capsule to cloud.');
+  }
+  return response.json();
+}
+
+export async function deleteCloudCapsule(provider,id){
+  const response=await fetch('/api/capsules?id='+encodeURIComponent(id),{
+    method:'DELETE',
+    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok && response.status!==404){
+    const body=await response.json().catch(()=>null);
+    throw Error(body?.error||'Could not remove capsule from cloud.');
+  }
+}
+
 export function prepareGoogle(){
   if(window.google?.accounts?.oauth2)return Promise.resolve();
   if(!gis)gis=new Promise((resolve,reject)=>{

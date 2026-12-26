@@ -184,7 +184,7 @@ const capsuleTabs = [
   ['outgoing', 'Created', 'Your own notes and replies will appear here.']
 ];
 
-function CapsuleList({state, filter}) {
+function CapsuleList({state, filter, account, librarySync}) {
   const tabs = capsuleTabs.map(([key, label, empty]) => ({
     key, label, empty, entries: state.notes.map((note, index) => ({note, index})).filter(({note}) => note.box === key)
   }));
@@ -192,7 +192,10 @@ function CapsuleList({state, filter}) {
   return <main className="shell narrow">
     <div className="page-head">
       <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
-      <Button action="import" icon="download">Import capsule</Button>
+      <div className="row actions">
+        {account && librarySync && <Button action="synccapsules" icon="undo">Sync</Button>}
+        <Button action="import" icon="download">Import capsule</Button>
+      </div>
     </div>
     <div className="tabs">{tabs.map(tab =>
       <Button key={tab.key} action="tab" value={tab.key} className={`tab ${tab === selected ? 'selected' : ''}`}>
@@ -202,7 +205,7 @@ function CapsuleList({state, filter}) {
       {selected.entries.length ? selected.entries.toReversed().map(({note, index}) => <article className="item" key={note.id}>
         <Stamp locked={note.box === 'waiting'}/>
         <div className="fill">
-          <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>
+          <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>{note.recipientEmail && <small> → {note.recipientEmail}</small>}
           <small className="sub">{note.audio ? 'Voice capsule' : 'Written capsule'} · {
             note.box === 'waiting' ? 'Sealed' : note.where || (note.box === 'outgoing' ? 'Saved here' : note.replyTo ? 'Reply received' : 'Ready')
           }</small>
@@ -216,7 +219,9 @@ function CapsuleList({state, filter}) {
         <Button action={filter === 'open' ? 'shelf' : 'compose'} className="primary">{filter === 'open' ? 'Choose a story' : 'Leave a note'}</Button>
       </div>}
     </FadeContent>
-    <p className="muted">Capsules stay in this browser. Export a capsule from Created to share it privately.</p>
+    <p className="muted">{account && librarySync
+      ? 'Capsules sync with your signed-in account. Export a file anytime for offline sharing.'
+      : 'Capsules stay in this browser until you sign in with account storage enabled or export a capsule.'}</p>
   </main>;
 }
 

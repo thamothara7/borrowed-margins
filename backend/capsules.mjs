@@ -1,0 +1,172 @@
+import {createHash} from 'node:crypto';
+import {json, publicCloudConfig} from './cloud-config.mjs';
+import {cacheDel, cacheGetJson, cacheSet} from './cache.mjs';
+import {deleteCapsule, listCapsulesForAccount, saveCapsule, upsertUser} from './db.mjs';
+import {verifyProviderAccount} from './library.mjs';
+import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
+
+export const maxCapsuleBytes = 2_250_000;
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const allowedBoxes = new Set(['waiting', 'open', 'outgoing']);
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CAPSULES_TTL = 25;
+
+const emailCacheKey = email =>
+  `capsules:inbox:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 20)}`;
+const ownerCacheKey = (provider, owner) => `capsules:own:${provider}:${owner}`;
+
+function validateCapsulePayload(payload, expectedId) {
+  if (!payload || typeof payload !== 'object') throw Error('Invalid capsule payload.');
+  const rawPacket = payload.packet;
+  if (typeof rawPacket !== 'string' || rawPacket.length > maxCapsuleBytes) throw Error('Invalid capsule packet.');
+  let n;
+  try { n = JSON.parse(rawPacket); } catch { throw Error('Invalid capsule JSON.'); }
+  if (!n || n.format !== 'bm1' || typeof n.id !== 'string' || !uuidPattern.test(n.id) || n.id !== expectedId) {
+    throw Error('Capsule ID mismatch.');
+  }
+  if (typeof n.from !== 'string' || !n.from.trim() || n.from.length > 40) throw Error('Missing sender name.');
+  if (typeof n.body !== 'string' || n.body.length > 650) throw Error('Invalid message body.');
+  if (!n.body.trim() && !n.audio) throw Error('Capsule must contain text or audio.');
+  if (n.replyTo !== undefined && (typeof n.replyTo !== 'string' || !uuidPattern.test(n.replyTo))) {
+    throw Error('Invalid reply reference.');
+  }
+
+  const box = allowedBoxes.has(payload.box) ? payload.box : (n.replyTo ? 'open' : 'outgoing');
+  const recipientEmail = typeof payload.recipientEmail === 'string' && payload.recipientEmail.trim()
+    ? payload.recipientEmail.trim().toLowerCase()
+    : null;
+  if (recipientEmail && (recipientEmail.length > 254 || !emailPattern.test(recipientEmail))) {
+    throw Error('Enter a valid recipient email.');
+  }
+
+  return {
+    capsuleId: n.id,
+    senderName: n.from.trim(),
+    recipientEmail,
+    box,
+    theme: typeof n.theme === 'string' ? n.theme.slice(0, 32) : null,
+    replyTo: n.replyTo || null,
+    bookId: typeof n.anchor?.book === 'string' ? n.anchor.book.slice(0, 64) : null,
+    foundIn: typeof payload.foundIn === 'string' ? payload.foundIn.slice(0, 64) : null,
+    foundOn: Number.isInteger(payload.foundOn) ? payload.foundOn : null,
+    whereLabel: typeof payload.where === 'string' ? payload.where.slice(0, 180) : null,
+    packet: JSON.stringify({
+      format: 'bm1',
+      id: n.id,
+      from: n.from.trim(),
+      body: n.body.trim(),
+      ...(n.audio ? {audio: n.audio} : {}),
+      ...(n.theme ? {theme: n.theme} : {}),
+      ...(n.anchor ? {anchor: n.anchor} : {}),
+      ...(n.replyTo ? {replyTo: n.replyTo} : {})
+    })
+  };
+}
+
+export async function capsulesRequest(request, {transport = fetch, clientIp} = {}) {
+  const config = publicCloudConfig();
+  if (!config.library) return json({error: 'Cloud capsule sync is unavailable on this server.'}, 503);
+  if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return json({error: 'Method not allowed.'}, 405);
+
+  const ip = clientIp || clientIpFromRequest(request);
+  const authLimit = await checkRateLimit('library-auth', ip);
+  if (!authLimit.allowed) return rateLimitResponse(authLimit);
+
+  const provider = request.headers.get('X-BM-Provider');
+  const authorization = request.headers.get('Authorization');
+  if (!['google', 'dropbox'].includes(provider) || !config.oauth[provider] ||
+      !/^Bearer [^\s]+$/.test(authorization || '')) {
+    return json({error: 'Sign in to sync capsules.'}, 401);
+  }
+
+  try {
+    const account = await verifyProviderAccount(provider, authorization, transport);
+    if (!account) return json({error: 'Reconnect to sync capsules.'}, 401);
+    const {owner, email} = account;
+
+    const opScope = request.method === 'PUT' ? 'library-write' : request.method === 'DELETE' ? 'library-delete' : 'library-read';
+    const userLimit = await checkRateLimit(opScope, `${provider}:${owner}`);
+    if (!userLimit.allowed) return rateLimitResponse(userLimit);
+    const rlHeaders = rateLimitHeaders(userLimit);
+
+    await upsertUser(account).catch(() => {});
+    const id = new URL(request.url).searchParams.get('id') || '';
+    const ownKey = ownerCacheKey(provider, owner);
+    const inboxKey = email ? emailCacheKey(email) : '';
+
+    if (request.method === 'PUT') {
+      if (!uuidPattern.test(id)) {
+        return Response.json({error: 'Invalid capsule ID.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      if (!request.headers.get('content-type')?.startsWith('application/json')) {
+        return Response.json({error: 'Expected JSON capsule payload.'}, {status: 415, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      if (Number(request.headers.get('content-length')) > maxCapsuleBytes) {
+        return Response.json({error: 'Capsule exceeds size limit.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      const buffer = await request.arrayBuffer();
+      if (buffer.byteLength > maxCapsuleBytes) {
+        return Response.json({error: 'Capsule exceeds size limit.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+
+      let record;
+      try {
+        record = validateCapsulePayload(JSON.parse(new TextDecoder().decode(buffer)), id);
+      } catch (err) {
+        return Response.json({error: err.message || 'Invalid capsule.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+
+      const saved = await saveCapsule({
+        ...record,
+        senderProvider: provider,
+        senderOwner: owner,
+        senderEmail: email || null
+      });
+      if (!saved) {
+        return Response.json({error: 'Cannot overwrite another user’s capsule.'}, {status: 403, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      const keysToClear = [ownKey];
+      if (record.recipientEmail) keysToClear.push(emailCacheKey(record.recipientEmail));
+      await cacheDel(...keysToClear);
+      return Response.json(
+        {saved: true, id: record.capsuleId, delivered: Boolean(record.recipientEmail)},
+        {headers: {'Cache-Control': 'no-store', ...rlHeaders}}
+      );
+    }
+
+    if (request.method === 'DELETE') {
+      if (!uuidPattern.test(id)) {
+        return Response.json({error: 'Invalid capsule ID.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      const {deleted, recipientEmail} = await deleteCapsule({provider, owner, email, capsuleId: id});
+      const keysToClear = [ownKey];
+      if (inboxKey) keysToClear.push(inboxKey);
+      if (recipientEmail) keysToClear.push(emailCacheKey(recipientEmail));
+      await cacheDel(...keysToClear);
+      if (!deleted) {
+        return Response.json({error: 'Capsule not found.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      return Response.json({deleted: true, id}, {headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+    }
+
+    // GET capsules (own + received inbox)
+    const cachedOwn = await cacheGetJson(ownKey);
+    const cachedInbox = inboxKey ? await cacheGetJson(inboxKey) : [];
+    if (cachedOwn !== null && cachedInbox !== null) {
+      return Response.json(
+        {own: cachedOwn, inbox: cachedInbox},
+        {headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}}
+      );
+    }
+
+    const {own, inbox} = await listCapsulesForAccount({provider, owner, email});
+    await cacheSet(ownKey, own, CAPSULES_TTL);
+    if (inboxKey) await cacheSet(inboxKey, inbox, CAPSULES_TTL);
+    return Response.json(
+      {own, inbox},
+      {headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rlHeaders}}
+    );
+  } catch {
+    return json({error: 'Cloud capsules are temporarily unavailable.'}, 503);
+  }
+}

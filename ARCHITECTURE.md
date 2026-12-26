@@ -153,6 +153,8 @@ flowchart LR
 | `bm:auth:<provider>:<sha256>` | Redis / LRU | 120 s | Expires naturally; reduces repeated OAuth userinfo calls |
 | `bm:lib:list:<provider>:<owner>` | Redis / LRU | 60 s | Invalidated on `PUT` or `DELETE /api/library` |
 | `bm:lib:book:<provider>:<owner>:<id>` | Redis / LRU | 300 s | Invalidated on `PUT` or `DELETE /api/library?id=<id>` |
+| `bm:capsules:own:<provider>:<owner>` | Redis / LRU | 25 s | Invalidated on `PUT` or `DELETE /api/capsules` |
+| `bm:capsules:inbox:<sha256(email)>` | Redis / LRU | 25 s | Invalidated when a sender delivers or deletes a capsule for that recipient |
 | `bm:rl:<scope>:<sha256>:<bucket>` | Redis Lua / LRU log | `2 × window` | Atomic sliding-window counter in Redis; isolated in-memory timestamp log fallback |
 | `book:<uuid>` (relay) | Redis | 24 h | Atomic `SET NX EX 86400`; read-only until expiry |
 

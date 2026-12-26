@@ -1,7 +1,8 @@
 import {openLibrary} from './lib/library-store.js';
 import {CloudPanel} from './components/CloudPanel.jsx';
 import {
-  activeUser, cloudSupported, finishDropbox, onAuthChange, parseShareHash, setRuntimeCloudDefaults
+  activeUser, cloudSupported, deleteCloudCapsule, finishDropbox, libraryEnabled,
+  onAuthChange, parseShareHash, saveCloudCapsule, setRuntimeCloudDefaults, syncCapsules
 } from './lib/cloud.js';
 import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
@@ -45,6 +46,47 @@ function hydrateState(loaded){
   return next;
 }
 
+let syncingCapsules=false;
+async function pullCloudCapsules({quiet=false}={}){
+  const user=activeUser();
+  if(!user||!libraryEnabled()||syncingCapsules)return;
+  syncingCapsules=true;
+  try{
+    const {own=[],inbox=[]}=await syncCapsules(user.provider);
+    let added=0;
+    const known=new Set(state.notes.map(n=>`${n.id}:${n.box==='outgoing'?'out':'in'}`));
+    for(const item of own){
+      const key=`${item.id}:out`;
+      if(known.has(key))continue;
+      try{
+        const parsed=readPacket(item.packet,state.books);
+        state.notes.push({...parsed,box:item.box||'outgoing',...(item.recipientEmail?{recipientEmail:item.recipientEmail}:{}),...(item.where?{where:item.where}:{})});
+        known.add(key);
+        added++;
+      }catch{}
+    }
+    let inboxAdded=0;
+    for(const item of inbox){
+      const key=`${item.id}:in`;
+      if(known.has(key))continue;
+      try{
+        const parsed=readPacket(item.packet,state.books);
+        state.notes.push({...parsed,box:parsed.replyTo?'open':'waiting'});
+        known.add(key);
+        inboxAdded++;
+        added++;
+      }catch{}
+    }
+    if(added){save();render();}
+    if(inboxAdded)tell(`${inboxAdded} new ${inboxAdded===1?'capsule':'capsules'} arrived in your inbox!`);
+    else if(!quiet)tell(added?`Synced ${added} ${added===1?'capsule':'capsules'} from your account.`:'Capsules are up to date.');
+  }catch(err){
+    if(!quiet)tell(err.message);
+  }finally{
+    syncingCapsules=false;
+  }
+}
+
 function syncAccountName(user=activeUser()){
   if(user?.name && !isPlaceholderName(user.name) && isPlaceholderName(state.name)){
     state.name=user.name.slice(0,40);
@@ -63,6 +105,7 @@ async function init(){
   onAuthChange(()=>{
     syncAccountName();
     render();
+    if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});
   });
   try {
     const response=await fetch('/api/cloud-config',{signal:AbortSignal.timeout(3500)});
@@ -126,7 +169,7 @@ function render(){
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
   renderView({
     state, screen, book, page, filter, inMemory, books:allBooks(),
-    authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), account:activeUser(),
+    authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), account:activeUser(),
     onSelection:anchor=>compose(anchor)
   });
 }
@@ -203,9 +246,12 @@ function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
   const userName=activeUser()?.name;
   const defaultName=!isPlaceholderName(state.name)?state.name:(!isPlaceholderName(userName)?userName:'');
+  const user=activeUser();
+  const canCloudSend=Boolean(user && libraryEnabled());
   modal(replyTo?'Reply from memory':'Leave a note',`
   <p>${replyTo?'With the page hidden, describe the scene and why it made you think of your friend.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
   <label for="sender">Your name</label><input id="sender" value="${safe(defaultName)}" maxlength="40" placeholder="First name or nickname" autocomplete="off">
+  ${canCloudSend&&!anchor&&!replyTo?`<label for="capsule-recipient">Send to friend’s email (optional)</label><input id="capsule-recipient" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
@@ -327,10 +373,18 @@ function seal(){
   if(!from)throw Error('Add your name or a nickname.');
   if(!body&&!voice)throw Error('Record something or write a message.');
   if(!draft.replyTo&&!draft.anchor&&!validTheme(theme))throw Error('Choose a moment for your note.');
-  const n={id:id(),box:'outgoing',from,body,audio:voice?.data,theme,...draft};
-  packet(n,state.books);state.name=from;state.notes.push(n);save();voice=null;
+  const recipientEmail=$('#capsule-recipient')?.value.trim().toLowerCase()||'';
+  const n={id:id(),box:'outgoing',from,body,audio:voice?.data,theme,...(recipientEmail?{recipientEmail}:{}),...draft};
+  const rawPacket=packet(n,state.books);state.name=from;state.notes.push(n);save();voice=null;
+  const user=activeUser();
+  const cloudSync=Boolean(user && libraryEnabled());
+  if(cloudSync){
+    saveCloudCapsule(user.provider,{id:n.id,packet:rawPacket,recipientEmail:recipientEmail||undefined,box:'outgoing'})
+      .then(res=>{if(res.delivered)tell(`Capsule sent to ${recipientEmail}!`);})
+      .catch(err=>tell(err.message));
+  }
   const k=state.notes.length-1;draft=null;render();
-  modal(n.replyTo?'Reply saved':'Capsule sealed',`<p>Saved under Created. No message has been sent. Share it privately using a link or exported file.</p>
+  modal(n.replyTo?'Reply saved':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent. Share it privately using a link or exported file.'}</p>
     <p class="muted">Anyone with the file can access its contents. Only share with someone you trust.</p>
     ${btn('export',ico('download')+'Export '+(n.replyTo?'reply':'capsule'),'primary full',k)}
     ${n.anchor?btn('share',ico('upload')+'Share with book','outline full',n.anchor.book):''}
@@ -551,7 +605,8 @@ async function action(a,v,el){
   switch(a){
     case 'close':close();break;
     case 'shelf':go('shelf');break;
-    case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');break;
+    case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});break;
+    case 'synccapsules':await pullCloudCapsules({quiet:false});break;
     case 'tab':filter=v;render();break;
     case 'read':if(b)startRead(b);break;
     case 'hintread':{
@@ -603,7 +658,7 @@ async function action(a,v,el){
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
     case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);delete state.reading[v];save();go('shelf')}break;
-    case 'remove':if(confirm('Delete this copy of the capsule?')){state.notes.splice(Number(v),1);save();render()}break;
+    case 'remove':if(confirm('Delete this copy of the capsule?')){const removed=state.notes.splice(Number(v),1)[0];save();render();const u=activeUser();if(removed&&u&&libraryEnabled())deleteCloudCapsule(u.provider,removed.id).catch(()=>{});}break;
     case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save();book=null;draft=null;voice=null;go('shelf')}break;
   }
 }
