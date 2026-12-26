@@ -447,3 +447,42 @@ test('reading streak, 7-day history, and stats compute accurately', async () => 
   assert.equal(stats.capsulesWaiting, 1);
   assert.equal(stats.lastReadBookId, 'a');
 });
+
+test('Sarvam 105B explains passages with caching and cleans dot leaders before TTS', async () => {
+  const {cleanTextForSpeech} = await import('../backend/sarvam.mjs');
+  assert.equal(
+    cleanTextForSpeech('## 12. Future of Data Systems............ 489\n- [x] Read carefully'),
+    '12. Future of Data Systems,\nRead carefully'
+  );
+  assert(!cleanTextForSpeech('Chapter 1.......... 12').includes('...'));
+
+  let calls = 0;
+  const mockTransport = async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://api.sarvam.ai/v2/chat/completions');
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'sarvam-105b');
+    return Response.json({
+      choices: [{message: {content: 'Replication keeps copies of data across multiple machines so reads stay fast and faults do not lose data.'}}]
+    });
+  };
+
+  const payload = Buffer.from(JSON.stringify({
+    text: 'The major difference between a thing that might go wrong and a thing that cannot possibly go wrong...',
+    language: 'en-IN',
+    bookTitle: 'Designing Data-Intensive Applications'
+  }));
+  const first = await sarvam('/api/explain', payload, 'application/json', 'k', mockTransport);
+  assert(first.explanation.includes('Replication'));
+  assert.equal(calls, 1);
+
+  const second = await sarvam('/api/explain', payload, 'application/json', 'k', mockTransport);
+  assert.equal(second.cached, true);
+  assert.equal(calls, 1);
+
+  await assert.rejects(
+    sarvam('/api/explain', Buffer.from(JSON.stringify({text: 'Hello', language: 'xx-XX'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+  await closeCache();
+});

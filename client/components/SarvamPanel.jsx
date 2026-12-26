@@ -20,8 +20,8 @@ const models = [
   },
   {
     id: '105b',
-    label: 'Sarvam 105B (Theme Matching)',
-    where: 'Matches a memory or finished scene to one of the 6 story themes with a verbatim supporting quote.'
+    label: 'Sarvam 105B (Explain & Theme Matching)',
+    where: 'Explains any highlighted book passage in your selected language, and matches memories or finished scenes to story themes with a verbatim quote.'
   }
 ];
 

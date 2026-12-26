@@ -328,8 +328,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const [speaking, setSpeaking] = useState(false);
   const [speakError, setSpeakError] = useState('');
   const [activeAudio, setActiveAudio] = useState(null);
+  const [helper, setHelper] = useState(null);
   const audioCacheRef = useRef(new Map());
   const speakTicketRef = useRef(0);
+  const helperTicketRef = useRef(0);
 
   const transKey = `${book.id}:${page}:${targetLang}`;
   const translatedParagraphs = showTranslated ? translations[transKey] : null;
@@ -432,9 +434,82 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     await speakCurrentScene(nextSpeaker, 'en-IN', enText);
   }
 
+  async function runSelectionHelper(kind) {
+    if (!selectionRef.current) return;
+    const anchor = selectionRef.current;
+    const lang = targetLang;
+    const ticket = ++helperTicketRef.current;
+    window.getSelection()?.removeAllRanges();
+    setHasSelection(false);
+    setHelper({
+      kind,
+      anchor,
+      lang,
+      loading: true,
+      text: '',
+      error: '',
+      audio: null,
+      audioLoading: false
+    });
+    try {
+      const endpoint = kind === 'explain' ? '/api/explain' : '/api/translate';
+      const payload = kind === 'explain'
+        ? {text: anchor.line.slice(0, 1000), language: lang, bookTitle: book.title}
+        : {text: anchor.line.slice(0, 2000), target: lang};
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || `Could not ${kind} this passage.`);
+      const resultText = kind === 'explain' ? data.explanation : data.translatedText;
+      if (helperTicketRef.current === ticket) {
+        setHelper(prev => prev ? {...prev, loading: false, text: String(resultText || '').trim()} : null);
+      }
+    } catch (err) {
+      if (helperTicketRef.current === ticket) {
+        setHelper(prev => prev ? {...prev, loading: false, error: err.message || 'Request failed.'} : null);
+      }
+    }
+  }
+
+  async function listenSelectionHelper() {
+    if (!helper?.text || helper.audioLoading) return;
+    const ticket = helperTicketRef.current;
+    const cacheKey = `helper:${helper.lang}:${speaker}:${helper.text.slice(0, 120)}`;
+    const cached = audioCacheRef.current.get(cacheKey);
+    if (cached) {
+      setHelper(prev => prev ? {...prev, audio: cached} : null);
+      return;
+    }
+    setHelper(prev => prev ? {...prev, audioLoading: true, error: ''} : null);
+    try {
+      const response = await fetch('/api/speak', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({text: helper.text.slice(0, 2500), language: helper.lang, speaker}),
+        signal: AbortSignal.timeout(24000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not generate audio.');
+      audioCacheRef.current.set(cacheKey, data.audio);
+      if (helperTicketRef.current === ticket) {
+        setHelper(prev => prev ? {...prev, audioLoading: false, audio: data.audio} : null);
+      }
+    } catch (err) {
+      if (helperTicketRef.current === ticket) {
+        setHelper(prev => prev ? {...prev, audioLoading: false, error: err.message || 'Audio failed.'} : null);
+      }
+    }
+  }
+
   useEffect(() => {
+    helperTicketRef.current++;
     setShowTranslated(false);
     setTranslateError('');
+    setHelper(null);
     stopSceneAudio();
   }, [book.id, page]);
 
@@ -565,14 +640,62 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
           </div>
         )}
       </FadeContent>
-      {hasSelection && <Button className="primary selection-note" icon="edit"
-        onPointerDown={event => event.preventDefault()}
-        onClick={() => {
-          if (!selectionRef.current) return;
-          const anchor = selectionRef.current;
-          window.getSelection()?.removeAllRanges();
-          onSelection(anchor);
-        }}>Add note to selection</Button>}
+      {helper && <aside className="selection-helper" aria-label="Sarvam reading companion">
+        <div className="between">
+          <span className="selection-helper-eyebrow">
+            {helper.kind === 'explain' ? 'Sarvam 105B · Explanation' : 'Mayura v1 · Translation'}
+          </span>
+          <button type="button" className="icon selection-helper-close" aria-label="Close helper"
+            onClick={() => { helperTicketRef.current++; setHelper(null); }}>
+            <Icon name="close" size={16}/>
+          </button>
+        </div>
+        <blockquote className="selection-helper-quote">{helper.anchor.line}</blockquote>
+        {helper.loading && <p className="selection-helper-status">Thinking…</p>}
+        {helper.error && <p className="error" role="alert">{helper.error}</p>}
+        {helper.text && <p className="selection-helper-text">{helper.text}</p>}
+        {helper.audio && <AudioPlayer src={helper.audio} autoPlay label="Helper audio"/>}
+        {helper.text && <div className="selection-helper-actions">
+          {!helper.audio && <button type="button" className="outline" disabled={helper.audioLoading} onClick={listenSelectionHelper}>
+            <Icon name="sound" size={15}/>
+            {helper.audioLoading ? 'Loading…' : 'Listen'}
+          </button>}
+          <button type="button" className="primary" onClick={() => {
+            const anchor = helper.anchor;
+            setHelper(null);
+            onSelection(anchor);
+          }}>
+            <Icon name="edit" size={15}/>
+            Pin as note
+          </button>
+        </div>}
+      </aside>}
+      {hasSelection && <div className="selection-bar" role="toolbar" aria-label="Selection actions">
+        {aiEnabled && <>
+          <button type="button" className="selection-bar-btn"
+            onPointerDown={event => event.preventDefault()}
+            onClick={() => runSelectionHelper('explain')}>
+            <Icon name="help" size={15}/>
+            Explain
+          </button>
+          <button type="button" className="selection-bar-btn"
+            onPointerDown={event => event.preventDefault()}
+            onClick={() => runSelectionHelper('translate')}>
+            <Icon name="book" size={15}/>
+            Translate
+          </button>
+          <span className="selection-bar-divider" aria-hidden="true"/>
+        </>}
+        <Button className="primary selection-bar-note selection-note" icon="edit"
+          onPointerDown={event => event.preventDefault()}
+          onClick={() => {
+            if (!selectionRef.current) return;
+            const anchor = selectionRef.current;
+            window.getSelection()?.removeAllRanges();
+            setHelper(null);
+            onSelection(anchor);
+          }}>Add note</Button>
+      </div>}
       {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}
       <div className="pager">
