@@ -31,7 +31,7 @@ export function ReadingStreak({streak, detailed = false}) {
     </span>
     <span className="record-goal">
       <span>{streak.goalMet ? 'Daily goal met' : 'Daily goal'}</span>
-      <span>{todayScenes} of {dailyGoal} {dailyGoal === 1 ? 'scene' : 'scenes'} today</span>
+      <span>{streak.goalMet ? `${todayScenes} ${todayScenes === 1 ? 'scene' : 'scenes'} read today` : `${todayScenes} of ${dailyGoal} scenes today`}</span>
     </span>
     {detailed && <Progress value={todayScenes} max={dailyGoal} label="Daily reading goal"/>}
   </Wrapper>;

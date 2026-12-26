@@ -912,3 +912,32 @@ button.reading-record:hover{border-color:var(--green)}
 .bm-nav-actions :is(.bm-cmd-trigger,.bm-streak-pill,.bm-nav-theme,.bm-nav-account.is-signed-in):is(:hover,:focus-visible){
   background:var(--sage);color:var(--green);
 }
+
+@media(max-width:720px){
+  .shelf-banner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36%);gap:12px 8px;align-items:center;padding-block:16px}
+  .shelf-banner>div:first-child{display:contents}
+  .shelf-heading{grid-area:1/1;margin:0;flex-wrap:wrap;gap:5px 8px}
+  .shelf-banner .valley{position:static;grid-area:1/2;width:100%;max-height:76px;mask-image:none}
+  .shelf-banner .reading-record{grid-column:1/-1;width:100%;padding:12px 14px;gap:9px}
+  .shelf-banner .record-emblem{width:26px;height:26px}
+  .shelf-banner .record-emblem svg{width:18px}
+  .shelf-banner .record-day b{height:21px}
+  .shelf-banner .record-goal{padding-top:7px}
+  .shelf-banner .resume-link{grid-column:1/-1;justify-self:start;min-height:30px;margin:0}
+  .library-filter{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 16px;border-top:1px solid var(--line)}
+  .library-filter .find-book{flex:1 1 100%}
+  .library-filter .ui-select{width:auto;flex:1;min-width:0}
+  .library-filter .shelf-actions{margin-left:auto}
+  .library-filter .shelf-actions .outline{position:static;border-radius:9px}
+  .library-filter:has(.outline) input{padding-right:12px}
+}
+@media(max-width:460px){
+  .library-filter{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+  .library-filter .shelf-actions{display:contents}
+  .library-filter .find-book{grid-area:1/1/2/3}
+  .library-filter .shelf-actions .outline{grid-area:1/3;justify-self:end}
+  .library-filter .ui-select{grid-area:2/1}
+  .library-filter .layout-toggle{grid-area:2/2}
+  .library-filter .primary{grid-area:2/3}
+  .library-filter:not(:has(.shelf-actions .outline)) .find-book{grid-column:1/-1}
+}
