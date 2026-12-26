@@ -8,7 +8,7 @@ import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
-import {Avatar} from './ui/Avatar.jsx';
+import {Navbar} from './ui/Navbar.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -25,41 +25,6 @@ function Button({action, value, icon, label, children, className = 'outline', ..
     {icon && <Icon name={icon}/>}
     {children}
   </button>;
-}
-
-function Brand() {
-  return <Button action="shelf" className="brand">
-    <svg aria-hidden="true" width="35" height="36" viewBox="0 0 36 36" fill="none">
-      <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="#bd4b29"/>
-      <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="#fff6da" strokeWidth="1.8" strokeLinecap="round"/>
-    </svg>
-    Borrowed Margins
-  </Button>;
-}
-
-function Header({screen, waiting, cloudEnabled, account}) {
-  const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
-    ? account.name.split(' ')[0]
-    : (account?.email ? account.email.split('@')[0] : account ? (account.provider === 'google' ? 'Google' : 'Dropbox') : 'Sign in');
-  return <header><div className="bar">
-    <Brand/>
-    <nav aria-label="Main navigation">
-      <Button action="shelf" icon="book" className={`navbtn ${screen === 'shelf' ? 'active' : ''}`}>Bookshelf</Button>
-      <Button action="notes" icon="inbox" className={`navbtn ${screen === 'notes' ? 'active' : ''}`}>
-        Capsules {waiting.length > 0 && <span className="count">{waiting.length}</span>}
-      </Button>
-    </nav>
-    <div className="row tools">
-      {cloudEnabled && <Button action="account" icon={account ? undefined : 'user'}
-        label={account ? `Signed in as ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
-        className={account ? 'outline account-pill' : 'outline'}>
-        {account && <Avatar src={account.photo} name={account.name || account.email} size={24} provider={account.provider}/>}
-        <span className="account-name">{friendlyName}</span>
-      </Button>}
-      <Button action="help" icon="help" label="How it works" className="icon"/>
-      <Button action="compose" icon="mic" className="primary">Leave a note</Button>
-    </div>
-  </div></header>;
 }
 
 function Stamp({locked = true}) {
@@ -194,7 +159,8 @@ function CapsuleList({state, filter, account, librarySync}) {
       <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
       <div className="row actions">
         {account && librarySync && <Button action="synccapsules" icon="undo">Sync</Button>}
-        <Button action="import" icon="download">Import capsule</Button>
+        <Button action="import" icon="download">Import</Button>
+        <Button action="compose" icon="mic" className="primary">New capsule</Button>
       </div>
     </div>
     <div className="tabs">{tabs.map(tab =>
@@ -398,7 +364,7 @@ function App(props) {
   return <>
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
-      <Header screen={props.screen} waiting={waiting} cloudEnabled={props.cloudEnabled} account={props.account}/>
+      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <footer>
         <Button action="sarvam" icon="sound" className="textbtn">Sarvam AI</Button>
