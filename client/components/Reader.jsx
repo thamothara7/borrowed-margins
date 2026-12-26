@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {due} from '../../shared/core.js';
-import {SARVAM_LANGUAGES, SARVAM_VOICES, languageLabel} from '../../shared/languages.js';
+import {SARVAM_LANGUAGES, SARVAM_VOICES} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
@@ -420,37 +420,43 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         <div className="over">{eyebrow}</div>
         <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
         {aiEnabled && <>
-          <div className="reader-translate-bar" aria-label="Scene translation and voice">
-            <div className="reader-translate-select">
-              <Select
-                label="Translate scene to"
-                value={targetLang}
-                disabled={translating}
-                onChange={lang => {
-                  setTargetLang(lang);
-                  if (showTranslated) translateCurrentScene(lang);
-                }}
-                options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
-              />
-            </div>
-            {translatedParagraphs ? (
-              <button type="button" className="outline" onClick={() => { stopSceneAudio(); setShowTranslated(false); }}>Show original</button>
-            ) : (
-              <button type="button" className="outline" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
-                {translating ? 'Translating…' : `Translate (${languageLabel(targetLang).split(' ')[0]})`}
+          <div className="reader-toolbar-wrap">
+            <div className="reader-translate-bar" aria-label="Scene translation and voice">
+              <div className="reader-translate-select">
+                <Select
+                  label="Translate scene to"
+                  value={targetLang}
+                  disabled={translating}
+                  onChange={lang => {
+                    setTargetLang(lang);
+                    if (showTranslated) translateCurrentScene(lang);
+                  }}
+                  options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
+                />
+              </div>
+              <span className="reader-toolbar-divider" aria-hidden="true"/>
+              {translatedParagraphs ? (
+                <button type="button" className="reader-tool-btn is-active" onClick={() => { stopSceneAudio(); setShowTranslated(false); }}>
+                  Show original
+                </button>
+              ) : (
+                <button type="button" className="reader-tool-btn" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
+                  {translating ? 'Translating…' : 'Translate'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`reader-tool-btn reader-tool-listen ${activeAudio ? 'is-active' : ''}`}
+                disabled={speaking || translating}
+                onClick={() => activeAudio ? stopSceneAudio() : speakCurrentScene(speaker, spokenLang, spokenText)}
+              >
+                <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
+                <span>{speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
               </button>
+            </div>
+            {(translateError || speakError) && (
+              <small className="error reader-toolbar-error" role="alert">{translateError || speakError}</small>
             )}
-            <button
-              type="button"
-              className={`outline ${activeAudio ? 'is-listening' : ''}`}
-              disabled={speaking || translating}
-              onClick={() => activeAudio ? stopSceneAudio() : speakCurrentScene(speaker, spokenLang, spokenText)}
-            >
-              <Icon name={activeAudio ? 'stop' : 'sound'} size={16}/>
-              {speaking ? 'Generating…' : activeAudio ? 'Stop audio' : translatedParagraphs ? `Listen (${languageLabel(targetLang).split(' ')[0]})` : 'Listen'}
-            </button>
-            {translateError && <small className="error" role="alert">{translateError}</small>}
-            {speakError && <small className="error" role="alert">{speakError}</small>}
           </div>
           {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
             <AudioPlayer src={activeAudio.url} autoPlay/>
