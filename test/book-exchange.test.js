@@ -152,3 +152,12 @@ test('Markdown parses rich blocks, inline marks, and code while stripping unsafe
   tampered.book.styles[0][1].marks.push({start: 0, end: 4, kind: 'link', href: 'javascript:alert(1)'});
   assert.throws(() => readBookPacket(JSON.stringify(tampered)));
 });
+
+test('supports long novels over 2 million characters inside book packets', () => {
+  const paragraph = 'a'.repeat(750);
+  const scenes = Array.from({length: 5400}, () => [paragraph]);
+  assert.equal(scenes.length * paragraph.length, 4_050_000);
+  const longBook = {id: id(), title: 'Long Novel', scenes, sourceFormat: 'EPUB'};
+  const parsed = readBookPacket(bookPacket(longBook, []));
+  assert.equal(parsed.book.scenes.length, 5400);
+});

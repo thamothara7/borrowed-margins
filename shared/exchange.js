@@ -1,7 +1,8 @@
 import { packet, readPacket } from './core.js';
 import { originals } from './stories.js';
 
-export const maxBookText = 2_000_000;
+export const maxBookText = 10_000_000;
+export const maxBookTextLabel = `${Math.round(maxBookText / 1_000_000)} million`;
 export const maxBookPacket = 30_000_000;
 const maxSharedNotes = 100;
 const bookIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -93,7 +94,7 @@ export function readBookPacket(raw) {
     if (typeof source?.id !== 'string' || !bookIdPattern.test(source.id) ||
         typeof source.title !== 'string' || !source.title.trim() || source.title.length > 120 ||
         (source.author !== undefined && (typeof source.author !== 'string' || source.author.length > 120)) ||
-        !Array.isArray(source.scenes) || !source.scenes.length || source.scenes.length > 15000) invalid();
+        !Array.isArray(source.scenes) || !source.scenes.length || source.scenes.length > 30000) invalid();
 
     let size = 0;
     for (const scene of source.scenes) {

@@ -1,4 +1,4 @@
-import {maxBookText} from '../../shared/exchange.js';
+import {maxBookText, maxBookTextLabel} from '../../shared/exchange.js';
 import {paginateMarkdownBlocks} from '../../shared/markdown.js';
 
 function collapseRepeatedHalves(text) {
@@ -184,7 +184,7 @@ export async function readPdf(file) {
         }
         roughLength += lines.reduce((sum, l) => sum + l.text.length + 1, 0);
         if (roughLength > maxBookText * 1.15) {
-          throw Error('This PDF exceeds the 2 million character limit. Try splitting it by chapters.');
+          throw Error(`This PDF exceeds the ${maxBookTextLabel} character limit. Try splitting it by chapters.`);
         }
         pageLines.push(lines);
       } finally { page.cleanup(); }
@@ -211,7 +211,7 @@ export async function readPdf(file) {
       for (const block of linesToBlocks(filtered, bodyHeight)) {
         length += block.text.length + 2;
         if (length > maxBookText) {
-          throw Error('This PDF exceeds the 2 million character limit. Try splitting it by chapters.');
+          throw Error(`This PDF exceeds the ${maxBookTextLabel} character limit. Try splitting it by chapters.`);
         }
         blocks.push(block);
       }

@@ -1,11 +1,11 @@
 import {parseMarkdownBlocks, paginateMarkdownBlocks} from '../../shared/markdown.js';
 import {readPdf} from './pdf-book.js';
 import { strFromU8, unzipSync } from 'fflate';
-import { maxBookText } from '../../shared/exchange.js';
+import { maxBookText, maxBookTextLabel } from '../../shared/exchange.js';
 
 export const bookFileTypes='.epub,.pdf,.txt,.md,.markdown,.docx,.marginbook';
 export const maxBookFile = 25_000_000;
-const maxExpandedBytes = 35_000_000;
+const maxExpandedBytes = 60_000_000;
 const documentBase = 'https://epub.invalid/';
 const blocks = new Set(['h1','h2','h3','h4','h5','h6','p','li','blockquote','pre','div','section','article','aside','tr']);
 const skip = new Set(['script','style','svg','math','noscript','audio','video','iframe','object','nav','template','img']);
@@ -91,7 +91,7 @@ async function readEpub(file) {
     if (!body) continue;
     const text = chapterText(body);
     length += text.length + 2;
-    if (length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
+    if (length > maxBookText) throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
     if (text) chapters.push(text);
   }
   return {
@@ -148,7 +148,7 @@ async function readDocx(file) {
     const value=pieces.join('').trim();
     if(!value)continue;
     length+=value.length+2;
-    if(length>maxBookText)throw Error('This book exceeds the 2 million character limit.');
+    if(length>maxBookText)throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
     paragraphs.push(value);
   }
   const props=Object.hasOwn(files,'docProps/core.xml')?parseXml(files,'docProps/core.xml'):null;
@@ -180,7 +180,7 @@ export async function readBookFile(file) {
     const {scenes, styles} = paginateMarkdownBlocks(parsed.blocks);
     if (!scenes.length) throw Error('This Markdown file has no readable text.');
     const plain = parsed.blocks.map(b => b.text).join('\n\n');
-    if (plain.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
+    if (plain.length > maxBookText) throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
     return {
       text: plain,
       scenes,
@@ -189,7 +189,7 @@ export async function readBookFile(file) {
     };
   }
   if (!result.text.trim() || result.text.includes('\u0000')) throw Error('This book has no readable text.');
-  if (result.text.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
+  if (result.text.length > maxBookText) throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
   return {...result, title:(result.title || fallback || 'Untitled book').slice(0,120)};
 }
 
