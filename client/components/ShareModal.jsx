@@ -147,17 +147,26 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   async function shareRelay(asLink) {
     setError('');
     try {
+      if (asLink && mode === 'person' && !receiverId.trim()) {
+        throw Error('Enter a friend’s email, or switch to “Anyone with link”.');
+      }
       const meta = buildShareMeta('relay');
       const raw = bookPacket(book, selected, meta);
       if (!asLink) return onDownload(raw);
       setBusy('relay');
+      const authSession = getAccount('google') || getAccount('dropbox');
+      const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
       const response = await fetch('/api/shares', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-BM-Request': '1',
+          ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
+        },
         body: raw,
         signal: AbortSignal.timeout(25000)
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not create a link.');
       setLink(data.url);
       setExternalUrl('');
@@ -211,7 +220,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       <input id="share-recipient" type="email" maxLength={120} placeholder="friend@example.com"
         value={receiverId} disabled={Boolean(busy)}
         onChange={e => { setReceiverId(e.target.value); resetResult(); }}/>
-      {cloudOk && settings.google && <label className="share-choice">
+      {primaryProvider === 'google' && cloudOk && settings.google && <label className="share-choice">
         <input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)}/>
         <span>Notify by email via Google Drive</span>
       </label>}
@@ -254,19 +263,19 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       )}
 
       <div className="share-secondary-row">
-        {primaryProvider !== 'google' && cloudOk && settings.google && (
+        {primaryProvider !== 'relay' && primaryProvider !== 'google' && cloudOk && settings.google && (
           <button type="button" className="outline" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
-            {googleConnected ? 'Google Drive' : 'Google Drive'}
+            Google Drive
           </button>
         )}
-        {primaryProvider !== 'dropbox' && cloudOk && settings.dropbox && (
+        {primaryProvider !== 'relay' && primaryProvider !== 'dropbox' && cloudOk && settings.dropbox && (
           <button type="button" className="outline" disabled={Boolean(busy)} onClick={shareDropbox}>
-            {dropboxConnected ? 'Dropbox' : 'Dropbox'}
+            Dropbox
           </button>
         )}
         {primaryProvider !== 'file' && (
           <button type="button" className="outline" disabled={Boolean(busy)} onClick={() => shareRelay(false)}>
-            Download file
+            Download .marginbook file
           </button>
         )}
       </div>
@@ -455,7 +464,7 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
       </label>
     </>}
 
-    {error && <><p className="error" role="alert">{error}</p>
+    {error && <><p className="error" role="alert">{pickerNeeded ? 'This is an older Google Drive link that requires manual download. Ask the sender for a new one-click link, or import the file below.' : error}</p>
       {!book && !pickerNeeded && account && !recipientMismatch && <button className="outline full" onClick={() => setAttempt(a => a + 1)}>Try again</button>}</>}
   </div>;
 }
