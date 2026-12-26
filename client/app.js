@@ -7,6 +7,7 @@ import {
 import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
 import {Walkthrough} from './components/Walkthrough.jsx';
+import {ImportModal} from './components/ImportModal.jsx';
 import {paths} from './lib/icons.js';
 import {createReaderView, ReadingPrefs} from './components/Reader.jsx';
 import {bookFileTypes, paginateBook, readBookFile} from './lib/import-book.js';
@@ -433,14 +434,12 @@ function importNote(note){
 }
 
 function newBook(){
-  modal('Import book',`<p>Choose a PDF, EPUB, DOCX, TXT, Markdown or shared book file.</p>
-    <label for="book-file">Book file</label><input type="file" id="book-file" accept="${bookFileTypes}">
-    <details><summary>Paste text instead</summary>
-      <label for="title">Title</label><input id="title" maxlength="120" placeholder="Book title">
-      <label for="paste">Book text</label><textarea id="paste" rows="7" maxlength="60000" placeholder="Use blank lines between paragraphs"></textarea>
-      ${btn('savebook','Add pasted book','outline full')}
-    </details>
-    <p id="warning" role="alert" class="error"></p>${btn('importbook','Import file','primary full')}`);
+  shareView('Import book', ImportModal, {
+    onImportBook: ({title, text, author, thumbnail, sourceFormat, precomputed}) => {
+      addBook(title, text, author, thumbnail, sourceFormat, precomputed);
+    },
+    onImportPacket: shared => receiveBook(shared)
+  });
 }
 function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
   const scenes=precomputed?.scenes || paginateBook(text);
