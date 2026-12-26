@@ -396,7 +396,7 @@ function App(props) {
       <Header screen={props.screen} waiting={waiting} cloudEnabled={props.cloudEnabled} account={props.account}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <footer>
-        {props.authorServer && <Button action="sarvam" icon="sound" className="textbtn">Sarvam AI</Button>}
+        <Button action="sarvam" icon="sound" className="textbtn">Sarvam AI</Button>
         <Button action="walkthrough" className="textbtn">Walkthrough</Button>
         <Button action="help" className="textbtn">How it works</Button>
         <Button action="privacy" icon="lock" className="textbtn">Storage &amp; privacy</Button>

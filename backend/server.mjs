@@ -8,7 +8,8 @@ import {sarvam, checkSarvam} from './sarvam.mjs';
 import {bad} from './http-error.mjs';
 import {publicCloudConfig} from './cloud-config.mjs';
 import {libraryRequest, maxBackupBytes} from './library.mjs';
-import {databaseStatus, recordShareMetadata} from './db.mjs';
+import {databaseStatus, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
+import {sharesRequest} from './shares.mjs';
 import {cacheStatus} from './cache.mjs';
 import {checkRateLimit, clientIpFromNode, rateLimitHeaders} from './rate-limit.mjs';
 
@@ -142,7 +143,15 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
       }
 
       if (path === '/api/shares' || path.startsWith('/api/shares/')) {
-        if (!relayUrl || !recipient) bad(404, 'Link sharing is unavailable.');
+        if (!relayUrl || !recipient) {
+          if (!isDatabaseConfigured()) bad(404, 'Link sharing is unavailable.');
+          const payload = req.method === 'POST' ? await bytes(req, maxBookPacket) : undefined;
+          const response = await sharesRequest(new Request('http://' + req.headers.host + req.url, {
+            method: req.method, headers: req.headers, body: payload
+          }), {transport, clientIp});
+          res.writeHead(response.status, Object.fromEntries(response.headers));
+          return res.end(Buffer.from(await response.arrayBuffer()));
+        }
         const create = path === '/api/shares' && req.method === 'POST';
         const token = /^\/api\/shares\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(path)?.[1];
         if (create && (recipientOnly || req.headers.origin !== 'http://' + req.headers.host ||

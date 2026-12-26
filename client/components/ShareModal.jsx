@@ -167,8 +167,8 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     } finally { setBusy(''); }
   }
 
-  // Pick the smoothest default share action based on who is signed in.
-  const primaryProvider = googleConnected ? 'google' : dropboxConnected ? 'dropbox' : settings.google ? 'google' : settings.dropbox ? 'dropbox' : 'file';
+  // Prefer one-click server share link (Postgres/Redis) so recipients open in one click without Google Picker.
+  const primaryProvider = origin ? 'relay' : googleConnected ? 'google' : dropboxConnected ? 'dropbox' : settings.google ? 'google' : settings.dropbox ? 'dropbox' : 'file';
   const mailtoHref = link
     ? `mailto:${encodeURIComponent(mode === 'person' ? receiverId.trim() : '')}?subject=${encodeURIComponent(`Read “${cleanTitle}” on Borrowed Margins`)}&body=${encodeURIComponent(`I shared “${cleanTitle}” with you on Borrowed Margins${selected.length ? ` (${selected.length} margin ${selected.length === 1 ? 'note' : 'notes'})` : ''}.\n\nOpen here:\n${link}`)}`
     : '';
@@ -232,6 +232,11 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     </details>}
 
     {!link && <div className="share-actions">
+      {primaryProvider === 'relay' && (
+        <button type="button" className="primary full" disabled={Boolean(busy)} onClick={() => shareRelay(true)}>
+          {busy === 'relay' ? 'Creating share link…' : 'Create one-click share link'}
+        </button>
+      )}
       {primaryProvider === 'google' && cloudOk && settings.google && (
         <button type="button" className="primary full" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
           {busy === 'google' ? 'Creating Google Drive link…' : googleConnected ? 'Create Google Drive link' : 'Sign in with Google & share'}
@@ -249,19 +254,14 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       )}
 
       <div className="share-secondary-row">
-        {primaryProvider !== 'dropbox' && cloudOk && settings.dropbox && (
-          <button type="button" className="outline" disabled={Boolean(busy)} onClick={shareDropbox}>
-            {dropboxConnected ? 'Use Dropbox' : 'Dropbox'}
-          </button>
-        )}
         {primaryProvider !== 'google' && cloudOk && settings.google && (
           <button type="button" className="outline" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
-            {googleConnected ? 'Use Google Drive' : 'Google Drive'}
+            {googleConnected ? 'Google Drive' : 'Google Drive'}
           </button>
         )}
-        {origin && (
-          <button type="button" className="outline" disabled={Boolean(busy)} onClick={() => shareRelay(true)}>
-            {busy === 'relay' ? 'Creating…' : '24h link'}
+        {primaryProvider !== 'dropbox' && cloudOk && settings.dropbox && (
+          <button type="button" className="outline" disabled={Boolean(busy)} onClick={shareDropbox}>
+            {dropboxConnected ? 'Dropbox' : 'Dropbox'}
           </button>
         )}
         {primaryProvider !== 'file' && (

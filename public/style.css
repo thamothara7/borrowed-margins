@@ -310,6 +310,9 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .share-result-foot{font-size:.84rem}
 .share-result-foot a{color:var(--green);text-underline-offset:3px}
 .share-result-foot .textbtn{min-height:28px;font-size:.84rem}
+.pinned-quote{max-height:145px;overflow-y:auto;font-size:1.02rem;line-height:1.5;margin:8px 0 14px;padding:6px 12px 6px 14px}
+.sarvam-inline-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.sarvam-inline-actions .outline{min-height:38px;padding:7px 13px;font-size:.85rem}
 
 /* shadcn-style custom Select dropdown */
 .ui-select{position:relative;width:100%}

@@ -28,6 +28,10 @@ const allBooks=()=>state.books;
 const notes=(box)=>state.notes.filter(n=>n.box===box);
 function tell(msg){clearTimeout(timer);$('#toast').textContent=msg;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,4600)}
 
+function isPlaceholderName(name){
+  return !name || ['Google reader', 'Dropbox reader', 'google-user', 'dropbox-user'].includes(name.trim());
+}
+
 function hydrateState(loaded){
   const base=seed();
   const next={
@@ -35,13 +39,14 @@ function hydrateState(loaded){
     ...loaded,
     prefs:{...base.prefs,...(loaded?.prefs||{})}
   };
+  if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!note.sample);
   return next;
 }
 
 function syncAccountName(user=activeUser()){
-  if(user?.name && !state.name){
+  if(user?.name && !isPlaceholderName(user.name) && isPlaceholderName(state.name)){
     state.name=user.name.slice(0,40);
     save();
   }
@@ -64,6 +69,8 @@ async function init(){
     if(response.ok){
       const config=await response.json();
       setRuntimeCloudDefaults(config.oauth,config.library===true);
+      if(config.ai===true)ai=true;
+      if(config.library===true)shareOrigin=location.origin;
     }
   } catch {}
   const localServer=Boolean($('meta[name=local-server]'));
@@ -73,8 +80,7 @@ async function init(){
       if(res.ok && res.headers.get('content-type')?.includes('application/json')){
         const status=await res.json();
         ai=status.available===true;
-        shareOrigin=status.shareOrigin||null;
-
+        shareOrigin=status.shareOrigin||shareOrigin||null;
       }
     }catch{}
   }
@@ -120,7 +126,7 @@ function render(){
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
   renderView({
     state, screen, book, page, filter, inMemory, books:allBooks(),
-    authorServer, cloudEnabled:cloudSupported(), account:activeUser(),
+    authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), account:activeUser(),
     onSelection:anchor=>compose(anchor)
   });
 }
@@ -195,16 +201,17 @@ function hint(n){
 
 function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
-  const defaultName=state.name||activeUser()?.name||'';
+  const userName=activeUser()?.name;
+  const defaultName=!isPlaceholderName(state.name)?state.name:(!isPlaceholderName(userName)?userName:'');
   modal(replyTo?'Reply from memory':'Leave a note',`
-  <p>${replyTo?'With the page hidden, describe the scene and why it made you think of your friend.':'Record a memory for a friend to discover as they read.'}</p>
+  <p>${replyTo?'With the page hidden, describe the scene and why it made you think of your friend.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
   <label for="sender">Your name</label><input id="sender" value="${safe(defaultName)}" maxlength="40" placeholder="First name or nickname" autocomplete="off">
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
   <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…"></textarea>
-  ${anchor?`<label>Pinned passage</label><blockquote>${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
-  ${ai?`<details><summary>Optional Sarvam tools</summary><small>Transcription sends your clip to Saaras. Suggestions send your note text to Sarvam.</small><div class="row">${btn('transcribe','Transcribe','outline')+(!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):'')}</div></details>`:''}
+  ${ai?`<div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe with Saaras','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment (105B)','outline'):''}</div><small class="muted">Powered by Sarvam AI (Saaras v4 speech-to-text &amp; Sarvam 105B scene matching).</small>`:''}
+  ${anchor?`<label>Pinned passage</label><blockquote class="pinned-quote">${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
   <p class="error" id="warning" role="alert"></p>
   <div class="end">${btn('close','Cancel')+btn('seal',replyTo?'Save reply':'Seal capsule','primary')}</div>`);
 }
@@ -457,7 +464,7 @@ function openWalkthrough(){
   });
 }
 function openSarvam(){
-  if(authorServer)shareView('Sarvam AI',SarvamPanel,{configured:ai});
+  shareView('Sarvam AI',SarvamPanel,{configured:ai,localCheck:authorServer});
 }
 function openIncomingLink(){
   const relayMatch=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(location.hash);

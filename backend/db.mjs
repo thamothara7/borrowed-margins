@@ -70,9 +70,12 @@ export async function ensureSchema() {
         receiver_id text,
         book_id text NOT NULL,
         title text NOT NULL,
+        packet text,
         expires_at timestamptz,
         created_at timestamptz NOT NULL DEFAULT now()
       );
+
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS packet text;
 
       CREATE INDEX IF NOT EXISTS bm_shares_receiver_idx
         ON bm_shares (lower(receiver_id), created_at DESC);
@@ -145,14 +148,26 @@ export async function deleteLibraryBook(provider, owner, bookId) {
   return result.rowCount > 0;
 }
 
-export async function recordShareMetadata({shareId, provider, senderOwner = null, senderId = null, receiverId = null, bookId, title, expiresAt = null}) {
+export async function recordShareMetadata({shareId, provider, senderOwner = null, senderId = null, receiverId = null, bookId, title, packet = null, expiresAt = null}) {
   if (!isDatabaseConfigured()) return;
   const db = await ensureSchema();
   await db.query(`
-    INSERT INTO bm_shares (share_id, provider, sender_owner, sender_id, receiver_id, book_id, title, expires_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    INSERT INTO bm_shares (share_id, provider, sender_owner, sender_id, receiver_id, book_id, title, packet, expires_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     ON CONFLICT (share_id) DO NOTHING
-  `, [shareId, provider, senderOwner, senderId, receiverId, bookId, title, expiresAt]);
+  `, [shareId, provider, senderOwner, senderId, receiverId, bookId, title, packet, expiresAt]);
+}
+
+export async function getShareRecord(shareId) {
+  if (!isDatabaseConfigured()) return null;
+  const db = await ensureSchema();
+  const {rows} = await db.query(`
+    SELECT share_id AS id, provider, sender_id AS "senderId", receiver_id AS "receiverId",
+           book_id AS "bookId", title, packet, expires_at AS "expiresAt"
+    FROM bm_shares
+    WHERE share_id = $1 AND (expires_at IS NULL OR expires_at > now())
+  `, [shareId]);
+  return rows[0] || null;
 }
 
 export async function databaseStatus() {

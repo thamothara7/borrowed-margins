@@ -1,0 +1,110 @@
+import {randomUUID} from 'node:crypto';
+import {bookPacket, maxBookPacket, readBookPacket} from '../shared/exchange.js';
+import {json, publicCloudConfig} from './cloud-config.mjs';
+import {cacheGet, cacheSet} from './cache.mjs';
+import {getShareRecord, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
+import {verifyProviderAccount} from './library.mjs';
+import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
+
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const SHARE_TTL_SECONDS = 7 * 86400; // 7 days for database shares
+const maxDbShareBytes = 4_000_000;
+
+export async function sharesRequest(request, {transport = fetch, clientIp} = {}) {
+  const url = new URL(request.url);
+  const ip = clientIp || clientIpFromRequest(request);
+  const pathMatch = /\/api\/shares\/([0-9a-f-]{36})$/i.exec(url.pathname);
+  const id = pathMatch?.[1] || url.searchParams.get('id') || '';
+
+  if (request.method === 'POST') {
+    if (!isDatabaseConfigured()) {
+      return json({error: 'Instant link sharing requires DATABASE_URL on the server.'}, 503);
+    }
+    const rate = await checkRateLimit('share-create', ip);
+    if (!rate.allowed) return rateLimitResponse(rate);
+
+    const contentType = request.headers.get('content-type')?.split(';')[0] || '';
+    if (contentType !== 'application/json') {
+      return Response.json({error: 'Expected a book package.'}, {status: 415, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+    if (Number(request.headers.get('content-length')) > maxDbShareBytes) {
+      return Response.json({error: 'Share links are limited to 4 MB. Use file download for larger books.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+
+    const buffer = await request.arrayBuffer();
+    if (buffer.byteLength > maxDbShareBytes || buffer.byteLength > maxBookPacket) {
+      return Response.json({error: 'Share links are limited to 4 MB. Use file download for larger books.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+
+    let parsed, canonical;
+    try {
+      parsed = readBookPacket(new TextDecoder().decode(buffer));
+      canonical = bookPacket(parsed.book, parsed.notes, parsed.share);
+    } catch {
+      return Response.json({error: 'Invalid book package.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+
+    let senderOwner = null;
+    const provider = request.headers.get('X-BM-Provider');
+    const auth = request.headers.get('Authorization');
+    if (['google', 'dropbox'].includes(provider) && /^Bearer [^\s]+$/.test(auth || '')) {
+      const account = await verifyProviderAccount(provider, auth, transport).catch(() => null);
+      if (account) senderOwner = account.owner;
+    }
+
+    const shareId = randomUUID();
+    const expiresAt = new Date(Date.now() + SHARE_TTL_SECONDS * 1000).toISOString();
+    await recordShareMetadata({
+      shareId,
+      provider: parsed.share?.provider || provider || 'link',
+      senderOwner,
+      senderId: parsed.share?.from || null,
+      receiverId: parsed.share?.to || null,
+      bookId: parsed.book.id,
+      title: parsed.book.title,
+      packet: canonical,
+      expiresAt
+    });
+    await cacheSet(`share:${shareId}`, canonical, 3600);
+
+    const origin = url.origin;
+    return Response.json(
+      {id: shareId, url: `${origin}/#book=${shareId}`, expiresAt},
+      {status: 201, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
+    );
+  }
+
+  if (request.method === 'GET') {
+    if (!uuidPattern.test(id)) return json({error: 'Invalid share link.'}, 400);
+    const rate = await checkRateLimit('share-read', ip);
+    if (!rate.allowed) return rateLimitResponse(rate);
+
+    const cacheKey = `share:${id}`;
+    const cached = await cacheGet(cacheKey);
+    if (cached !== null) {
+      return new Response(cached, {
+        headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rateLimitHeaders(rate)}
+      });
+    }
+
+    if (!isDatabaseConfigured()) {
+      return json({error: 'This share link is unavailable on this server.'}, 404);
+    }
+    const record = await getShareRecord(id);
+    if (!record?.packet) {
+      return Response.json({error: 'This book link has expired or is unavailable.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+
+    await cacheSet(cacheKey, record.packet, 3600);
+    return new Response(record.packet, {
+      headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rateLimitHeaders(rate)}
+    });
+  }
+
+  return json({error: 'Method not allowed.'}, 405);
+}
+
+export function shareLinksEnabled() {
+  const cfg = publicCloudConfig();
+  return cfg.library || cfg.relay;
+}
