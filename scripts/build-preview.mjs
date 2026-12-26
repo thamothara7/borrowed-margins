@@ -13,7 +13,7 @@ for (const entry of await readdir(dist, {withFileTypes: true})) {
   }
 }
 for (const entry of await readdir(new URL('art/', dist), {withFileTypes: true})) {
-  if (entry.isFile() && /\.(?:ttf|txt)$/i.test(entry.name)) {
+  if (entry.isFile() && /\.(?:ttf|woff2|webp|txt)$/i.test(entry.name)) {
     await copyFile(new URL('art/' + entry.name, dist), new URL('art/' + entry.name, out));
   }
 }

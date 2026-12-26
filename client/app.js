@@ -185,9 +185,6 @@ async function init(){
     openCloud();
     return;
   }
-  if(!openedLink && !state.walkthroughDone && !state.books.length){
-    openWalkthrough();
-  }
 }
 
 function save(){

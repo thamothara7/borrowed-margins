@@ -33,7 +33,7 @@ Configure providers in the server environment. The browser receives only public 
 ## Link sharing, Markdown & backend health
 
 - **Sender-to-receiver link sharing**: In **Share book**, choose notes to include, fill your sender ID (auto-filled when signed in with Google or Dropbox) and optional recipient email/ID, and create a **Google Drive share link**, **Dropbox share link**, **24-hour local/Docker server link**, or `.marginbook` download.
-- **New-user walkthrough**: First-time visitors get an interactive 4-step walkthrough covering library import, Google/Dropbox OAuth sign-in, paragraph/selection notes, and link sharing (re-open anytime from the footer **Walkthrough** button).
+- **New-user walkthrough**: The landing page and footer offer an interactive 4-step walkthrough covering library import, Google/Dropbox OAuth sign-in, paragraph/selection notes, and link sharing.
 - **Rich Markdown (`.md`) support**: Headings, bold, italic, strikethrough, inline code, fenced code blocks, blockquotes, lists, task items, tables, and safe links render directly as React elements without raw HTML injection.
 - **Backend health & caching**: `GET /api/health` reports PostgreSQL, Redis/memory cache, relay, OAuth, and Sarvam readiness. Account backups support `GET`, `PUT`, and `DELETE /api/library` with Redis cache-aside and automatic invalidation.
 

@@ -24,6 +24,7 @@ const types = {
   svg: 'image/svg+xml',
   webp: 'image/webp',
   ttf: 'font/ttf',
+  woff2: 'font/woff2',
   txt: 'text/plain; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
   bcmap: 'application/octet-stream',
@@ -215,7 +216,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
       let file = path === '/' ? 'index.html' : path.slice(1);
       if (file === 'favicon.ico') file = 'favicon.svg';
       const pdfAsset = /^pdf\/(?:[a-z_]+\/)?[a-z0-9_.-]+\.(?:mjs|js|bcmap|wasm|pfb|icc|bin|ttf|otf|txt)$/i.test(file);
-      if (req.method !== 'GET' || (!pdfAsset && !/^(art\/)?[a-z0-9_-]+\.(html|js|css|svg|ttf|txt|webp)$/i.test(file))) {
+      if (req.method !== 'GET' || (!pdfAsset && !/^(art\/)?[a-z0-9_-]+\.(html|js|css|svg|ttf|woff2|txt|webp)$/i.test(file))) {
         bad(404, 'Missing file.');
       }
       const payload = await readFile(root + file);

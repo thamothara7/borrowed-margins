@@ -10,10 +10,10 @@ const favicon = await inline('favicon.svg', 'image/svg+xml');
 html = html.replaceAll('href="favicon.svg"', () => `href="${favicon}"`);
 
 let css = await text('style.css');
-for (const m of [...css.matchAll(/url\((art\/[^)]+\.ttf)\)/g)]) {
-  css = css.replace(m[0], 'url(' + await inline(m[1], 'font/ttf') + ')');
+for (const m of [...css.matchAll(/url\((art\/[^)]+\.(ttf|woff2|webp))\)/g)]) {
+  css = css.replace(m[0], 'url(' + await inline(m[1], m[2] === 'webp' ? 'image/webp' : 'font/' + m[2]) + ')');
 }
-const licenses = await Promise.all(['Fraunces', 'DMSans'].map(n => text('art/' + n + '-license.txt')));
+const licenses = await Promise.all(['Fraunces', 'DMSans', 'Figtree'].map(n => text('art/' + n + '-license.txt')));
 const themeInit = await text('theme-init.js');
 const js = (await text('ui.js')).replace(/<\/script/gi, '<\\/script');
 new Script(js);

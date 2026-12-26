@@ -1,4 +1,10 @@
 export const paths={
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ list:'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
+ cloud:'M7 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 20 11a4 4 0 0 1-1 8H7Z',
+ play:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM10 8l6 4-6 4Z',
+ arrow:'M3 12h18m-7-7 7 7-7 7',
  book:'M12 6Q6 3 2 5V19Q6 17 12 20Q18 17 22 19V5Q17 3 12 6V20',
  inbox:'M3 5H21V19H3ZM3 6L12 13 21 6',
  mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',

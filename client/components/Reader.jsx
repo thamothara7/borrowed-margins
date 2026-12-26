@@ -20,9 +20,9 @@ import {LandingHero} from './LandingHero.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
-function Icon({name, size = 16}) {
+function Icon({name, size = 19}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.4} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={name === 'more' ? 3.4 : 1.75} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }
@@ -37,7 +37,7 @@ function Button({action, value, icon, label, children, className = 'outline', ..
 
 function Stamp({locked = true}) {
   return <span className="stamp" aria-hidden="true">
-    <Icon name="inbox" size={18}/><i><Icon name={locked ? 'lock' : 'check'} size={10}/></i>
+    <Icon name="inbox" size={24}/><i><Icon name={locked ? 'lock' : 'check'} size={13}/></i>
   </span>;
 }
 
@@ -49,9 +49,9 @@ function displayIntro(intro = '') {
   return String(intro).replace(/^#{1,6}\s+/, '').trim();
 }
 
-function BookCover({book, className = ''}) {
+function BookCover({book}) {
   const color = [...book.title].reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
-  return <span className={`cover library-cover ${className}`} data-color={color} aria-hidden="true">
+  return <span className="cover library-cover" data-color={color} aria-hidden="true">
     {book.thumbnail ? <img src={book.thumbnail} alt="" loading="lazy" decoding="async"/> :
       <span className="cover-type">
         <span>{displayTitle(book.title)}</span>
@@ -60,18 +60,34 @@ function BookCover({book, className = ''}) {
   </span>;
 }
 
+// React Bits Tilted Card interaction, applied to the cover without moving its hit area.
+function tiltCover({currentTarget, clientX, clientY, pointerType}) {
+  if (pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rect = currentTarget.getBoundingClientRect();
+  currentTarget.style.setProperty('--tilt-y', ((clientX - rect.left) / rect.width - .5) * 14 + 'deg');
+  currentTarget.style.setProperty('--tilt-x', (.5 - (clientY - rect.top) / rect.height) * 14 + 'deg');
+}
+
+function resetCover({currentTarget}) {
+  currentTarget.style.removeProperty('--tilt-y');
+  currentTarget.style.removeProperty('--tilt-x');
+}
+
 function BookCard({book, progress = {}}) {
   const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
   const words = book.words ?? countWords(book.scenes);
+  const minutes = Math.max(1, Math.ceil(words / 160));
+  const duration = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   const title = displayTitle(book.title);
   const detail = book.author || displayIntro(book.intro);
-  return <SpotlightCard className="card">
-    <Button action="read" value={book.id} label={`Read ${title}`} className="pick">
+  return <SpotlightCard className="card" spotlightColor="var(--sage)">
+    <Button action="read" value={book.id} label={`Read ${title}`} className="pick"
+      onPointerMove={tiltCover} onPointerLeave={resetCover} onPointerCancel={resetCover}>
       <BookCover book={book}/>
     </Button>
     <div className="desc">
       <div className="between">
-        <span className="meta">{book.sourceFormat || book.author || 'Book'} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))}m</span>
+        <span className="meta">{book.sourceFormat === 'MARKDOWN' ? 'MD' : book.sourceFormat || 'Book'} <span className="sep">·</span> {duration}</span>
         <Button action="options" value={book.id} icon="more" label={`Story options for ${title}`} className="tiny"/>
       </div>
       <Button action="read" value={book.id} className="titlelink">{title}</Button>
@@ -79,48 +95,18 @@ function BookCard({book, progress = {}}) {
       <div className="bookfoot">
         {progress.finished
           ? <Button action="review" value={book.id} icon="undo" className="link">{due(progress, Date.now()) ? 'Recall today' : 'Recall story'}</Button>
-          : <Button action="read" value={book.id} icon="book" className="link">{progress.page ? 'Continue' : 'Read'}</Button>}
+          : <Button action="read" value={book.id} icon="book" className="link">{progress.lastReadAt || progress.page ? 'Continue' : 'Start reading'}</Button>}
         {percent > 0 && <span className="pct">{percent}%</span>}
+        <Button action="share" value={book.id} icon="upload" className="share-icon" label={`Share book · ${title}`}/>
       </div>
       {percent > 0 && <Progress value={percent} max={100} label={`${title} reading progress`} className="book-progress"/>}
-      <Button action="share" value={book.id} icon="upload" className="textbtn">Share</Button>
     </div>
   </SpotlightCard>;
-}
-
-function BookIndexRow({book, progress = {}}) {
-  const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
-  const words = book.words ?? countWords(book.scenes);
-  const title = displayTitle(book.title);
-  return <article className="library-index-row">
-    <Button action="read" value={book.id} label={`Read ${title}`} className="pick index-cover">
-      <BookCover book={book}/>
-    </Button>
-    <div className="index-main">
-      <Button action="read" value={book.id} className="index-title">{title}</Button>
-      {book.author && <span className="index-author">{book.author}</span>}
-    </div>
-    <div className="index-meta">
-      <span>{book.sourceFormat || 'Book'}</span>
-      <span>{Math.max(1, Math.ceil(words / 160))}m</span>
-      <span>{percent > 0 ? `${percent}%` : `${book.scenes.length} sc`}</span>
-    </div>
-    <div className="index-actions">
-      <Button action="share" value={book.id} icon="upload" label={`Share ${title}`} className="tiny"/>
-      <Button action="options" value={book.id} icon="more" label={`Options for ${title}`} className="tiny"/>
-    </div>
-  </article>;
-}
-
-function loadShelfView() {
-  try { return localStorage.getItem('bm-shelf-view') === 'index' ? 'index' : 'grid'; }
-  catch { return 'grid'; }
 }
 
 function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false, saveStatus = 'saved', lastSavedAt = null}) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recent');
-  const [viewMode, setViewMode] = useState(loadShelfView);
   const [limit, setLimit] = useState(24);
   const query = search.trim().toLocaleLowerCase();
   const filtered = books.filter(book => [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query)));
@@ -128,11 +114,20 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   const stats = computeReadingStats(state);
   const {streak} = stats;
   const lastBook = stats.lastReadBookId ? books.find(b => b.id === stats.lastReadBookId) : null;
-  const goalPct = Math.min(100, Math.round((streak.todayScenes / streak.dailyGoal) * 100));
-
-  function changeView(next) {
-    setViewMode(next);
-    try { localStorage.setItem('bm-shelf-view', next); } catch {}
+  const [layout, setLayout] = useState(() => {
+    try {
+      const savedLayout = localStorage.getItem('bm-layout');
+      if (savedLayout) return savedLayout === 'list' ? 'list' : 'grid';
+      return localStorage.getItem('bm-shelf-view') === 'index' ? 'list' : 'grid';
+    }
+    catch { return 'grid'; }
+  });
+  function chooseLayout(next) {
+    setLayout(next);
+    try { localStorage.setItem('bm-layout', next); } catch {}
+  }
+  if (sort === 'read') {
+    filtered.sort((a, b) => (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0));
   }
 
   if (books.length === 0) {
@@ -150,57 +145,37 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   }
 
   return <main className="shell library">
-    <div className="page-head">
+    <div className="shelf-banner">
       <div>
-        <h1><BlurText text="Your"/> <em><BlurText text="library" delay={60}/></em></h1>
-        <p className="library-count">{books.length} {books.length === 1 ? 'volume' : 'volumes'}</p>
-      </div>
-      <div className="row actions">
-        {cloudEnabled && <Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
-        <Button action="add" icon="plus" className="primary">Import book</Button>
-      </div>
-    </div>
-    <section className="reading-strip" aria-label="Reading progress and streak">
-      <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
-        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={38} stroke={2}
-          label={`${streak.todayScenes} of ${streak.dailyGoal} scenes today`}>
-          <span className={`strip-ring-disc ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-            <StreakIcon active={streak.current > 0} size={15}/>
-          </span>
-        </ProgressRing>
-        <div className="strip-streak-copy">
-          <div className="strip-streak-title">
-            <span className="strip-streak-num"><CountUp to={streak.current}/></span>
-            <span className="strip-streak-unit">day streak</span>
-          </div>
-          <small className="strip-streak-sub">
-            {streak.goalMet ? (
-              <><span className="strip-check-dot" aria-hidden="true"/>Goal met · {streak.todayScenes}/{streak.dailyGoal}</>
-            ) : (
-              `${streak.todayScenes}/${streak.dailyGoal} scenes today`
-            )}
-          </small>
+        <div className="shelf-heading">
+          <h1><BlurText text="Your library"/></h1>
+          <span className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</span>
         </div>
-      </button>
-      <div className="strip-week" aria-label="Last 7 days">
-        {streak.last7Days.map(day => (
-          <span key={day.key} className={`strip-dot ${day.count > 0 ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
-            title={`${day.key}: ${day.count} ${day.count === 1 ? 'scene' : 'scenes'}`}>
-            {day.label}
+        <button type="button" className="reading-week" data-a="profile" title="Open reader profile and streaks">
+          <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={40} stroke={2.5}
+            label={`${streak.todayScenes} of ${streak.dailyGoal} scenes today`}>
+            <StreakIcon active={streak.current > 0} size={20}/>
+          </ProgressRing>
+          <span>
+            <strong><CountUp to={streak.current}/> day streak</strong>
+            <small>{streak.goalMet ? 'Goal met · ' : ''}{streak.todayScenes}/{streak.dailyGoal} scenes today</small>
           </span>
-        ))}
+          <span className="strip-week" aria-label="Last 7 days">
+            {streak.last7Days.map(day => (
+              <span key={day.key} className={`strip-dot ${day.count > 0 ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
+                title={`${day.key} · ${day.count} ${day.count === 1 ? 'scene' : 'scenes'}`}>
+                {day.label}
+              </span>
+            ))}
+          </span>
+        </button>
+        {lastBook && !state.reading[lastBook.id]?.finished &&
+          <Button action="read" value={lastBook.id} className="resume-link" icon="book">
+            Resume <span>{displayTitle(lastBook.title)}</span><Icon name="arrow" size={16}/>
+          </Button>}
       </div>
-      <div className="strip-goal" aria-hidden="true">
-        <div style={{width: `${goalPct}%`}}/>
-      </div>
-      <div className="strip-right">
-        <span className={`autosave-chip ${saveStatus === 'error' ? 'is-error' : ''}`}>
-          <span className="autosave-dot" aria-hidden="true"/>
-          {saveStatus === 'saving' ? 'Saving' : saveStatus === 'error' ? 'Issue' : lastSavedAt ? 'Saved' : 'Local'}
-        </span>
-        {lastBook && <Button action="read" value={lastBook.id} className="strip-resume">Resume</Button>}
-      </div>
-    </section>
+      <div className="valley" aria-hidden="true"/>
+    </div>
     {waiting.length > 0 && <section className="notice">
       <Stamp/>
       <div>
@@ -211,43 +186,46 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
     </section>}
     <FadeContent resetKey="shelf-list">
       <div className="library-filter">
-        <div><label htmlFor="find-book">Find a book</label>
-          <input id="find-book" type="search" placeholder="Search title or author" value={search}
+        <label className="find-book">
+          <Icon name="search" size={17}/>
+          <input id="find-book" type="search" aria-label="Find a book" placeholder="Search title or author" value={search}
             onChange={event => { setSearch(event.target.value); setLimit(24); }}/>
+        </label>
+        <Select id="sort-books" label="Sort books" value={sort}
+          onChange={val => { setSort(val); setLimit(24); }}
+          options={[
+            {value: 'recent', label: 'Recently added'},
+            {value: 'title', label: 'Title'},
+            {value: 'read', label: 'Last read'}
+          ]}/>
+        <div className="layout-toggle" role="group" aria-label="Shelf layout">
+          {['grid', 'list'].map(mode => {
+            const label = mode === 'grid' ? 'Grid' : 'Index';
+            return <button key={mode} type="button" aria-label={label} title={label}
+              aria-pressed={layout === mode} onClick={() => chooseLayout(mode)}>
+              <Icon name={mode} size={17}/>
+            </button>;
+          })}
         </div>
-        <div><label htmlFor="sort-books">Sort by</label>
-          <Select
-            id="sort-books"
-            label="Sort books"
-            value={sort}
-            onChange={val => { setSort(val); setLimit(24); }}
-            options={[
-              {value: 'recent', label: 'Recently added'},
-              {value: 'title', label: 'Title'}
-            ]}
-          />
-        </div>
-        <div className="view-switcher" role="group" aria-label="Library view mode">
-          <button type="button" className={`view-switch-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
-            aria-pressed={viewMode === 'grid'} onClick={() => changeView('grid')}>Grid</button>
-          <button type="button" className={`view-switch-btn ${viewMode === 'index' ? 'is-active' : ''}`}
-            aria-pressed={viewMode === 'index'} onClick={() => changeView('index')}>Index</button>
+        <div className="shelf-actions">
+          {cloudEnabled && <Button action="cloud" icon="cloud" label={account ? 'Cloud backups' : 'Cloud storage'}>
+            <span>{account ? 'Cloud backups' : 'Cloud storage'}</span>
+          </Button>}
+          <Button action="add" icon="plus" className="primary">Import book</Button>
         </div>
       </div>
-      {filtered.length ? (viewMode === 'index' ? (
-        <div className="library-index">{filtered.slice(0, limit).map(book =>
-          <BookIndexRow key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
-      ) : (
-        <div className="grid library-grid">{filtered.slice(0, limit).map((book, idx) =>
-          <AnimatedContent key={book.id} delay={Math.min(idx, 8) * 20} distance={6}>
-            <BookCard book={book} progress={state.reading[book.id]}/>
-          </AnimatedContent>)}</div>
-      )) : (
-        <div className="library-empty"><h2>No matching books</h2>
-          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>
-      )}
+      {filtered.length ? <div className={`library-grid layout-${layout}`}>{filtered.slice(0, limit).map((book, idx) =>
+        <AnimatedContent key={book.id} delay={idx * 28} distance={10}>
+          <BookCard book={book} progress={state.reading[book.id]}/>
+        </AnimatedContent>)}</div>
+        : <div className="library-empty"><h2>No matching books</h2>
+          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
       {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}
     </FadeContent>
+    <div role="status" className={`autosave-chip ${saveStatus === 'error' ? 'is-error' : ''}`}>
+      <span className="autosave-dot" aria-hidden="true"/>
+      {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save issue' : lastSavedAt ? 'Auto-saved' : 'Saved'}
+    </div>
   </main>;
 }
 

@@ -143,7 +143,7 @@ test('client files, favicon, and /api/health work without a key; server code sta
     const health = await (await fetch(root + '/api/health')).json();
     assert.equal(health.ok, true);
     assert.equal(health.services.cache.connected, true);
-    for (const file of ['/', '/ui.js', '/favicon.svg', '/favicon.ico', '/style.css', '/art/stories.webp', '/pdf/pdf.min.mjs', '/pdf/pdf.worker.min.mjs']) {
+    for (const file of ['/', '/ui.js', '/favicon.svg', '/favicon.ico', '/style.css', '/art/stories.webp', '/art/flight.webp', '/art/valley.webp', '/art/FigtreeVariable.woff2', '/pdf/pdf.min.mjs', '/pdf/pdf.worker.min.mjs']) {
       assert.equal((await fetch(root + file)).status, 200, file);
     }
     const ico = await fetch(root + '/favicon.ico');
