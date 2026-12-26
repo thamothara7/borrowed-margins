@@ -374,13 +374,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     }
   }
 
-  async function translateCurrentScene(nextLang = targetLang) {
+  async function translateCurrentScene(nextLang = targetLang, {stopAudio = true} = {}) {
     const key = `${book.id}:${page}:${nextLang}`;
     setTranslateError('');
-    stopSceneAudio();
+    if (stopAudio) stopSceneAudio();
     if (translations[key]) {
       setShowTranslated(true);
-      return;
+      return translations[key];
     }
     setTranslating(true);
     try {
@@ -393,14 +393,41 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not translate this scene.');
-      const parts = String(data.translatedText || '').split(/\n{2,}/);
-      setTranslations(prev => ({...prev, [key]: parts.length ? parts : [data.translatedText]}));
+      const parts = String(data.translatedText || '').split(/\n{2,}/).filter(Boolean);
+      const result = parts.length ? parts : [data.translatedText];
+      setTranslations(prev => ({...prev, [key]: result}));
       setShowTranslated(true);
+      return result;
     } catch (err) {
       setTranslateError(err.message || 'Translation failed.');
+      return null;
     } finally {
       setTranslating(false);
     }
+  }
+
+  async function listenInLanguage(nextLang = targetLang, nextSpeaker = speaker) {
+    setSpeakError('');
+    setTranslateError('');
+    // When reading in a non-English target language, translate first so voice matches the selected language.
+    if (nextLang !== 'en-IN') {
+      const key = `${book.id}:${page}:${nextLang}`;
+      let parts = translations[key];
+      if (parts) {
+        setShowTranslated(true);
+      } else {
+        parts = await translateCurrentScene(nextLang, {stopAudio: true});
+        if (!parts) return;
+      }
+      await speakCurrentScene(nextSpeaker, nextLang, parts.join('\n\n'));
+      return;
+    }
+    // English selected: return to original English scene text if viewing a different language's translation.
+    if (showTranslated && !translations[`${book.id}:${page}:en-IN`]) {
+      setShowTranslated(false);
+    }
+    const enText = translations[`${book.id}:${page}:en-IN`]?.join('\n\n') || book.scenes[page].join('\n\n');
+    await speakCurrentScene(nextSpeaker, 'en-IN', enText);
   }
 
   useEffect(() => {
@@ -457,10 +484,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                 <Select
                   label="Translate scene to"
                   value={targetLang}
-                  disabled={translating}
+                  disabled={translating || speaking}
                   onChange={lang => {
                     setTargetLang(lang);
-                    if (showTranslated) translateCurrentScene(lang);
+                    if (activeAudio) {
+                      stopSceneAudio();
+                      listenInLanguage(lang, speaker);
+                    } else if (showTranslated) {
+                      translateCurrentScene(lang);
+                    }
                   }}
                   options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
                 />
@@ -479,10 +511,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                 type="button"
                 className={`reader-tool-btn reader-tool-listen ${activeAudio ? 'is-active' : ''}`}
                 disabled={speaking || translating}
-                onClick={() => activeAudio ? stopSceneAudio() : speakCurrentScene(speaker, spokenLang, spokenText)}
+                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(targetLang, speaker)}
               >
                 <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
-                <span>{speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
+                <span>{translating && !showTranslated ? 'Translating…' : speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
               </button>
             </div>
             {(translateError || speakError) && (
