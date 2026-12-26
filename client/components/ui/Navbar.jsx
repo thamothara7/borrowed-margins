@@ -1,6 +1,7 @@
 import React from 'react';
 import {paths} from '../../lib/icons.js';
 import {Avatar} from './Avatar.jsx';
+import {StreakIcon} from './StreakIcon.jsx';
 
 function NavIcon({name, size = 18}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -54,8 +55,8 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
         <button type="button" data-a="profile" className={`bm-streak-pill ${streakDays > 0 ? 'has-streak' : ''}`}
           aria-label={streakDays > 0 ? `${streakDays} day reading streak. Open profile.` : 'Open reader profile'}
           title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>
-          <NavIcon name={streakDays > 0 ? 'flame' : 'book'} size={15}/>
-          {streakDays > 0 && <span>{streakDays}</span>}
+          <StreakIcon active={streakDays > 0} size={15}/>
+          {streakDays > 0 && <span className="bm-streak-count">{streakDays}</span>}
         </button>
         <button type="button" data-a="help" className="icon bm-nav-help" aria-label="How it works" title="How it works">
           <NavIcon name="help" size={18}/>

@@ -15,6 +15,7 @@ import {Navbar} from './ui/Navbar.jsx';
 import {Footer} from './ui/Footer.jsx';
 import {AudioPlayer} from './ui/AudioPlayer.jsx';
 import {Progress, ProgressRing} from './ui/Progress.jsx';
+import {StreakIcon} from './ui/StreakIcon.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -111,14 +112,24 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
     </div>
     {books.length > 0 && <section className="reading-strip" aria-label="Reading progress and streak">
       <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
-        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={38} stroke={3}>
-          <span className={`strip-ring-icon ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-            <Icon name={streak.current > 0 ? 'flame' : 'book'} size={15}/>
+        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={42} stroke={2.5}
+          label={`${streak.todayScenes} of ${streak.dailyGoal} scenes today`}>
+          <span className={`strip-ring-disc ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
+            <StreakIcon active={streak.current > 0} size={18}/>
           </span>
         </ProgressRing>
-        <div>
-          <strong><CountUp to={streak.current}/> day{streak.current === 1 ? '' : 's'}</strong>
-          <small>{streak.goalMet ? 'Daily goal met' : `${streak.todayScenes}/${streak.dailyGoal} scenes today`}</small>
+        <div className="strip-streak-copy">
+          <div className="strip-streak-title">
+            <span className="strip-streak-num"><CountUp to={streak.current}/></span>
+            <span className="strip-streak-unit">{streak.current === 1 ? 'day streak' : 'day streak'}</span>
+          </div>
+          <small className="strip-streak-sub">
+            {streak.goalMet ? (
+              <><span className="strip-check-dot" aria-hidden="true"/>Goal met · {streak.todayScenes}/{streak.dailyGoal}</>
+            ) : (
+              `${streak.todayScenes}/${streak.dailyGoal} scenes today`
+            )}
+          </small>
         </div>
       </button>
       <div className="strip-week" aria-label="Last 7 days">

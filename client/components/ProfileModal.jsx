@@ -1,11 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import {computeReadingStats} from '../../shared/core.js';
-import {paths} from '../lib/icons.js';
 import {Avatar} from './ui/Avatar.jsx';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Progress} from './ui/Progress.jsx';
 import {CountUp} from './reactbits/CountUp.jsx';
+import {StreakIcon} from './ui/StreakIcon.jsx';
 
 const GOALS = [1, 2, 3, 5, 10];
 
@@ -74,9 +74,7 @@ export function ProfileModal({
           <span className="profile-eyebrow">Reading streak</span>
           <div className="profile-streak-big">
             <span className={`profile-flame ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <path d={streak.current > 0 ? paths.flame : paths.book}/>
-              </svg>
+              <StreakIcon active={streak.current > 0} size={24}/>
             </span>
             <strong><CountUp to={streak.current}/></strong>
             <span>{streak.current === 1 ? 'day' : 'days'}</span>
