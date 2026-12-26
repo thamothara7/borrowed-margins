@@ -4,7 +4,7 @@ import React, {useState} from 'react';
  * shadcn-style Avatar primitive (https://awesomeshadcn.dev/)
  * Displays profile image with initials fallback and optional provider dot.
  */
-export function Avatar({src, name = 'Reader', size = 28, provider, className = ''}) {
+export function Avatar({src, name = 'Reader', size = 28, provider, showDot = false, className = ''}) {
   const [failed, setFailed] = useState(false);
   const initials = String(name || 'R')
     .trim()
@@ -17,6 +17,6 @@ export function Avatar({src, name = 'Reader', size = 28, provider, className = '
     {src && !failed
       ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)}/>
       : <span>{initials}</span>}
-    {provider && <i className={`ui-avatar-dot ui-avatar-dot-${provider}`} title={provider === 'google' ? 'Google' : 'Dropbox'}/>}
+    {showDot && provider && <i className={`ui-avatar-dot ui-avatar-dot-${provider}`} title={provider === 'google' ? 'Google' : 'Dropbox'}/>}
   </span>;
 }
