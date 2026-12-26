@@ -64,16 +64,13 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
           title={night ? 'Light mode' : 'Dark mode'}>
           <NavIcon name={night ? 'sun' : 'moon'} size={17}/>
         </button>
-        <button type="button" data-a="help" className="icon bm-nav-help" aria-label="How it works" title="How it works">
-          <NavIcon name="help" size={18}/>
-        </button>
         {cloudEnabled && (
           <button type="button" data-a={account ? 'profile' : 'account'}
             aria-label={account ? `Open profile for ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
             title={account ? `${account.name} (${account.email || account.provider})` : 'Sign in'}
-            className={account ? 'outline account-pill bm-nav-account' : 'outline bm-nav-account'}>
+            className={account ? 'outline account-pill bm-nav-account is-signed-in' : 'outline bm-nav-account'}>
             {account
-              ? <Avatar src={account.photo} name={account.name || account.email} size={22} provider={account.provider}/>
+              ? <Avatar src={account.photo} name={account.name || account.email} size={24} provider={account.provider}/>
               : <NavIcon name="user" size={16}/>}
             <span className="account-name">{friendlyName}</span>
           </button>
