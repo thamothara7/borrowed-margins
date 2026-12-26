@@ -10,6 +10,7 @@ import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {Navbar} from './ui/Navbar.jsx';
+import {Footer} from './ui/Footer.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -549,13 +550,7 @@ function App(props) {
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
       <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
-      <footer>
-        <Button action="sarvam" icon="sound" className="textbtn">Sarvam AI</Button>
-        <Button action="walkthrough" className="textbtn">Walkthrough</Button>
-        <Button action="help" className="textbtn">How it works</Button>
-        <Button action="privacy" icon="lock" className="textbtn">Storage &amp; privacy</Button>
-        <a href="privacy.html" className="textbtn footer-link">Privacy policy</a>
-      </footer>
+      <Footer aiEnabled={props.aiEnabled}/>
     </>}
   </>;
 }
