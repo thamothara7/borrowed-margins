@@ -896,3 +896,17 @@ button.reading-record:hover{border-color:var(--green)}
 .reading-record p{font-size:.9rem;color:var(--muted);margin:0}
 body:has(.bm-navbar) .bm-streak-pill.has-streak{background:var(--sage);border-color:var(--line);color:var(--green);box-shadow:none}
 @media(max-width:720px){.shelf-banner .reading-record{position:relative;z-index:1}}
+
+.capsule-page{width:var(--content);padding-block:clamp(28px,4vw,55px)}
+.capsule-page h1,.capsule-page h2{font-family:var(--sans);font-weight:600;letter-spacing:-.045em}
+.capsule-summary{color:var(--muted);margin-top:8px}
+.capsule-page .tabs{gap:6px;border:0;padding:0;margin:24px 0 14px}
+.capsule-page .tab{border-radius:8px;gap:6px;font-size:.92rem;min-height:38px;padding:7px 12px}
+.capsule-page .tab span{font-size:.76rem;font-variant-numeric:tabular-nums}
+.capsule-page .empty{border:1px solid var(--line);border-radius:16px;background:var(--paper);padding:40px 18px}
+.capsule-emblem{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--sage);color:var(--green);transform:rotate(-5deg);margin-bottom:17px}
+.capsule-page h2{font-size:1.45rem}
+.capsule-page .empty p{max-width:37ch;margin:9px auto 20px;color:var(--muted)}
+.capsule-page :is(.primary,.outline){border-radius:9px}
+.capsule-page .muted{font-size:.85rem}
+@media(max-width:520px){.capsule-page{width:92%}.capsule-page .tab{padding-inline:4px;font-size:.82rem}.capsule-page .page-head .actions{width:auto}.capsule-page .empty{padding-block:30px}}

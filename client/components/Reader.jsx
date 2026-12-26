@@ -212,9 +212,9 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
 }
 
 const capsuleTabs = [
-  ['waiting', 'Sealed', 'No sealed capsules yet. Notes friends pin to shared books or send to your email will appear here.'],
-  ['open', 'Discovered', 'No discovered capsules yet. Finish reading a scene with a sealed note to unlock it here.'],
-  ['outgoing', 'Created', 'No created capsules yet. Open a book and highlight text or tap a paragraph bookmark to leave a voice or text note.']
+  ['waiting', 'Sealed', 'Notes friends share with you appear here until you reach the passage that opens them.'],
+  ['open', 'Discovered', 'Finish a scene with a sealed note to open it. You can revisit that note here.'],
+  ['outgoing', 'Created', 'Highlight a passage in a book to leave a voice or written note for a friend.']
 ];
 
 function capsuleSubtitle(note, books) {
@@ -245,19 +245,19 @@ function CapsuleList({state, books, filter, account, librarySync}) {
   const selected = tabs.find(tab => tab.key === filter);
   const total = state.notes.length;
   const hasUnsynced = state.notes.some(note => note.box === 'outgoing' && !note.synced);
-  return <main className="shell narrow">
+  return <main className="shell capsule-page">
     <div className="page-head">
       <div>
-        <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
-        <p className="library-count">{total > 0 ? `${total} ${total === 1 ? 'capsule' : 'capsules'}` : 'Notes pinned to books or shared with you'}</p>
+        <h1><BlurText text="Your capsules"/></h1>
+        <p className="capsule-summary">{total > 0 ? `${total} ${total === 1 ? 'capsule' : 'capsules'}` : 'Notes pinned to books or shared with you'}</p>
       </div>
       {account && librarySync && <div className="row actions">
         <Button action="synccapsules" icon="undo">Sync</Button>
       </div>}
     </div>
-    <div className="tabs">{tabs.map(tab =>
-      <Button key={tab.key} action="tab" value={tab.key} className={`tab ${tab === selected ? 'selected' : ''}`}>
-        {tab.label} {tab.entries.length}
+    <div className="tabs" role="group" aria-label="Filter capsules">{tabs.map(tab =>
+      <Button key={tab.key} action="tab" aria-pressed={tab === selected} value={tab.key} className={`tab ${tab === selected ? 'selected' : ''}`}>
+        {tab.label}<span>{tab.entries.length}</span>
       </Button>)}</div>
     <FadeContent resetKey={filter} className="list">
       {selected.entries.length ? selected.entries.toReversed().map(({note, index}) => <article className="item" key={note.id}>
@@ -271,7 +271,9 @@ function CapsuleList({state, books, filter, account, librarySync}) {
           <Button action="remove" value={index} icon="trash" className="icon" label="Delete capsule"/>
         </div>
       </article>) : <div className="empty">
-        <Icon name="inbox" size={32}/><p>{selected.empty}</p>
+        <span className="capsule-emblem"><Icon name={filter === 'waiting' ? 'lock' : filter === 'outgoing' ? 'edit' : 'inbox'} size={28}/></span>
+        <h2>No {selected.label.toLowerCase()} capsules yet</h2>
+        <p>{selected.empty}</p>
         <Button action="shelf" icon="book" className="primary">{filter === 'outgoing' ? 'Open Bookshelf' : 'Go to Bookshelf'}</Button>
       </div>}
     </FadeContent>
