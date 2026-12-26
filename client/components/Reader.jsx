@@ -65,12 +65,20 @@ function Stamp({locked = true}) {
   </span>;
 }
 
+function displayTitle(title = '') {
+  return String(title).replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || title;
+}
+
+function displayIntro(intro = '') {
+  return String(intro).replace(/^#{1,6}\s+/, '').trim();
+}
+
 function BookCover({book}) {
   const color = [...book.title].reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
   return <span className="cover library-cover" data-color={color} aria-hidden="true">
     {book.thumbnail ? <img src={book.thumbnail} alt="" loading="lazy" decoding="async"/> :
       <span className="cover-type">
-        <span>{book.title}</span>
+        <span>{displayTitle(book.title)}</span>
         {book.author && <small>{book.author}</small>}
       </span>}
   </span>;
@@ -79,17 +87,19 @@ function BookCover({book}) {
 function BookCard({book, progress = {}}) {
   const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
   const words = book.words ?? countWords(book.scenes);
+  const title = displayTitle(book.title);
+  const detail = book.author || displayIntro(book.intro);
   return <SpotlightCard className="card">
-    <Button action="read" value={book.id} label={`Read ${book.title}`} className="pick">
+    <Button action="read" value={book.id} label={`Read ${title}`} className="pick">
       <BookCover book={book}/>
     </Button>
     <div className="desc">
       <div className="between">
         <span className="meta">{book.sourceFormat || book.author || 'Book'} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))} min read</span>
-        <Button action="options" value={book.id} icon="more" label={`Story options for ${book.title}`} className="tiny"/>
+        <Button action="options" value={book.id} icon="more" label={`Story options for ${title}`} className="tiny"/>
       </div>
-      <Button action="read" value={book.id} className="titlelink">{book.title}</Button>
-      <p className="book-detail">{book.author || book.intro}</p>
+      <Button action="read" value={book.id} className="titlelink">{title}</Button>
+      <p className="book-detail">{detail}</p>
       <div className="bookfoot">
         {progress.finished
           ? <Button action="review" value={book.id} icon="undo" className="link">{due(progress, Date.now()) ? 'Recall today' : 'Recall story'}</Button>

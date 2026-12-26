@@ -160,7 +160,7 @@ async function readDocx(file) {
 export async function readBookFile(file) {
   if (file.size > maxBookFile) throw Error('Choose a book file under 25 MB.');
   const extension = file.name.split('.').at(-1).toLowerCase();
-  const fallback = file.name.replace(/\.[^.]+$/, '');
+  const fallback = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   let result;
   if (extension === 'epub') result = await readEpub(file);
   else if (extension === 'pdf') result = await readPdf(file);
