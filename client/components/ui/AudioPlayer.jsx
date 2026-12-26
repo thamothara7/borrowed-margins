@@ -14,7 +14,7 @@ function formatTime(seconds) {
  * Custom editorial audio player replacing the browser's default grey <audio controls> pill.
  * Supports play/pause, interactive scrubbing, playback speed cycling, and mute toggle.
  */
-export function AudioPlayer({src, autoPlay = false, label = 'Scene audio'}) {
+export function AudioPlayer({src, autoPlay = false, label = 'Scene audio', onProgress}) {
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -53,6 +53,7 @@ export function AudioPlayer({src, autoPlay = false, label = 'Scene audio'}) {
     if (!el || !Number.isFinite(next)) return;
     el.currentTime = next;
     setCurrentTime(next);
+    onProgress?.({currentTime: next, duration, playing: !el.paused && !el.ended});
   }
 
   function cycleSpeed() {
@@ -77,10 +78,22 @@ export function AudioPlayer({src, autoPlay = false, label = 'Scene audio'}) {
       preload="metadata"
       onLoadedMetadata={e => setDuration(e.currentTarget.duration || 0)}
       onDurationChange={e => setDuration(e.currentTarget.duration || 0)}
-      onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime || 0)}
-      onPlay={() => setPlaying(true)}
+      onTimeUpdate={e => {
+        const ct = e.currentTarget.currentTime || 0;
+        const dur = e.currentTarget.duration || 0;
+        setCurrentTime(ct);
+        onProgress?.({currentTime: ct, duration: dur, playing: !e.currentTarget.paused && !e.currentTarget.ended});
+      }}
+      onPlay={e => {
+        setPlaying(true);
+        onProgress?.({currentTime: e.currentTarget.currentTime || 0, duration: e.currentTarget.duration || 0, playing: true});
+      }}
       onPause={() => setPlaying(false)}
-      onEnded={() => { setPlaying(false); setCurrentTime(0); }}
+      onEnded={() => {
+        setPlaying(false);
+        setCurrentTime(0);
+        onProgress?.(null);
+      }}
     />
     <button
       type="button"

@@ -179,7 +179,9 @@ dialog[aria-labelledby]{overscroll-behavior:contain}
 .passage-help{color:var(--muted);font-size:.9rem;margin:-14px 0 22px}
 .passage-notes{display:flex;flex-wrap:wrap;gap:0 1rem;margin:.25rem 0 0}
 .prose mark{background:#f6e2a9;color:inherit;border-radius:3px}
+.prose mark.bm-active-line{background:#f7e4b2;color:inherit;border-radius:4px;padding:1px 3px;margin:0 -1px;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .22s ease,box-shadow .22s ease;box-shadow:0 0 0 1px rgba(184,68,34,.08)}
 .dark .prose mark{background:#675224}
+.dark .prose mark.bm-active-line{background:#665024;box-shadow:0 0 0 1px rgba(255,158,112,.14)}
 .selection-bar{position:fixed;z-index:12;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:4px;padding:5px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(12px);box-shadow:0 12px 32px -10px #0e211c55;white-space:nowrap}
 .selection-bar-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;border-radius:999px;font-size:.86rem;font-weight:600;color:var(--ink);background:transparent;transition:background .16s,color .16s}
 .selection-bar-btn:hover{background:var(--sage);color:var(--green)}

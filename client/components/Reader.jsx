@@ -298,10 +298,51 @@ function selectedPassage(prose, book, page) {
   return {book: book.id, page, paragraph, start, end: start + line.length, line};
 }
 
-function StyledText({text, pins, marks = []}) {
+/**
+ * Splits scene paragraphs into ordered sentence spans with character-weight cumulative sums
+ * for smooth O(n) audio-narration and keyboard line tracking.
+ */
+function splitSceneSentences(paragraphs = []) {
+  const items = [];
+  let total = 0;
+  paragraphs.forEach((raw, paragraph) => {
+    const text = String(raw || '');
+    const regex = /[^.!?\u0964\n]+(?:[.!?\u0964]+["'”’)\]]*|$)/g;
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      const slice = match[0];
+      const trimmed = slice.trim();
+      if (!trimmed) continue;
+      const lead = slice.length - slice.trimStart().length;
+      const start = match.index + lead;
+      const end = start + trimmed.length;
+      const weight = Math.max(8, trimmed.length);
+      total += weight;
+      items.push({paragraph, start, end, cumWeight: total});
+    }
+  });
+  return {items, total};
+}
+
+function sentenceAtProgress(indexData, ratio) {
+  if (!indexData?.items?.length || !indexData.total) return null;
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const target = clamped * indexData.total;
+  for (let i = 0; i < indexData.items.length; i++) {
+    if (target <= indexData.items[i].cumWeight) return i;
+  }
+  return indexData.items.length - 1;
+}
+
+function StyledText({text, pins, marks = [], activeRange = null}) {
   const ranges = pins.map(({note}) => [note.anchor.start ?? 0, note.anchor.end ?? text.length]);
-  if (!ranges.length && !marks.length) return text;
-  const points = [0, text.length, ...ranges.flat(), ...marks.flatMap(m => [m.start, m.end])];
+  if (!ranges.length && !marks.length && !activeRange) return text;
+  const points = [
+    0, text.length,
+    ...ranges.flat(),
+    ...marks.flatMap(m => [m.start, m.end]),
+    ...(activeRange ? [activeRange[0], activeRange[1]] : [])
+  ];
   const edges = [...new Set(points.filter(n => n >= 0 && n <= text.length))].sort((a, b) => a - b);
 
   return edges.slice(0, -1).map((start, i) => {
@@ -318,16 +359,17 @@ function StyledText({text, pins, marks = []}) {
         node = <a className="md-link" href={mark.href} target="_blank" rel="noreferrer noopener">{node}</a>;
       }
     }
-    const highlighted = ranges.some(([from, to]) => start >= from && start < to);
-    return highlighted
-      ? <mark key={start}>{node}</mark>
-      : <React.Fragment key={start}>{node}</React.Fragment>;
+    const isTracked = Boolean(activeRange && start >= activeRange[0] && start < activeRange[1]);
+    const isPinned = ranges.some(([from, to]) => start >= from && start < to);
+    if (isTracked) return <mark key={start} className="bm-active-line">{node}</mark>;
+    if (isPinned) return <mark key={start}>{node}</mark>;
+    return <React.Fragment key={start}>{node}</React.Fragment>;
   });
 }
 
-function ParagraphBlock({text, style, pins, index}) {
+function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   const type = style?.type || 'p';
-  const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks}/></span>;
+  const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks} activeRange={activeRange}/></span>;
   if (type === 'code') {
     return <pre className="md-code" data-lang={style?.lang || undefined}><code>{content}</code></pre>;
   }
@@ -354,20 +396,26 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const [speakError, setSpeakError] = useState('');
   const [activeAudio, setActiveAudio] = useState(null);
   const [helper, setHelper] = useState(null);
+  const [trackedIndex, setTrackedIndex] = useState(null);
   const audioCacheRef = useRef(new Map());
   const speakTicketRef = useRef(0);
   const helperTicketRef = useRef(0);
+  const lineTrackingEnabled = state.prefs.lineTracking !== false;
 
   const transKey = `${book.id}:${page}:${targetLang}`;
   const translatedParagraphs = showTranslated ? translations[transKey] : null;
   const spokenLang = translatedParagraphs ? targetLang : 'en-IN';
   const spokenText = translatedParagraphs ? translatedParagraphs.join('\n\n') : book.scenes[page].join('\n\n');
+  const displayParagraphs = translatedParagraphs || book.scenes[page];
+  const sentenceIndexData = React.useMemo(() => splitSceneSentences(displayParagraphs), [book.id, page, showTranslated, targetLang, translations]);
+  const activeSentence = lineTrackingEnabled && trackedIndex !== null ? sentenceIndexData.items[trackedIndex] || null : null;
 
   function stopSceneAudio() {
     speakTicketRef.current++;
     setSpeaking(false);
     setActiveAudio(null);
     setSpeakError('');
+    setTrackedIndex(null);
   }
 
   async function speakCurrentScene(nextSpeaker = speaker, nextLang = spokenLang, nextText = spokenText) {
@@ -535,8 +583,40 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     setShowTranslated(false);
     setTranslateError('');
     setHelper(null);
+    setTrackedIndex(null);
     stopSceneAudio();
   }, [book.id, page]);
+
+  // Smoothly scroll the highlighted sentence into view when tracking advances.
+  useEffect(() => {
+    if (!activeSentence || !prose.current) return;
+    const mark = prose.current.querySelector('.bm-active-line');
+    mark?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'});
+  }, [activeSentence?.paragraph, activeSentence?.start]);
+
+  // Optional keyboard line tracker: ArrowDown / ArrowUp steps sentence-by-sentence when enabled.
+  useEffect(() => {
+    if (!lineTrackingEnabled) return;
+    function onKeyDown(event) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (document.querySelector('dialog[open]')) return;
+      const t = event.target;
+      if (t instanceof Element && t.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"]')) return;
+      const count = sentenceIndexData.items.length;
+      if (!count) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setTrackedIndex(curr => curr === null ? 0 : Math.min(count - 1, curr + 1));
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setTrackedIndex(curr => curr === null ? count - 1 : Math.max(0, curr - 1));
+      } else if (event.key === 'Escape' && trackedIndex !== null) {
+        setTrackedIndex(null);
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [lineTrackingEnabled, sentenceIndexData.items.length, trackedIndex]);
 
   useEffect(() => {
     function update() {
@@ -625,7 +705,18 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
             )}
           </div>
           {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
-            <AudioPlayer src={activeAudio.url} autoPlay/>
+            <AudioPlayer
+              src={activeAudio.url}
+              autoPlay
+              onProgress={info => {
+                if (!lineTrackingEnabled) return;
+                if (!info) { setTrackedIndex(null); return; }
+                if (info.duration > 0) {
+                  const next = sentenceAtProgress(sentenceIndexData, info.currentTime / info.duration);
+                  setTrackedIndex(prev => prev === next ? prev : next);
+                }
+              }}
+            />
             <div className="scene-audio-select">
               <Select
                 label="Narrator voice"
@@ -646,15 +737,19 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         {page === 0 && !translatedParagraphs && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
         {translatedParagraphs ? (
           <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
-            {translatedParagraphs.map((text, i) => <div key={i} className="passage"><p>{text}</p></div>)}
+            {translatedParagraphs.map((text, i) => {
+              const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
+              return <div key={i} className="passage"><p><StyledText text={text} pins={[]} activeRange={activeRange}/></p></div>;
+            })}
           </div>
         ) : (
           <div ref={prose} className="prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {book.scenes[page].map((text, i) => {
               const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
+              const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
               return <div key={i} className="passage">
                 <div className="passage-row">
-                  <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i}/>
+                  <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i} activeRange={activeRange}/>
                   <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
                 </div>
                 {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
@@ -763,6 +858,10 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
       onChange={margin => update({margin})}
       options={[['narrow', 'Narrow'], ['medium', 'Balanced'], ['wide', 'Wide']].map(([value, label]) => ({value, label}))}
     />
+    <button type="button" className="outline full" onClick={() => update({lineTracking: prefs.lineTracking === false})}>
+      <Icon name="sound"/>
+      {prefs.lineTracking === false ? 'Enable line tracking' : 'Line tracking: On'}
+    </button>
     <button type="button" className="outline full" onClick={() => update({night: !prefs.night})}>
       <Icon name={prefs.night ? 'sun' : 'moon'}/>
       {prefs.night ? 'Light page' : 'Dark page'}
