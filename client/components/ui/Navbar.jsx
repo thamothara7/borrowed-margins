@@ -46,7 +46,7 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
         <button type="button" data-a="profile" className={`bm-streak-pill ${streakDays > 0 ? 'has-streak' : ''}`}
           aria-label={streakDays > 0 ? `${streakDays} day reading streak. Open profile.` : 'Open reader profile'}
           title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>
-          <span aria-hidden="true">{streakDays > 0 ? '🔥' : '📖'}</span>
+          <NavIcon name={streakDays > 0 ? 'flame' : 'book'} size={15}/>
           {streakDays > 0 && <span>{streakDays}</span>}
         </button>
         <button type="button" data-a="help" className="icon bm-nav-help" aria-label="How it works" title="How it works">

@@ -110,7 +110,7 @@ export function parseMarkdownBlocks(source) {
         for (let i = 0; i < token.items.length; i++) {
           const item = token.items[i];
           const prefix = token.ordered ? `${(Number(token.start) || 1) + i}. ` : '• ';
-          const taskPrefix = item.task ? (item.checked ? '☑ ' : '☐ ') : '';
+          const taskPrefix = item.task ? (item.checked ? '[x] ' : '[ ] ') : '';
           const head = prefix + taskPrefix;
           const itemMarks = [];
           const bodyTokens = item.tokens?.flatMap(t => t.tokens || [t]) || [];

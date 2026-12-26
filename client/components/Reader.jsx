@@ -107,7 +107,9 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
     </div>
     {books.length > 0 && <section className="reading-strip" aria-label="Reading progress and streak">
       <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
-        <span className="strip-flame" aria-hidden="true">{streak.current > 0 ? '🔥' : '📖'}</span>
+        <span className={`strip-flame ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
+          <Icon name={streak.current > 0 ? 'flame' : 'book'} size={19}/>
+        </span>
         <div>
           <strong>{streak.current} day{streak.current === 1 ? '' : 's'}</strong>
           <small>{streak.goalMet ? 'Daily goal met' : `${streak.todayScenes}/${streak.dailyGoal} scenes today`}</small>

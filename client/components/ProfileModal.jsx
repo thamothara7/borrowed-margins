@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {computeReadingStats} from '../../shared/core.js';
+import {paths} from '../lib/icons.js';
 import {Avatar} from './ui/Avatar.jsx';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
@@ -70,7 +71,11 @@ export function ProfileModal({
         <div>
           <span className="profile-eyebrow">Reading streak</span>
           <div className="profile-streak-big">
-            <span className="profile-flame" aria-hidden="true">{streak.current > 0 ? '🔥' : '📖'}</span>
+            <span className={`profile-flame ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d={streak.current > 0 ? paths.flame : paths.book}/>
+              </svg>
+            </span>
             <strong>{streak.current}</strong>
             <span>{streak.current === 1 ? 'day' : 'days'}</span>
           </div>
