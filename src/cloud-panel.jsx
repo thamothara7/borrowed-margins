@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {bookPacket,readBookPacket} from '../dist/exchange.js';
 import {
-  getCloudSettings,setCloudSettings,prepareGoogle,connectGoogle,connectDropbox,isConnected,
+  getCloudSettings,libraryEnabled,accountBackup,prepareGoogle,connectGoogle,connectDropbox,isConnected,
   getAccount,disconnect,listBackups,saveBackup,restoreBackup
 } from './cloud.js';
 
@@ -9,8 +9,8 @@ const providers={google:'Google Drive',dropbox:'Dropbox'};
 const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
 
 export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
-  const [settings,setSettings]=useState(getCloudSettings);
-  const [draft,setDraft]=useState(settings);
+  const settings=getCloudSettings();
+  const [accountFiles,setAccountFiles]=useState(null);
   const [provider,setProvider]=useState(isConnected('dropbox')?'dropbox':'google');
   const [connected,setConnected]=useState(()=>isConnected(provider));
   const [googleReady,setGoogleReady]=useState(false);
@@ -37,7 +37,7 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
   },[settings.google]);
 
   function resetResults(){
-    setFiles([]);setCursor(undefined);setListed(false);setStatus('');setError('');
+    setFiles([]);setAccountFiles(null);setCursor(undefined);setListed(false);setStatus('');setError('');
   }
   async function operation(fn){
     setBusy(true);setError('');setStatus('');
@@ -58,7 +58,7 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
         className={provider===id?'primary':'outline'} aria-pressed={provider===id} disabled={busy}
         onClick={()=>{setProvider(id);setConnected(isConnected(id));resetResults();}}>{label}</button>)}
     </div>
-    {!settings[provider] && <p className="muted">{name} needs a public app identifier. Set <code>BM_GOOGLE_CLIENT_ID</code> / <code>BM_DROPBOX_APP_KEY</code> in <code>.env</code> (or Vercel environment variables), or add it below.</p>}
+    {!settings[provider] && <p className="muted">{name} sign-in is currently unavailable. You can still read locally and share book files.</p>}
     {!connected && settings[provider] && <div className="stack">
       <button type="button" className="primary full"
         disabled={busy||(provider==='google'&&!googleReady)}
@@ -109,33 +109,24 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
         })}>Restore</button>
       </li>)}</ul> : <p>No backups found on this page.</p>)}
       {listed&&cursor&&<button type="button" className="outline full" disabled={busy} onClick={()=>operation(()=>load(cursor))}>More backups</button>}
+      {libraryEnabled() && <fieldset disabled={busy}>
+        <legend>Borrowed Margins account backups</legend>
+        <small>Save the selected book and optional notes to your account. Saving again replaces its previous snapshot.</small>
+        {book && <button type="button" className="outline full" onClick={()=>operation(async()=>{
+          await accountBackup(provider,{id:book.id,packet:bookPacket(book,includeNotes?attachments:[])});
+          setStatus('Book backed up to your account.');
+        })}>Back up to account</button>}
+        <button type="button" className="outline full" onClick={()=>operation(async()=>{
+          const result=await accountBackup(provider);
+          setAccountFiles(result.files);
+          if(result.truncated)setStatus('Showing the 100 most recent backups.');
+        })}>Find account backups</button>
+        {accountFiles && (accountFiles.length ? <ul className="backup-list">{accountFiles.map(file=>
+          <li key={file.id}><span>{file.name}</span><button type="button" className="link" onClick={()=>operation(async()=>{
+            onRestore(readBookPacket(await accountBackup(provider,{id:file.id})));
+          })}>Restore</button></li>)}</ul> : <p>No account backups yet.</p>)}
+      </fieldset>}
     </>}
-    <details open={!settings[provider]||undefined}>
-      <summary>Provider configuration</summary>
-      <form onSubmit={e=>{
-        e.preventDefault();
-        try {
-          const next=setCloudSettings(draft);
-          setSettings(next);setDraft(next);setConnected(isConnected(provider));resetResults();
-          setStatus('Provider configuration saved on this device.');
-        }catch(err){setError(err.message);}
-      }}>
-        <small>Enter public IDs only. Origin: <code>{location.origin}</code>. <a href="https://github.com/thamothara7/borrowed-margins#connect-cloud-storage" target="_blank" rel="noreferrer">Provider setup guide</a></small>
-        <label htmlFor="google-client-id">Google OAuth web client ID</label>
-        <input id="google-client-id" placeholder="12345-abc.apps.googleusercontent.com" value={draft.google} disabled={busy} onChange={e=>setDraft({...draft,google:e.target.value})}/>
-        <label htmlFor="dropbox-app-key">Dropbox app key</label>
-        <input id="dropbox-app-key" placeholder="App key from Dropbox Console" value={draft.dropbox} disabled={busy} onChange={e=>setDraft({...draft,dropbox:e.target.value})}/>
-        <details className="nested-details">
-          <summary>Optional Google Picker (cross-user shared files)</summary>
-          <small>Lets recipients select files shared directly by another Google user inside the app.</small>
-          <label htmlFor="google-api-key">Google Picker API key</label>
-          <input id="google-api-key" placeholder="AIza..." value={draft.googleApiKey} disabled={busy} onChange={e=>setDraft({...draft,googleApiKey:e.target.value})}/>
-          <label htmlFor="google-app-id">Google Cloud project number</label>
-          <input id="google-app-id" placeholder="123456789012" value={draft.googleAppId} disabled={busy} onChange={e=>setDraft({...draft,googleAppId:e.target.value})}/>
-        </details>
-        <button className="outline full" disabled={busy}>Save configuration</button>
-      </form>
-    </details>
     {busy && <p role="status">Working with {name}…</p>}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="error">{error}</p>}

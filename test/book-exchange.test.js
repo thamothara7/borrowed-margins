@@ -121,3 +121,9 @@ test('book shares preserve validated sender and receiver IDs and build clean has
   });
   assert.equal(parseShareHash('#share=kind=dropbox&url=https://evil.example/file'), null);
 });
+
+test('Markdown uses readable headings, emphasis, links, and code without active markup',async()=>{
+  const {markdownText}=await import('../src/markdown.js');
+  assert.equal(markdownText('# Heading\n\n**Bold** [text](https://example.org)\n\n```js\nconst x = 1;\n```'),
+    'Heading\n\nBold text\n\nconst x = 1;');
+});

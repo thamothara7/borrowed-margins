@@ -6,15 +6,9 @@ const googleScopes=driveScope+' openid https://www.googleapis.com/auth/userinfo.
 const dropboxCoreScopes=['files.metadata.read','files.content.read','files.content.write'];
 const dropboxFullScopes=['account_info.read',...dropboxCoreScopes,'sharing.write'];
 
-const defaults={
-  google:process.env.BM_GOOGLE_CLIENT_ID||'',
-  dropbox:process.env.BM_DROPBOX_APP_KEY||'',
-  googleApiKey:process.env.BM_GOOGLE_API_KEY||'',
-  googleAppId:process.env.BM_GOOGLE_APP_ID||''
-};
 let runtimeDefaults={google:'',dropbox:'',googleApiKey:'',googleAppId:''};
+let serverLibrary=false;
 
-const settingsKey='bm-cloud-settings';
 const pendingKey='bm-dropbox-oauth';
 const queryStatePrefix='bmdb_';
 const accounts=new Map();
@@ -31,49 +25,22 @@ function notifyAuth(){
   for(const listener of authListeners)listener();
 }
 
-export function setRuntimeCloudDefaults(values={}){
-  runtimeDefaults={
-    google:String(values.google||'').trim(),
-    dropbox:String(values.dropbox||'').trim(),
-    googleApiKey:String(values.googleApiKey||'').trim(),
-    googleAppId:String(values.googleAppId||'').trim()
-  };
+export function setRuntimeCloudDefaults(values={}, library=false){
+  runtimeDefaults=Object.fromEntries(Object.keys(runtimeDefaults).map(key=>[key,String(values?.[key]||'').trim()]));
+  serverLibrary=library;
 }
 
-export function getCloudSettings(){
-  const env={
-    google:runtimeDefaults.google||defaults.google,
-    dropbox:runtimeDefaults.dropbox||defaults.dropbox,
-    googleApiKey:runtimeDefaults.googleApiKey||defaults.googleApiKey,
-    googleAppId:runtimeDefaults.googleAppId||defaults.googleAppId
-  };
-  try {
-    const saved=JSON.parse(localStorage.getItem(settingsKey)||'{}');
-    return {
-      google:saved.google||env.google,
-      dropbox:saved.dropbox||env.dropbox,
-      googleApiKey:saved.googleApiKey||env.googleApiKey,
-      googleAppId:saved.googleAppId||env.googleAppId
-    };
-  } catch {return env;}
-}
-
-export function setCloudSettings(settings){
-  const clean={
-    google:(settings.google||'').trim(),
-    dropbox:(settings.dropbox||'').trim(),
-    googleApiKey:(settings.googleApiKey||'').trim(),
-    googleAppId:(settings.googleAppId||'').trim()
-  };
-  if(clean.google && !/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(clean.google))throw Error('Enter a Google web client ID.');
-  if(clean.dropbox && !/^[a-z0-9_-]{5,64}$/i.test(clean.dropbox))throw Error('Enter a Dropbox app key.');
-  if(clean.googleApiKey && !/^AIza[0-9A-Za-z_-]{20,60}$/.test(clean.googleApiKey))throw Error('Enter a valid Google Picker API key.');
-  if(clean.googleAppId && !/^\d{4,24}$/.test(clean.googleAppId))throw Error('Google App ID should be your numeric project number.');
-  const before=getCloudSettings();
-  for(const id of ['google','dropbox'])if(before[id]!==clean[id])accounts.delete(id);
-  localStorage.setItem(settingsKey,JSON.stringify(clean));
-  notifyAuth();
-  return getCloudSettings();
+export function getCloudSettings(){return runtimeDefaults;}
+export function libraryEnabled(){return serverLibrary;}
+export async function accountBackup(provider,{id,packet}={}){
+  const response=await fetch('/api/library'+(id?'?id='+encodeURIComponent(id):''),{
+    method:packet===undefined?'GET':'PUT',
+    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider,
+      ...(packet===undefined?{}:{'Content-Type':'application/json'})},
+    body:packet,signal:AbortSignal.timeout(20000)
+  });
+  if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'Account backup failed.');
+  return packet===undefined&&id?response.text():response.json();
 }
 
 export function prepareGoogle(){
@@ -515,7 +482,7 @@ export async function downloadGoogleShare(fileId){
 
 export async function pickGoogleSharedFile(fileName){
   const {googleApiKey,googleAppId}=getCloudSettings();
-  if(!googleApiKey)throw Error('Google Picker needs a public Google API key in Provider configuration.');
+  if(!googleApiKey)throw Error('Google Picker is unavailable for this deployment.');
   const token=accessToken('google');
   await prepareGooglePicker();
   const pickerLib=window.google.picker;

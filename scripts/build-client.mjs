@@ -3,13 +3,7 @@ import {cp, mkdir, rm} from 'node:fs/promises';
 
 await build({
   entryPoints:['dist/app.js'], bundle:true, format:'iife', minify:true, outfile:'dist/ui.js',
-  define:{
-    'process.env.NODE_ENV':JSON.stringify('production'),
-    'process.env.BM_GOOGLE_CLIENT_ID':JSON.stringify(process.env.BM_GOOGLE_CLIENT_ID || ''),
-    'process.env.BM_DROPBOX_APP_KEY':JSON.stringify(process.env.BM_DROPBOX_APP_KEY || ''),
-    'process.env.BM_GOOGLE_API_KEY':JSON.stringify(process.env.BM_GOOGLE_API_KEY || ''),
-    'process.env.BM_GOOGLE_APP_ID':JSON.stringify(process.env.BM_GOOGLE_APP_ID || '')
-  }
+  define:{'process.env.NODE_ENV':JSON.stringify('production')}
 });
 const pdf = 'node_modules/pdfjs-dist/';
 await rm('dist/pdf',{recursive:true,force:true});

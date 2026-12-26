@@ -4,7 +4,7 @@ import {
   getCloudSettings, prepareGoogle
 } from './cloud.js';
 
-export function Walkthrough({onFinish, onOpenCloud, onImportBook, onSignedIn}) {
+export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
   const [step, setStep] = useState(0);
   const [user, setUser] = useState(activeUser);
   const [busy, setBusy] = useState('');
@@ -65,22 +65,11 @@ export function Walkthrough({onFinish, onOpenCloud, onImportBook, onSignedIn}) {
         </div> : cloudOk ? <div className="stack">
           {settings.google ? <button type="button" className="primary full" disabled={Boolean(busy) || !googleReady} onClick={signInGoogle}>
             {busy === 'google' ? 'Signing in…' : googleReady ? 'Continue with Google' : 'Loading Google sign-in…'}
-          </button> : <small className="muted">Google Client ID is not configured yet.</small>}
+          </button> : <small className="muted">Google sign-in is unavailable.</small>}
           {settings.dropbox ? <button type="button" className="outline full" disabled={Boolean(busy)} onClick={signInDropbox}>
             {busy === 'dropbox' ? 'Redirecting to Dropbox…' : 'Continue with Dropbox'}
-          </button> : <small className="muted">Dropbox App Key is not configured yet.</small>}
-          {(!settings.google || !settings.dropbox) && <button type="button" className="textbtn full" onClick={() => onOpenCloud?.()}>
-            Open OAuth Provider Setup
-          </button>}
-        </div> : <p className="muted">Cloud sign-in is active when served over HTTPS or localhost.</p>}
-        <details className="nested-details">
-          <summary>First-time OAuth setup checklist</summary>
-          <ol className="compact-list">
-            <li><b>Google Drive</b>: Enable Google Drive API in Google Cloud Console, add <code>drive.file</code> scope, and add <code>{location.origin}</code> as an authorized JavaScript origin on a Web OAuth Client ID (<code>BM_GOOGLE_CLIENT_ID</code>).</li>
-            <li><b>Dropbox</b>: Create an App Folder app, check <code>account_info.read</code>, <code>files.metadata.read</code>, <code>files.content.read</code>, <code>files.content.write</code>, and <code>sharing.write</code>, and register <code>{new URL('./', location.href).href}</code> as a redirect URI (<code>BM_DROPBOX_APP_KEY</code>).</li>
-            <li><b>Environment</b>: Add both public IDs to <code>.env</code> locally or Vercel Project Environment Variables and redeploy.</li>
-          </ol>
-        </details>
+          </button> : <small className="muted">Dropbox sign-in is unavailable.</small>}
+        </div> : <p className="muted">Cloud sign-in is available over HTTPS or localhost.</p>}
         {error && <p role="alert" className="error">{error}</p>}
       </>
     },

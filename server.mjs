@@ -1,3 +1,5 @@
+import {libraryRequest,maxBackupBytes} from './backend/library.mjs';
+import {publicCloudConfig} from './backend/cloud-config.mjs';
 // Optional loopback adapter. The browser never sees the subscription key.
 import { pipeline } from 'node:stream/promises';
 import { bookPacket, maxBookPacket, readBookPacket } from './dist/exchange.js';
@@ -53,6 +55,17 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
         ['localhost:'+port,'127.0.0.1:'+port].includes(req.headers.host);
       if(!validHost)bad(403,'Unknown reader address.');
       const path=new URL(req.url,'http://localhost').pathname;
+      if(path==='/api/cloud-config' && req.method==='GET')return json(200,{
+        ...publicCloudConfig(),oauth:publicOauth
+      });
+      if(path==='/api/library'){
+        const payload=req.method==='PUT'?await bytes(req,maxBackupBytes):undefined;
+        const response=await libraryRequest(new Request('http://'+req.headers.host+req.url,{
+          method:req.method,headers:req.headers,body:payload
+        }),{transport});
+        res.writeHead(response.status,Object.fromEntries(response.headers));
+        return res.end(Buffer.from(await response.arrayBuffer()));
+      }
       if(path==='/api/status'&&req.method==='GET')return json(200,{
         available:!recipientOnly && Boolean(apiKey),
         ...(relayUrl && !recipientOnly ? {shareOrigin:readerOrigin} : {}),

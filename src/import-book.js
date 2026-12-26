@@ -1,3 +1,4 @@
+import {markdownText} from './markdown.js';
 import {readPdf} from './pdf-book.js';
 import { strFromU8, unzipSync } from 'fflate';
 import { maxBookText } from '../dist/exchange.js';
@@ -174,6 +175,7 @@ export async function readBookFile(file) {
       throw Error('Save the text file as UTF-8 and try again.');
     }
   } else throw Error('Choose a PDF, EPUB, DOCX, TXT or Markdown file.');
+  if(['md','markdown'].includes(extension))result.text=markdownText(result.text);
   if (!result.text.trim() || result.text.includes('\u0000')) throw Error('This book has no readable text.');
   if (result.text.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
   return {...result, title:(result.title || fallback || 'Untitled book').slice(0,120)};

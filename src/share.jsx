@@ -264,13 +264,13 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
     setBusy(true);
     try {
       if (provider === 'google') {
-        if (!settings.google) throw Error('Add BM_GOOGLE_CLIENT_ID in Provider configuration to open Google shares.');
+        if (!settings.google) throw Error('Google sign-in is unavailable for this deployment.');
         await prepareGoogle();
         const user = await connectGoogle(settings.google, targetRecipient || undefined);
         setAccount(getAccount('google'));
         onSignedIn?.(user);
       } else {
-        if (!settings.dropbox) throw Error('Add BM_DROPBOX_APP_KEY in Provider configuration to open Dropbox shares.');
+        if (!settings.dropbox) throw Error('Dropbox sign-in is unavailable for this deployment.');
         await connectDropbox(settings.dropbox, {returnHash: location.hash});
       }
     } catch (err) {

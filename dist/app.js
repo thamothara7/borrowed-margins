@@ -6,9 +6,6 @@ import {
 import {SarvamPanel} from '../src/sarvam-panel.jsx';
 import {ShareBook, SharedBook, mountShare} from '../src/share.jsx';
 import {Walkthrough} from '../src/walkthrough.jsx';
-import {
-  calculateSaarasCost, estimateThemeCost, formatInr, seedUsage
-} from '../src/costing.js';
 import {paths} from '../src/icons.js';
 import {createReaderView, ReadingPrefs} from '../src/reader.jsx';
 import {bookFileTypes, paginateBook, readBookFile} from '../src/import-book.js';
@@ -36,9 +33,9 @@ function hydrateState(loaded){
   const next={
     ...base,
     ...loaded,
-    prefs:{...base.prefs,...(loaded?.prefs||{})},
-    usage:{...seedUsage(),...(loaded?.usage||{})}
+    prefs:{...base.prefs,...(loaded?.prefs||{})}
   };
+  delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!note.sample);
   return next;
 }
@@ -62,6 +59,13 @@ async function init(){
     syncAccountName();
     render();
   });
+  try {
+    const response=await fetch('/api/cloud-config',{signal:AbortSignal.timeout(3500)});
+    if(response.ok){
+      const config=await response.json();
+      setRuntimeCloudDefaults(config.oauth,config.library===true);
+    }
+  } catch {}
   const localServer=Boolean($('meta[name=local-server]'));
   if(localServer){
     try{
@@ -70,7 +74,7 @@ async function init(){
         const status=await res.json();
         ai=status.available===true;
         shareOrigin=status.shareOrigin||null;
-        if(status.oauth)setRuntimeCloudDefaults(status.oauth);
+
       }
     }catch{}
   }
@@ -175,13 +179,12 @@ function reveal(tags){
 
 function chooseScene(info=''){
   const text=book.scenes[page].join('\n\n');
-  const est=estimateThemeCost({kind:'scene',text},state.usage?.rates);
-  modal('What happened here?',`<p>${safe(info)} Choose the closest moment to check for notes. Skip if nothing fits.</p><select id="moment">${themeOptions()}</select><div class="end">${btn('skipscene','Skip')+btn('manual','Check notes','primary')}</div>${ai?`<hr><p class="muted">Send just this finished scene to Sarvam to suggest a moment (${est.inputTokens} tokens · ~${formatInr(est.estimatedInr)}). Your notes stay here.</p>${btn('classify','Suggest with Sarvam','outline full')}`:''}`)
+  modal('What happened here?',`<p>${safe(info)} Choose the closest moment to check for notes. Skip if nothing fits.</p><select id="moment">${themeOptions()}</select><div class="end">${btn('skipscene','Skip')+btn('manual','Check notes','primary')}</div>${ai?`<hr><p class="muted">Send just this finished scene to Sarvam to suggest a moment. Your notes stay here.</p>${btn('classify','Suggest with Sarvam','outline full')}`:''}`)
 }
 function themeOptions(chosen){return '<option value="">Choose a moment</option>'+Object.entries(themes).map(([k,v])=>`<option value="${k}" ${chosen===k?'selected':''}>${v}</option>`).join('')}
 
 function help(){
-  modal('How it works',`<ol><li><b>Leave a note.</b> Record up to 20 seconds or write a memory. Choose a moment, or select a sentence / paragraph bookmark while reading.</li><li><b>Share with a friend.</b> Sign in with Google or Dropbox to create a sender-to-receiver link, use a 24-hour local server link, or download a <code>.marginbook</code> file.</li><li><b>Read at your own pace.</b> Finish a matching scene to open the note, then describe what you remember and reply.</li></ol><p class="muted">${ai?'Optional Sarvam AI tools and cost tracking are enabled.':'Choose a matching moment as you read.'}</p><div class="end">${btn('walkthrough','Open walkthrough','outline')+btn('close','Got it','primary')}</div>`)
+  modal('How it works',`<ol><li><b>Leave a note.</b> Record up to 20 seconds or write a memory. Choose a moment, or select a sentence / paragraph bookmark while reading.</li><li><b>Share with a friend.</b> Sign in with Google or Dropbox to create a sender-to-receiver link, use a 24-hour local server link, or download a <code>.marginbook</code> file.</li><li><b>Read at your own pace.</b> Finish a matching scene to open the note, then describe what you remember and reply.</li></ol><p class="muted">${ai?'Optional Sarvam AI tools are enabled.':'Choose a matching moment as you read.'}</p><div class="end">${btn('walkthrough','Open walkthrough','outline')+btn('close','Got it','primary')}</div>`)
 }
 
 function hint(n){
@@ -201,7 +204,7 @@ function compose(anchor=null,replyTo=null){
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
   <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…"></textarea>
   ${anchor?`<label>Pinned passage</label><blockquote>${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
-  ${ai?`<details><summary>Optional Sarvam tools</summary><small id="sarvam-cost-hint">Transcription sends your clip to Saaras (~${formatInr(calculateSaarasCost(10,state.usage?.rates))}/10s). Suggestion sends only the text box (~${formatInr(estimateThemeCost({kind:'note',text:'x'.repeat(200)},state.usage?.rates).estimatedInr)}).</small><div class="row">${btn('transcribe','Transcribe','outline')+(!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):'')}</div></details>`:''}
+  ${ai?`<details><summary>Optional Sarvam tools</summary><small>Transcription sends your clip to Saaras. Suggestions send your note text to Sarvam.</small><div class="row">${btn('transcribe','Transcribe','outline')+(!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):'')}</div></details>`:''}
   <p class="error" id="warning" role="alert"></p>
   <div class="end">${btn('close','Cancel')+btn('seal',replyTo?'Save reply':'Seal capsule','primary')}</div>`);
 }
@@ -233,7 +236,6 @@ async function useClip(file,auto=false,ticket=recSession){
     voice={data,blob,durationSec};$('#clip').innerHTML=audioHtml({audio:data});$('#upload').hidden=true;
     $('#rec').innerHTML=btn('discard',ico('trash',17)+'Remove audio','outline');
     $('#micinfo').textContent=`${durationSec}s clip ready. Listen before sealing.`;
-    if($('#sarvam-cost-hint'))$('#sarvam-cost-hint').textContent=`Estimated Saaras transcription: ${durationSec}s (~${formatInr(calculateSaarasCost(durationSec,state.usage?.rates))}).`;
     $('#warning').textContent='';
   }finally{URL.revokeObjectURL(url)}
 }
@@ -269,43 +271,6 @@ async function record(){
   }
 }
 
-function recordUsage(costing, detail=''){
-  if(!costing)return;
-  const usage=state.usage||=seedUsage();
-  const rates=usage.rates||seedUsage().rates;
-  let cost=Number(costing.estimatedInr)||0;
-  if(costing.model==='saaras:v4'){
-    const sec=Number(costing.durationSec)||0;
-    cost=(sec/60)*rates.saarasPerMinuteInr;
-    usage.saarasCalls=(usage.saarasCalls||0)+1;
-    usage.saarasSeconds=(usage.saarasSeconds||0)+sec;
-  } else {
-    const inp=Number(costing.inputTokens)||0;
-    const out=Number(costing.outputTokens)||0;
-    cost=(inp/1_000_000)*rates.llmInputPerMillionInr+(out/1_000_000)*rates.llmOutputPerMillionInr;
-    usage.llmCalls=(usage.llmCalls||0)+1;
-    usage.llmInputTokens=(usage.llmInputTokens||0)+inp;
-    usage.llmOutputTokens=(usage.llmOutputTokens||0)+out;
-  }
-  usage.totalInr=(usage.totalInr||0)+cost;
-  usage.history=[...(usage.history||[]).slice(-39),{
-    model:costing.model,
-    detail:detail||(costing.durationSec?`${costing.durationSec}s audio`:`${costing.inputTokens}+${costing.outputTokens} tok`),
-    estimatedInr:cost,
-    at:Date.now()
-  }];
-  save();
-}
-
-function checkBudgetBeforeCall(estimatedInr){
-  const cap=Number(state.usage?.budgetInr??0);
-  const spent=Number(state.usage?.totalInr??0);
-  if(cap>0 && spent+estimatedInr>cap){
-    return confirm(`Your session Sarvam budget (${formatInr(cap)}) is nearly or already reached (spent ${formatInr(spent)}). Run this request anyway?`);
-  }
-  return true;
-}
-
 async function post(path,body,extraHeaders={}){
   const isAudio=body instanceof Blob;
   const response=await fetch('/api/'+path,{method:'POST',body:isAudio?body:JSON.stringify(body),
@@ -320,11 +285,8 @@ async function aiStep(act,el){
   try{
     if(act==='transcribe'){
       if(!voice)throw Error('Record a message or add audio first.');
-      const est=calculateSaarasCost(voice.durationSec||10,state.usage?.rates);
-      if(!checkBudgetBeforeCall(est))return;
       const old=$('#body').value;
       const r=await post('transcribe',voice.blob,voice.durationSec?{'X-BM-Duration':String(voice.durationSec)}:{});
-      if(r.costing)recordUsage(r.costing,`Transcribe ${r.costing.durationSec}s note`);
       if(ticket===recSession){
         if(r.transcript.length>650||old!==$('#body').value)throw Error('The transcript is too long or your note changed. Keep the current text or try again.');
         if(!old||confirm('Replace the current text with the transcript?'))$('#body').value=r.transcript;
@@ -335,16 +297,13 @@ async function aiStep(act,el){
     const scene=act==='classify';
     const text=scene?book.scenes[page].join('\n\n'):$('#body').value.trim();
     if(!text)throw Error('Add a transcript or type the note first.');
-    const est=estimateThemeCost({kind:scene?'scene':'note',text},state.usage?.rates);
-    if(!checkBudgetBeforeCall(est.estimatedInr))return;
-    const {match,costing}=await post('theme',{text,kind:scene?'scene':'note'});
-    if(costing)recordUsage(costing,scene?'Classify scene':'Suggest note theme');
+    const {match}=await post('theme',{text,kind:scene?'scene':'note'});
     if(ticket!==recSession)return;
     if(!scene&&$('#body').value.trim()!==text)throw Error('The note changed. Ask again.');
     if(!verifiedEvidence(match,text))throw Error('No clear match. Choose manually or skip.');
     $('#moment').value=match.theme;
     const feedback=document.createElement('p');feedback.className='suggestion';
-    feedback.textContent=`Suggested from “${match.quote}”${costing?` (${formatInr(costing.estimatedInr)})`:''}. Check the selected moment.`;
+    feedback.textContent=`Suggested from “${match.quote}”. Check the selected moment.`;
     $('.suggestion')?.remove();$('#moment').after(feedback);
     if($('#warning'))$('#warning').textContent='';
   }catch(e){if(ticket===recSession)warn(e.message||'Try manual mode.')}
@@ -485,28 +444,12 @@ function openWalkthrough(){
   };
   shareView('Welcome to Borrowed Margins',Walkthrough,{
     onFinish:finish,
-    onOpenCloud:()=>openCloud(),
     onImportBook:()=>newBook(),
     onSignedIn:user=>{syncAccountName(user);render();}
   });
 }
-function openSarvamCosting(){
-  shareView(authorServer?'Sarvam AI & usage costing':'Sarvam AI cost estimator',SarvamPanel,{
-    configured:ai,
-    usage:structuredClone(state.usage),
-    books:allBooks(),
-    onRecordUsage:(costing)=>{recordUsage(costing,'Sample check');return structuredClone(state.usage);},
-    onUpdateUsage:({rates,budgetInr})=>{
-      state.usage={...(state.usage||seedUsage()),rates,budgetInr};
-      save();
-      return structuredClone(state.usage);
-    },
-    onResetUsage:()=>{
-      state.usage=seedUsage();
-      save();
-      return structuredClone(state.usage);
-    }
-  });
+function openSarvam(){
+  if(authorServer)shareView('Sarvam AI',SarvamPanel,{configured:ai});
 }
 function openIncomingLink(){
   const relayMatch=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(location.hash);
@@ -623,7 +566,7 @@ async function action(a,v,el){
     case 'walkthrough':openWalkthrough();break;
     case 'privacy':privacy();break;
     case 'type':prefs();break;
-    case 'sarvam':openSarvamCosting();break;
+    case 'sarvam':openSarvam();break;
     case 'record':await record();break;
     case 'stop':if(recorder?.state==='recording')recorder.stop();break;
     case 'upload':$('#audiofile').click();break;
@@ -671,6 +614,18 @@ document.addEventListener('change',async e=>{
     }
   }catch(err){warn(err.message)}
   finally{if(el.id==='audiofile'||el.id==='incoming')el.value=''}
+});
+function outsideDialog(event){
+  const box=dlg.getBoundingClientRect();
+  return event.target===dlg && (event.clientX<box.left||event.clientX>box.right||
+    event.clientY<box.top||event.clientY>box.bottom);
+}
+let pressedBackdrop=false;
+dlg.addEventListener('pointerdown',event=>{pressedBackdrop=outsideDialog(event);});
+dlg.addEventListener('pointercancel',()=>{pressedBackdrop=false;});
+dlg.addEventListener('click',event=>{
+  if(pressedBackdrop&&outsideDialog(event))close();
+  pressedBackdrop=false;
 });
 dlg.addEventListener('cancel',e=>{e.preventDefault();close()});
 window.addEventListener('pagehide',()=>{if(dlg.open)close();else stopMedia()});

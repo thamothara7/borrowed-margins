@@ -12,5 +12,6 @@ jobs:
           node-version: 24
       - run: docker compose up --build --wait
       - run: node scripts/check-sharing.mjs
+      - run: docker compose exec -T web node --input-type=module < scripts/check-library.mjs
       - if: always()
         run: docker compose down -v

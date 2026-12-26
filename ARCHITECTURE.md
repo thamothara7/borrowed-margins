@@ -112,3 +112,7 @@ Google Identity Services supports browser-issued access tokens and browser API c
 EPUB follows the package spine and checks the `cover-image` property and EPUB 2 cover metadata. External publication assets are excluded from extraction. PDF.js handles same-origin worker rendering and text extraction. Scanned pages without an embedded text layer require OCR before import. [EPUB 3.3](https://www.w3.org/TR/epub-33/) · [PDF.js examples](https://mozilla.github.io/pdf.js/examples/)
 
 The backup contract favors independently restorable snapshots over sync conflicts. A user's progress and the original uploaded files stay outside the snapshot. Scheduled backups, indexing a very large library without loading book text, searchable scanned pages and merging concurrent cloud edits would require separate storage and processing changes.
+
+### Server-owned provider configuration and account backups
+
+The reader asks `/api/cloud-config` for the deployment's public OAuth identifiers. Browser settings cannot override them. The PostgreSQL library endpoint checks the signed-in account with its provider before using the provider and immutable account ID to scope every query. The database stores validated book snapshots, with one current copy per book and account. Vercel and the Docker server share the same implementation. Drive and Dropbox can still hold separate backup files.
