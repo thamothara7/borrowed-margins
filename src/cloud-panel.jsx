@@ -2,13 +2,13 @@ import React, {useEffect, useState} from 'react';
 import {bookPacket,readBookPacket} from '../dist/exchange.js';
 import {
   getCloudSettings,setCloudSettings,prepareGoogle,connectGoogle,connectDropbox,isConnected,
-  disconnect,listBackups,saveBackup,restoreBackup
+  getAccount,disconnect,listBackups,saveBackup,restoreBackup
 } from './cloud.js';
 
 const providers={google:'Google Drive',dropbox:'Dropbox'};
 const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
 
-export function CloudPanel({books, notes, initialBook, onRestore}){
+export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
   const [settings,setSettings]=useState(getCloudSettings);
   const [draft,setDraft]=useState(settings);
   const [provider,setProvider]=useState(isConnected('dropbox')?'dropbox':'google');
@@ -26,6 +26,7 @@ export function CloudPanel({books, notes, initialBook, onRestore}){
   const eligible=notes.filter(note=>note.box!=='waiting' && note.anchor?.book===bookId);
   const attachments=[...new Map(eligible.map(note=>[note.id,note])).values()];
   const name=providers[provider];
+  const session=getAccount(provider);
 
   useEffect(()=>{
     if(!settings.google)return;
@@ -41,7 +42,7 @@ export function CloudPanel({books, notes, initialBook, onRestore}){
   async function operation(fn){
     setBusy(true);setError('');setStatus('');
     try {await fn();}
-    catch(error){setError(error.message);setConnected(isConnected(provider));}
+    catch(err){setError(err.message);setConnected(isConnected(provider));}
     finally{setBusy(false);}
   }
   async function load(next){
@@ -51,23 +52,36 @@ export function CloudPanel({books, notes, initialBook, onRestore}){
     setListed(true);
   }
   return <div className="cloud-panel">
-    <p>Save a copy of a book to your account, or restore a previous backup on this device.</p>
+    <p>Sign in to back up books, restore snapshots, or create share links tied to your account.</p>
     <div className="provider-tabs" aria-label="Storage provider">
       {Object.entries(providers).map(([id,label])=><button key={id} type="button"
         className={provider===id?'primary':'outline'} aria-pressed={provider===id} disabled={busy}
         onClick={()=>{setProvider(id);setConnected(isConnected(id));resetResults();}}>{label}</button>)}
     </div>
-    {!settings[provider] && <p>{name} needs a public app identifier. Open Provider configuration to add it.</p>}
-    {!connected && settings[provider] && <button type="button" className="primary full"
-      disabled={busy||(provider==='google'&&!googleReady)}
-      onClick={()=>operation(async()=>{
-        if(provider==='dropbox')return connectDropbox(settings.dropbox);
-        await connectGoogle(settings.google);
-        setConnected(true);
-      })}>{busy?'Connecting…':provider==='google'&&!googleReady?'Loading Google sign-in…':'Connect '+name}</button>}
+    {!settings[provider] && <p className="muted">{name} needs a public app identifier. Set <code>BM_GOOGLE_CLIENT_ID</code> / <code>BM_DROPBOX_APP_KEY</code> in <code>.env</code> (or Vercel environment variables), or add it below.</p>}
+    {!connected && settings[provider] && <div className="stack">
+      <button type="button" className="primary full"
+        disabled={busy||(provider==='google'&&!googleReady)}
+        onClick={()=>operation(async()=>{
+          if(provider==='dropbox')return connectDropbox(settings.dropbox,{returnHash:location.hash});
+          const user=await connectGoogle(settings.google);
+          setConnected(true);
+          onSignedIn?.(user);
+        })}>{busy?'Connecting…':provider==='google'&&!googleReady?'Loading Google sign-in…':'Sign in with '+name}</button>
+      {provider==='dropbox' && <button type="button" className="textbtn full" disabled={busy}
+        onClick={()=>operation(()=>connectDropbox(settings.dropbox,{basicOnly:true,returnHash:location.hash}))}>
+        Use storage-only Dropbox scopes
+      </button>}
+    </div>}
     {connected && <>
-      <div className="between"><span>Connected to {name}</span><button type="button" className="textbtn"
-        disabled={busy} onClick={()=>{disconnect(provider);setConnected(false);resetResults();}}>Disconnect</button></div>
+      <div className="account-banner">
+        <div>
+          <strong>{session?.user?.name || name}</strong>
+          {session?.user?.email && <small>{session.user.email}</small>}
+        </div>
+        <button type="button" className="textbtn" disabled={busy}
+          onClick={()=>{disconnect(provider);setConnected(false);resetResults();}}>Sign out</button>
+      </div>
       {book && <fieldset disabled={busy}><legend>Back up a book</legend>
         <label htmlFor="cloud-book">Book</label>
         <select id="cloud-book" value={bookId} onChange={e=>{setBook(e.target.value);setIncludeNotes(false);}}>
@@ -101,15 +115,24 @@ export function CloudPanel({books, notes, initialBook, onRestore}){
       <form onSubmit={e=>{
         e.preventDefault();
         try {
-          setSettings(setCloudSettings(draft));setConnected(isConnected(provider));resetResults();
+          const next=setCloudSettings(draft);
+          setSettings(next);setDraft(next);setConnected(isConnected(provider));resetResults();
           setStatus('Provider configuration saved on this device.');
-        }catch(error){setError(error.message);}
+        }catch(err){setError(err.message);}
       }}>
-        <small>Enter public IDs only. <a href="https://github.com/thamothara7/borrowed-margins#connect-cloud-storage" target="_blank" rel="noreferrer">Provider setup guide</a></small>
+        <small>Enter public IDs only. Origin: <code>{location.origin}</code>. <a href="https://github.com/thamothara7/borrowed-margins#connect-cloud-storage" target="_blank" rel="noreferrer">Provider setup guide</a></small>
         <label htmlFor="google-client-id">Google OAuth web client ID</label>
-        <input id="google-client-id" value={draft.google} disabled={busy} onChange={e=>setDraft({...draft,google:e.target.value})}/>
+        <input id="google-client-id" placeholder="12345-abc.apps.googleusercontent.com" value={draft.google} disabled={busy} onChange={e=>setDraft({...draft,google:e.target.value})}/>
         <label htmlFor="dropbox-app-key">Dropbox app key</label>
-        <input id="dropbox-app-key" value={draft.dropbox} disabled={busy} onChange={e=>setDraft({...draft,dropbox:e.target.value})}/>
+        <input id="dropbox-app-key" placeholder="App key from Dropbox Console" value={draft.dropbox} disabled={busy} onChange={e=>setDraft({...draft,dropbox:e.target.value})}/>
+        <details className="nested-details">
+          <summary>Optional Google Picker (cross-user shared files)</summary>
+          <small>Lets recipients select files shared directly by another Google user inside the app.</small>
+          <label htmlFor="google-api-key">Google Picker API key</label>
+          <input id="google-api-key" placeholder="AIza..." value={draft.googleApiKey} disabled={busy} onChange={e=>setDraft({...draft,googleApiKey:e.target.value})}/>
+          <label htmlFor="google-app-id">Google Cloud project number</label>
+          <input id="google-app-id" placeholder="123456789012" value={draft.googleAppId} disabled={busy} onChange={e=>setDraft({...draft,googleAppId:e.target.value})}/>
+        </details>
         <button className="outline full" disabled={busy}>Save configuration</button>
       </form>
     </details>

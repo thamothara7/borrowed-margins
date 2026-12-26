@@ -6,7 +6,9 @@ await build({
   define:{
     'process.env.NODE_ENV':JSON.stringify('production'),
     'process.env.BM_GOOGLE_CLIENT_ID':JSON.stringify(process.env.BM_GOOGLE_CLIENT_ID || ''),
-    'process.env.BM_DROPBOX_APP_KEY':JSON.stringify(process.env.BM_DROPBOX_APP_KEY || '')
+    'process.env.BM_DROPBOX_APP_KEY':JSON.stringify(process.env.BM_DROPBOX_APP_KEY || ''),
+    'process.env.BM_GOOGLE_API_KEY':JSON.stringify(process.env.BM_GOOGLE_API_KEY || ''),
+    'process.env.BM_GOOGLE_APP_ID':JSON.stringify(process.env.BM_GOOGLE_APP_ID || '')
   }
 });
 const pdf = 'node_modules/pdfjs-dist/';

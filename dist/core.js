@@ -4,7 +4,7 @@ export const validTheme = t => typeof t === 'string' && Object.hasOwn(themes,t);
 export const dayMs = 86400000;
 
 export function seed() {
-  return {rev:0,books:[],reading:{},notes:[],prefs:{size:1,night:false},name:''};
+  return {rev:0,books:[],reading:{},notes:[],prefs:{size:1,night:false,margin:'medium'},name:'',walkthroughDone:false};
 }
 export function readScene(note,book,page,tags) {
   if(note.box!=='waiting') return false;

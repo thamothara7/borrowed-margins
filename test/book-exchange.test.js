@@ -63,3 +63,61 @@ test('backup packets preserve an imported cover and reject external or active co
     assert.throws(()=>bookPacket({...book,thumbnail:invalid},[]));
   }
 });
+
+test('paginateBook keeps every scene with separators inside the 1250-char AI limit', () => {
+  const shortLines = Array.from({length: 250}, (_, i) => `L${i}`).join('\n\n');
+  const scenes = paginateBook(shortLines);
+  assert(scenes.length > 1);
+  assert(scenes.every(scene => scene.join('\n\n').length <= 820));
+});
+
+test('extractPdfPageText de-hyphenates wrapped prose and groups spaced paragraphs', async () => {
+  const {extractPdfPageText} = await import('../src/pdf-book.js');
+  const text = extractPdfPageText([
+    {str:'The quiet morn-', hasEOL:true, transform:[1,0,0,12,72,700], width:100, height:12},
+    {str:'ing train arrived.', hasEOL:true, transform:[1,0,0,12,72,686], width:110, height:12},
+    {str:'A second paragraph.', hasEOL:true, transform:[1,0,0,12,72,658], width:110, height:12}
+  ]);
+  assert.equal(text, 'The quiet morning train arrived.\n\nA second paragraph.');
+});
+
+test('book shares preserve validated sender and receiver IDs and build clean hash links', async () => {
+  const {buildShareHash, parseShareHash} = await import('../src/cloud.js');
+  const raw = bookPacket(book, [textNote], {
+    from: 'sender@example.com',
+    fromName: 'Rani',
+    to: 'friend@example.com',
+    provider: 'google'
+  });
+  const parsed = readBookPacket(raw);
+  assert.deepEqual(parsed.share, {
+    from: 'sender@example.com',
+    fromName: 'Rani',
+    to: 'friend@example.com',
+    provider: 'google'
+  });
+
+  const invalid = JSON.parse(raw);
+  invalid.share.provider = 'evil';
+  assert.throws(() => readBookPacket(JSON.stringify(invalid)));
+
+  const hash = buildShareHash({
+    kind: 'google',
+    fileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+    name: 'test.marginbook',
+    title: 'A test book',
+    from: 'sender@example.com',
+    fromName: 'Rani',
+    to: 'friend@example.com'
+  });
+  assert.deepEqual(parseShareHash(hash), {
+    kind: 'google',
+    fileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+    name: 'test.marginbook',
+    title: 'A test book',
+    from: 'sender@example.com',
+    fromName: 'Rani',
+    to: 'friend@example.com'
+  });
+  assert.equal(parseShareHash('#share=kind=dropbox&url=https://evil.example/file'), null);
+});

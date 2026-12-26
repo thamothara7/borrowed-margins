@@ -30,7 +30,8 @@ function Brand() {
   </Button>;
 }
 
-function Header({screen, waiting}) {
+function Header({screen, waiting, cloudEnabled, account}) {
+  const accountLabel = account ? (account.name?.split(' ')[0] || account.email || 'Account') : 'Sign in';
   return <header><div className="bar">
     <Brand/>
     <nav aria-label="Main navigation">
@@ -40,6 +41,14 @@ function Header({screen, waiting}) {
       </Button>
     </nav>
     <div className="row tools">
+      {cloudEnabled && <Button action="account" icon={account ? undefined : 'user'}
+        label={account ? `Signed in as ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
+        className={account ? 'outline account-pill' : 'outline'}>
+        {account && (account.photo
+          ? <img className="avatar" src={account.photo} alt="" referrerPolicy="no-referrer"/>
+          : <Icon name="user" size={17}/>)}
+        <span className="account-name">{accountLabel}</span>
+      </Button>}
       <Button action="help" icon="help" label="How it works" className="icon"/>
       <Button action="compose" icon="mic" className="primary">Leave a note</Button>
     </div>
@@ -88,7 +97,7 @@ function BookCard({book, progress = {}}) {
   </article>;
 }
 
-function Shelf({books,state,waiting,cloudEnabled}) {
+function Shelf({books, state, waiting, cloudEnabled, account}) {
   const [search,setSearch]=useState('');
   const [sort,setSort]=useState('recent');
   const [limit,setLimit]=useState(24);
@@ -99,7 +108,7 @@ function Shelf({books,state,waiting,cloudEnabled}) {
     <div className="page-head">
       <div><h1>Your <em>library</em></h1>{books.length>0 && <p className="library-count">{books.length} {books.length===1?'book':'books'}</p>}</div>
       <div className="row actions">
-        {cloudEnabled&&<Button action="cloud" icon="upload">Cloud storage</Button>}
+        {cloudEnabled&&<Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
         <Button action="add" icon="plus" className="primary">Import book</Button>
       </div>
     </div>
@@ -128,9 +137,12 @@ function Shelf({books,state,waiting,cloudEnabled}) {
     </> : <section className="library-empty">
       <span className="library-empty-icon"><Icon name="book" size={38}/></span>
       <h2>Start your library</h2>
-      <p>Import a book from this device and start reading.</p>
-      <small>PDF, EPUB, DOCX, TXT and Markdown</small>
-      <Button action="add" icon="plus" className="primary">Choose a book</Button>
+      <p>Import a book from this device, sign in for cloud backups and link sharing, or take the walkthrough.</p>
+      <small>PDF, EPUB, DOCX, TXT, Markdown and .marginbook</small>
+      <div className="row empty-actions">
+        <Button action="add" icon="plus" className="primary">Choose a book</Button>
+        <Button action="walkthrough" className="outline">Walkthrough</Button>
+      </div>
     </section>}
   </main>;
 }
@@ -152,7 +164,7 @@ function CapsuleList({state, filter}) {
       {selected.entries.length ? selected.entries.toReversed().map(({note,index}) => <article className="item" key={note.id}>
         <Stamp locked={note.box === 'waiting'}/>
         <div className="fill">
-          <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>{note.sample && <small> · Sample</small>}
+          <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>
           <small className="sub">{note.audio ? 'Voice capsule' : 'Written capsule'} · {
             note.box === 'waiting' ? 'Sealed' : note.where || (note.box === 'outgoing' ? 'Saved here' : note.replyTo ? 'Reply received' : 'Ready')
           }</small>
@@ -203,6 +215,7 @@ function Reader({book, page, state, waiting, onSelection}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
+
   useEffect(() => {
     function update() {
       selectionRef.current = selectedPassage(prose.current, book, page);
@@ -211,11 +224,16 @@ function Reader({book, page, state, waiting, onSelection}) {
     document.addEventListener('selectionchange', update);
     update();
     return () => document.removeEventListener('selectionchange', update);
-  }, [book,page]);
+  }, [book, page]);
 
   const entries = state.notes.map((note,index)=>({note,index}));
   const hits = entries.filter(({note})=>note.box==='open' && note.foundIn===book.id && note.foundOn===page);
   const pinned = entries.filter(({note})=>note.box!=='waiting' && note.anchor?.book===book.id && note.anchor.page===page);
+  const margin = state.prefs.margin || 'medium';
+  const eyebrow = page === 0
+    ? `${book.author || book.sourceFormat || 'Opening'} · Scene 1 of ${book.scenes.length}`
+    : `${book.title} · Scene ${page + 1} of ${book.scenes.length}`;
+
   return <>
     <header>
       <div className="bar readbar">
@@ -229,17 +247,18 @@ function Reader({book, page, state, waiting, onSelection}) {
       </div>
       <div className="meter"><div style={{width:`${(page + 1) / book.scenes.length * 100}%`}}/></div>
     </header>
-    <main className="paper">
-      <div className="over">{book.title} <span>·</span> Scene {page + 1} of {book.scenes.length}</div>
+    <main className={`paper margin-${margin}`}>
+      <div className="over">{eyebrow}</div>
       <h1>{page === 0 ? book.title : book.location || `Scene ${page + 1}`}</h1>
-      <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the full paragraph.</p>
-      <div ref={prose} className="prose" style={{fontSize:`${[1.1,1.32,1.56,1.8][state.prefs.size]}rem`}}>
+      {page === 0 && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
+      <div ref={prose} className="prose" style={{fontSize:`${[1.06,1.24,1.44,1.68][state.prefs.size]}rem`}}>
         {book.scenes[page].map((text,i) => {
           const pins = pinned.filter(({note})=>(note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line))===i);
           return <div key={i} className="passage">
-            <p><span data-passage={i}><HighlightedText text={text} pins={pins}/></span>
+            <div className="passage-row">
+              <p><span data-passage={i}><HighlightedText text={text} pins={pins}/></span></p>
               <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
-            </p>
+            </div>
             {pins.length > 0 && <div className="passage-notes">{pins.map(({note,index})=>
               <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
                 {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
@@ -266,15 +285,45 @@ function Reader({book, page, state, waiting, onSelection}) {
   </>;
 }
 
+export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
+  const [prefs, setPrefs] = useState(initialPrefs);
+  function update(patch) {
+    const next = {...prefs, ...patch};
+    setPrefs(next);
+    onUpdate(next);
+  }
+  return <div className="prefs-panel">
+    <label htmlFor="pref-size">Text size</label>
+    <select id="pref-size" value={prefs.size} onChange={e=>update({size:Number(e.target.value)})}>
+      {['Small','Regular','Large','Extra large'].map((label,i)=><option key={label} value={i}>{label}</option>)}
+    </select>
+    <label>Page margins</label>
+    <div className="provider-tabs" role="group" aria-label="Page margins">
+      {[['narrow','Narrow page'],['medium','Balanced'],['wide','Wide page']].map(([value,label])=><button key={value} type="button"
+        className={(prefs.margin||'medium')===value ? 'primary' : 'outline'}
+        aria-pressed={(prefs.margin||'medium')===value}
+        onClick={()=>update({margin:value})}>{label}</button>)}
+    </div>
+    <button type="button" className="outline full" onClick={()=>update({night:!prefs.night})}>
+      <Icon name={prefs.night?'sun':'moon'}/>
+      {prefs.night ? 'Light page' : 'Dark page'}
+    </button>
+    <button type="button" className="primary full" onClick={onClose}>Done</button>
+  </div>;
+}
+
 function App(props) {
   const waiting = props.state.notes.filter(note=>note.box==='waiting');
   return <>
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
-    {props.screen === 'reader' ? <Reader key={`${props.book.id}/${props.page}`} {...props} waiting={waiting}/> : <>
-      <Header screen={props.screen} waiting={waiting}/>
+    {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
+      <Header screen={props.screen} waiting={waiting} cloudEnabled={props.cloudEnabled} account={props.account}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <footer>
-        {props.authorServer && <Button action="sarvam" icon="sound" className="textbtn">Sarvam AI</Button>}
+        <Button action="sarvam" icon={props.authorServer ? 'sound' : 'coin'} className="textbtn">
+          {props.authorServer ? 'Sarvam AI & costing' : 'AI cost estimator'}
+        </Button>
+        <Button action="walkthrough" className="textbtn">Walkthrough</Button>
         <Button action="help" className="textbtn">How it works</Button>
         <Button action="privacy" icon="lock" className="textbtn">Storage &amp; privacy</Button>
       </footer>

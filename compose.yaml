@@ -11,6 +11,10 @@ services:
       READER_ORIGIN: ${READER_ORIGIN:-http://localhost:4181}
       RELAY_URL: http://relay:4182
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      BM_GOOGLE_CLIENT_ID: ${BM_GOOGLE_CLIENT_ID:-}
+      BM_DROPBOX_APP_KEY: ${BM_DROPBOX_APP_KEY:-}
+      BM_GOOGLE_API_KEY: ${BM_GOOGLE_API_KEY:-}
+      BM_GOOGLE_APP_ID: ${BM_GOOGLE_APP_ID:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:4180/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 3s

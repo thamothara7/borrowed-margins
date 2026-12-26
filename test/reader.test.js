@@ -98,8 +98,8 @@ test('adapter errors cannot echo the key or upstream body',async()=>{
   await assert.rejects(sarvam('/api/transcribe',Buffer.from('stub'),'audio/mp4','test-key',async()=>new Response('test-key',{status:403})),e=>!e.message.includes('test-key')&&e.message.includes('Check the key'));
   await assert.rejects(sarvam('/api/theme',Buffer.from('{}'),'application/json','test-key'),e=>e.status===400);
 });
-async function withApp(key,fn){
-  const app=createApp({apiKey:key,transport:async()=>Response.json({transcript:'file received'})});
+async function withApp(key,fn,extra={}){
+  const app=createApp({apiKey:key,transport:async()=>Response.json({transcript:'file received'}),oauth:{},...extra});
   await new Promise(ok=>app.listen(0,'127.0.0.1',ok));
   try{await fn('http://127.0.0.1:'+app.address().port)}
   finally{app.close()}
@@ -130,7 +130,7 @@ test('no credential value is required in the browser source',async()=>{
 
 test('author connection checks send only built-in samples and report independent model access',async()=>{
   const sent=[];
-  const app=createApp({apiKey:'test-key',transport:async(url,{body})=>{
+  const app=createApp({apiKey:'test-key',oauth:{},transport:async(url,{body})=>{
     sent.push(url);
     if(body instanceof FormData){
       const file=body.get('file');
@@ -152,8 +152,31 @@ test('author connection checks send only built-in samples and report independent
     assert.equal((await check('saaras','https://example.test')).status,403);
     assert.equal((await check('saaras',root,'private text')).status,413);
     assert.equal(sent.length,0);
-    assert.deepEqual(await (await check('saaras')).json(),{transcript:'There is room on the bus.'});
-    assert.deepEqual(await (await check('105b')).json(),{match:{theme:'included',quote:'made room for me'}});
+    const saarasRes=await check('saaras');
+    assert.equal(saarasRes.status,200);
+    const saaras=await saarasRes.json();
+    assert.equal(saaras.transcript,'There is room on the bus.');
+    assert.equal(saaras.costing.model,'saaras:v4');
+    assert.equal(saaras.costing.durationSec,4);
+    const llm=await (await check('105b')).json();
+    assert.deepEqual(llm.match,{theme:'included',quote:'made room for me'});
+    assert.equal(llm.costing.model,'sarvam-105b');
+    assert(llm.costing.estimatedInr>0);
     assert.equal(sent.length,2);
   }finally{app.close()}
+});
+
+test('server exposes configured public OAuth IDs in /api/status and costing calculates INR accurately', async () => {
+  await withApp('', async root => {
+    const status = await (await fetch(root + '/api/status')).json();
+    assert.deepEqual(status.oauth, {google: '123-abc.apps.googleusercontent.com', dropbox: 'dbxkey123'});
+  }, {oauth: {google: '123-abc.apps.googleusercontent.com', dropbox: 'dbxkey123'}});
+
+  const {calculateSaarasCost, calculateLlmCost, estimateBookBatchCost, formatInr} = await import('../src/costing.js');
+  assert.equal(Math.round(calculateSaarasCost(60) * 100) / 100, 0.49);
+  assert.equal(Math.round(calculateLlmCost(1_000_000, 1_000_000) * 100) / 100, 35);
+  const batch = estimateBookBatchCost({scenesCount: 10, totalChars: 7000, voiceNotesCount: 4, avgClipSeconds: 15});
+  assert.equal(batch.audioSeconds, 60);
+  assert(batch.totalInr > 0.49);
+  assert.equal(formatInr(0.0042), '₹0.0042');
 });

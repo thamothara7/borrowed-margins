@@ -21,11 +21,16 @@ function archivePath(href, base = documentBase) {
   return path;
 }
 
-function parseXml(files, path) {
+function parseXml(files, path, allowHtml = false) {
   if (!Object.hasOwn(files, path)) throw Error('A required chapter or EPUB index is missing.');
-  const doc = new DOMParser().parseFromString(strFromU8(files[path]), 'application/xml');
-  if (doc.getElementsByTagNameNS('*','parsererror').length) throw Error('The EPUB contains a file that could not be read.');
-  return doc;
+  const raw = strFromU8(files[path]);
+  const doc = new DOMParser().parseFromString(raw, 'application/xml');
+  if (!doc.getElementsByTagNameNS('*','parsererror').length) return doc;
+  if (allowHtml) {
+    const htmlDoc = new DOMParser().parseFromString(raw, 'text/html');
+    if (htmlDoc.body) return htmlDoc;
+  }
+  throw Error('The EPUB contains a file that could not be read.');
 }
 
 function chapterText(body) {
@@ -44,7 +49,7 @@ function chapterText(body) {
     if (blocks.has(name)) parts.push('\n\n');
   }
   visit(body);
-  return parts.join('').trim();
+  return parts.join('').replace(/[ \t]*\n[ \t]*/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 
 async function readEpub(file) {
@@ -53,9 +58,9 @@ async function readEpub(file) {
   const archive=new Uint8Array(await file.arrayBuffer());
   try {
     files = unzipSync(archive, {
-      filter({name, originalSize}) {
+      filter({name, originalSize, size: compressedSize}) {
         const keep = /\.(?:xml|opf|xhtml|html|htm)$/i.test(name);
-        if (keep && (size += originalSize) > maxExpandedBytes) throw Error('too large');
+        if (keep && (size += Math.max(originalSize || 0, compressedSize || 0)) > maxExpandedBytes) throw Error('too large');
         return keep;
       }
     });
@@ -80,8 +85,8 @@ async function readEpub(file) {
     if (entry.getAttribute('linear') === 'no') continue;
     const href = items.get(entry.getAttribute('idref'))?.getAttribute('href');
     if (!href) throw Error('The EPUB refers to a missing chapter.');
-    const chapter = parseXml(files, archivePath(href, packageUrl));
-    const body = chapter.getElementsByTagNameNS('*','body')[0];
+    const chapter = parseXml(files, archivePath(href, packageUrl), true);
+    const body = chapter.body || chapter.getElementsByTagNameNS('*','body')[0];
     if (!body) continue;
     const text = chapterText(body);
     length += text.length + 2;
@@ -126,6 +131,11 @@ async function readDocx(file) {
   const paragraphs=[];
   let length=0;
   for(const paragraph of body.getElementsByTagNameNS('*','p')){
+    let nested = false;
+    for (let parent = paragraph.parentElement; parent && parent !== body; parent = parent.parentElement) {
+      if (parent.localName === 'p' && parent.namespaceURI === body.namespaceURI) { nested = true; break; }
+    }
+    if (nested) continue;
     const pieces=[];
     const walker=document.createTreeWalker(paragraph,NodeFilter.SHOW_ELEMENT);
     for(let item=walker.nextNode();item;item=walker.nextNode()){
@@ -183,11 +193,13 @@ export function paginateBook(text) {
         if (/[\uD800-\uDBFF]/u.test(rest[end - 1])) end--;
       }
       const line = rest.slice(0,end).trimEnd();
-      if (count + line.length > 820) {
+      const separator = scene.length ? 2 : 0;
+      if (scene.length && count + separator + line.length > 820) {
         scenes.push(scene);
         scene = [];
         count = 0;
       }
+      if (scene.length) count += 2;
       scene.push(line);
       count += line.length;
       rest = rest.slice(end).trimStart();

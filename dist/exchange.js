@@ -10,14 +10,36 @@ const validThumbnail=value=>typeof value==='string' && value.length<=280_000 &&
   /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/u.test(value);
 const invalid = () => { throw Error('This is not a valid Borrowed Margins book file.'); };
 
-export function bookPacket(book, notes) {
+const shareProviders=new Set(['google','dropbox','relay']);
+function cleanShare(share){
+  if(share===undefined)return undefined;
+  if(!share||typeof share!=='object'||Array.isArray(share))invalid();
+  const from=typeof share.from==='string'?share.from.trim():'';
+  const fromName=typeof share.fromName==='string'?share.fromName.trim():undefined;
+  const to=typeof share.to==='string'?share.to.trim():undefined;
+  const provider=typeof share.provider==='string'?share.provider:undefined;
+  if(!from||from.length>120)invalid();
+  if(fromName!==undefined&&fromName.length>80)invalid();
+  if(to!==undefined&&to.length>120)invalid();
+  if(provider!==undefined&&!shareProviders.has(provider))invalid();
+  return {
+    from,
+    ...(fromName?{fromName}:{}),
+    ...(to?{to}:{}),
+    ...(provider?{provider}:{})
+  };
+}
+
+export function bookPacket(book, notes, share) {
   if (notes.length > maxSharedNotes) throw Error('Choose up to 100 notes to share at a time.');
   const original = originals.find(item => item.id === book.id);
   const reference = original ? {id: original.id} : {
     id: book.id, title: book.title, author: book.author, scenes: book.scenes, thumbnail:book.thumbnail, sourceFormat:book.sourceFormat
   };
   const capsules = notes.map(note => JSON.parse(packet(note, [book])));
-  const raw = JSON.stringify({format:'bm-book-1', book:reference, notes:capsules});
+  const validatedShare = cleanShare(share);
+  const payload = {format:'bm-book-1', book:reference, notes:capsules, ...(validatedShare?{share:validatedShare}:{})};
+  const raw = JSON.stringify(payload);
   if (new TextEncoder().encode(raw).length > maxBookPacket) {
     throw Error('This book file is too large. Try sharing fewer recordings.');
   }
@@ -62,7 +84,8 @@ export function readBookPacket(raw) {
     seen.add(note.id);
     return note;
   });
-  return {book, notes};
+  const share = cleanShare(data.share);
+  return {book, notes, ...(share?{share}:{})};
 }
 
 export function bookIntro(scenes) {

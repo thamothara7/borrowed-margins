@@ -27,11 +27,18 @@ async function bytes(req,limit) {
   }
   return Buffer.concat(chunks);
 }
-export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, relayUrl, readerOrigin, recipientOnly=false}={}){
+export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, relayUrl, readerOrigin, recipientOnly=false, oauth}={}){
   const recipient = readerOrigin && new URL(readerOrigin);
   if (recipient && (!['https:', 'http:'].includes(recipient.protocol) || recipient.origin !== readerOrigin)) {
     throw Error('READER_ORIGIN must be a full HTTP or HTTPS origin with no path.');
   }
+  const oauthConfig = oauth ?? {
+    google: process.env.BM_GOOGLE_CLIENT_ID?.trim() || '',
+    dropbox: process.env.BM_DROPBOX_APP_KEY?.trim() || '',
+    googleApiKey: process.env.BM_GOOGLE_API_KEY?.trim() || '',
+    googleAppId: process.env.BM_GOOGLE_APP_ID?.trim() || ''
+  };
+  const publicOauth = Object.fromEntries(Object.entries(oauthConfig).filter(([, value]) => Boolean(value)));
   apiKey=apiKey?.trim();
   let activeShares=0;
   let until=0,calls=0;
@@ -39,7 +46,7 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
     const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://apis.google.com/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com https://docs.google.com; img-src 'self' blob: data: https://lh3.googleusercontent.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     try{
       const port=req.socket.localPort;
       const validHost = recipientOnly ? req.headers.host === recipient?.host :
@@ -48,7 +55,8 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
       const path=new URL(req.url,'http://localhost').pathname;
       if(path==='/api/status'&&req.method==='GET')return json(200,{
         available:!recipientOnly && Boolean(apiKey),
-        ...(relayUrl && !recipientOnly ? {shareOrigin:readerOrigin} : {})
+        ...(relayUrl && !recipientOnly ? {shareOrigin:readerOrigin} : {}),
+        ...(Object.keys(publicOauth).length ? {oauth:publicOauth} : {})
       });
       if(path === '/api/shares' || path.startsWith('/api/shares/')){
         if(!relayUrl || !recipient)bad(404,'Link sharing is unavailable.');
@@ -66,8 +74,8 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
             const raw=await bytes(req,maxBookPacket);
             let canonical;
             try{
-              const {book,notes}=readBookPacket(raw.toString('utf8'));
-              canonical=bookPacket(book,notes);
+              const {book,notes,share}=readBookPacket(raw.toString('utf8'));
+              canonical=bookPacket(book,notes,share);
             }catch{bad(400,'Invalid book package.')}
             const result=await transport(relayUrl+'/books',{...options,method:'POST',body:canonical});
             if(result.status!==201)bad(503,'Link storage is unavailable. Try downloading the book.');
@@ -96,7 +104,8 @@ export function createApp({apiKey=process.env.SARVAM_API_KEY,transport=fetch, re
           return json(200,await checkSarvam(check,apiKey,transport));
         }
         const buf=await bytes(req,path==='/api/transcribe'?maxAudio:8192);
-        const data=await sarvam(path,buf,(req.headers['content-type']||'').split(';')[0],apiKey,transport);
+        const durationSec=Number(req.headers['x-bm-duration']);
+        const data=await sarvam(path,buf,(req.headers['content-type']||'').split(';')[0],apiKey,transport,{durationSec});
         return json(200,data);
       }
       const file=path==='/'?'index.html':path.slice(1);

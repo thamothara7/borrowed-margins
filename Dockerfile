@@ -10,7 +10,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=build /app/dist dist
 COPY server.mjs sarvam.mjs ./
-COPY src/http-error.mjs src/
+COPY src/http-error.mjs src/costing.js src/
 COPY fixtures/sarvam-demo.mp3 fixtures/
 USER node
 CMD ["node","server.mjs"]
