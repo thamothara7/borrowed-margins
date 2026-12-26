@@ -10,10 +10,63 @@ let runtimeDefaults={google:'',dropbox:'',googleApiKey:'',googleAppId:''};
 let serverLibrary=false;
 
 const pendingKey='bm-dropbox-oauth';
+const sessionKey='bm-oauth-sessions';
 const queryStatePrefix='bmdb_';
 const accounts=new Map();
 const authListeners=new Set();
 let gis, gapiPicker;
+
+function storageAvailable(){
+  if(typeof window==='undefined')return false;
+  try { return typeof localStorage!=='undefined' && localStorage!==null; }
+  catch { return false; }
+}
+
+function writeSessions(){
+  if(!storageAvailable())return;
+  try {
+    const out={};
+    const now=Date.now();
+    for(const [provider,session] of accounts){
+      if(session && session.expires>now+5000)out[provider]=session;
+    }
+    if(Object.keys(out).length)localStorage.setItem(sessionKey,JSON.stringify(out));
+    else localStorage.removeItem(sessionKey);
+  } catch {}
+}
+
+function readSessions({notify=false}={}){
+  if(!storageAvailable())return;
+  try {
+    const raw=localStorage.getItem(sessionKey);
+    const parsed=raw?JSON.parse(raw):null;
+    const now=Date.now();
+    const next=new Map();
+    if(parsed && typeof parsed==='object'){
+      for(const provider of ['google','dropbox']){
+        const entry=parsed[provider];
+        if(entry && typeof entry.token==='string' && entry.token &&
+          Number.isFinite(entry.expires) && entry.expires>now+5000){
+          next.set(provider,entry);
+        }
+      }
+    }
+    const changed=next.size!==accounts.size || [...next.entries()].some(([k,v])=>accounts.get(k)?.token!==v.token);
+    accounts.clear();
+    for(const [k,v] of next)accounts.set(k,v);
+    if(parsed && next.size!==Object.keys(parsed).length)writeSessions();
+    if(notify && changed)notifyAuth();
+  } catch {
+    try { localStorage.removeItem(sessionKey); } catch {}
+  }
+}
+
+readSessions();
+if(typeof window!=='undefined' && window.addEventListener){
+  window.addEventListener('storage',event=>{
+    if(event.key===sessionKey || event.key===null)readSessions({notify:true});
+  });
+}
 
 export const cloudSupported=()=>isSecureContext && /^https?:$/.test(location.protocol);
 
@@ -41,6 +94,7 @@ export async function accountBackup(provider,{id,packet,method}={}){
     body:packet,signal:AbortSignal.timeout(20000)
   });
   if(!response.ok){
+    if(response.status===401)disconnect(provider);
     const body=await response.json().catch(()=>null);
     const wait=response.status===429?(body?.retryAfter||response.headers.get('Retry-After')):null;
     throw Error(wait?`Too many requests. Try again in ${wait}s.`:(body?.error||'Account backup failed.'));
@@ -55,6 +109,7 @@ export async function syncCapsules(provider){
     signal:AbortSignal.timeout(15000)
   });
   if(!response.ok){
+    if(response.status===401)disconnect(provider);
     const body=await response.json().catch(()=>null);
     throw Error(body?.error||'Could not sync capsules.');
   }
@@ -73,6 +128,7 @@ export async function saveCloudCapsule(provider,{id,packet,recipientEmail,box,wh
     signal:AbortSignal.timeout(20000)
   });
   if(!response.ok){
+    if(response.status===401)disconnect(provider);
     const body=await response.json().catch(()=>null);
     throw Error(body?.error||'Could not save capsule to cloud.');
   }
@@ -86,6 +142,7 @@ export async function deleteCloudCapsule(provider,id){
     signal:AbortSignal.timeout(15000)
   });
   if(!response.ok && response.status!==404){
+    if(response.status===401)disconnect(provider);
     const body=await response.json().catch(()=>null);
     throw Error(body?.error||'Could not remove capsule from cloud.');
   }
@@ -132,12 +189,19 @@ function saveAccount(provider,token,seconds,extras={}){
   const expires=Date.now()+Number(seconds)*1000;
   if(typeof token!=='string'||!token||!Number.isFinite(expires)||expires<=Date.now())throw Error('The provider did not issue a usable session.');
   accounts.set(provider,{token,expires,...extras});
+  writeSessions();
   notifyAuth();
 }
 
 export function isConnected(provider){
   const session=accounts.get(provider);
-  return Boolean(session && session.expires>Date.now()+5000);
+  if(!session)return false;
+  if(session.expires<=Date.now()+5000){
+    accounts.delete(provider);
+    writeSessions();
+    return false;
+  }
+  return true;
 }
 
 export function getAccount(provider){
@@ -155,6 +219,7 @@ export function activeUser(){
 
 export function disconnect(provider){
   accounts.delete(provider);
+  writeSessions();
   notifyAuth();
 }
 

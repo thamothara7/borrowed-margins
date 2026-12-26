@@ -152,6 +152,10 @@ async function init(){
     }catch{}
   }
   render();
+  if(activeUser() && libraryEnabled()){
+    syncAccountName();
+    pullCloudCapsules({quiet:true});
+  }
   window.addEventListener('hashchange',openIncomingLink);
   let handledDropbox=null;
   try{
