@@ -397,10 +397,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
       {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}
       <div className="pager">
-        {page > 0 ? <Button action="prev" icon="left" className="textbtn">Previous</Button> : <span/>}
-        <Button action="next" className="primary">{page === book.scenes.length - 1 ? 'Finish story' : 'Finish scene'}</Button>
+        {page > 0 ? <Button action="prev" icon="left" className="textbtn" aria-keyshortcuts="ArrowLeft">Previous <kbd className="kbd">←</kbd></Button> : <span/>}
+        <Button action="next" className="primary" aria-keyshortcuts="ArrowRight Enter">{page === book.scenes.length - 1 ? 'Finish story' : 'Finish scene'} <kbd className="kbd kbd-primary">→</kbd></Button>
       </div>
-      <p className="footnote">{waiting.length ? 'Sealed notes are checked at each scene break.' : 'Your place is saved in this browser.'}</p>
+      <p className="footnote">{waiting.length ? 'Sealed notes are checked at each scene break.' : 'Your place is saved in this browser.'} <span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> to turn scenes, <kbd className="kbd">Enter</kbd> to continue</span></p>
     </main>
   </>;
 }

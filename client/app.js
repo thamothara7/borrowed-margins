@@ -774,5 +774,69 @@ dlg.addEventListener('click',event=>{
   pressedBackdrop=false;
 });
 dlg.addEventListener('cancel',e=>{e.preventDefault();close()});
+function isEditableTarget(el){
+  if(!el||!(el instanceof Element))return false;
+  if(el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"]'))return true;
+  return false;
+}
+function isInteractiveTarget(el){
+  if(!el||!(el instanceof Element))return false;
+  return Boolean(el.closest('button, a, summary, [role="button"], [role="tab"]'));
+}
+const capsuleOrder=['waiting','open','outgoing'];
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+  if(isEditableTarget(e.target))return;
+  const key=e.key;
+  if(key!=='ArrowLeft'&&key!=='ArrowRight'&&key!=='Enter')return;
+  if(dlg.open){
+    if(dlg.querySelector('.walkthrough'))return;
+    if(key==='Enter'&&!isInteractiveTarget(e.target)){
+      const primary=dlg.querySelector('button.primary:not(:disabled)');
+      if(primary){e.preventDefault();primary.click();}
+    }
+    return;
+  }
+  if(screen==='reader'&&book){
+    if(key==='ArrowLeft'){
+      if(page>0){e.preventDefault();move(-1);}
+      return;
+    }
+    if(key==='ArrowRight'){
+      e.preventDefault();
+      action('next','',null).catch(err=>warn(err.message));
+      return;
+    }
+    if(key==='Enter'&&!isInteractiveTarget(e.target)){
+      const selBtn=document.querySelector('.selection-note');
+      e.preventDefault();
+      if(selBtn)selBtn.click();
+      else action('next','',null).catch(err=>warn(err.message));
+      return;
+    }
+    return;
+  }
+  if(screen==='notes'){
+    if(key==='ArrowLeft'||key==='ArrowRight'){
+      const idx=capsuleOrder.indexOf(filter);
+      if(idx>=0){
+        const nextIdx=(idx+(key==='ArrowRight'?1:-1)+capsuleOrder.length)%capsuleOrder.length;
+        e.preventDefault();
+        filter=capsuleOrder[nextIdx];
+        render();
+      }
+      return;
+    }
+    if(key==='Enter'&&!isInteractiveTarget(e.target)){
+      const firstAction=document.querySelector('.list .item button[data-a="view"], .list .item button[data-a="hint"]');
+      if(firstAction){e.preventDefault();firstAction.click();}
+    }
+    return;
+  }
+  if(screen==='shelf'&&key==='Enter'&&!isInteractiveTarget(e.target)){
+    const target=document.querySelector('.library-grid [data-a="read"], .library-empty [data-a="add"]');
+    if(target){e.preventDefault();target.click();}
+  }
+});
 window.addEventListener('pagehide',()=>{if(dlg.open)close();else stopMedia()});
 init();

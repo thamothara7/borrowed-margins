@@ -91,6 +91,28 @@ export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
   const current = steps[step];
   const last = step === steps.length - 1;
 
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        if (!last) setStep(s => Math.min(steps.length - 1, s + 1));
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (step > 0) setStep(s => Math.max(0, s - 1));
+      } else if (event.key === 'Enter' && !(target instanceof Element && target.closest('button, a, summary'))) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!last) setStep(s => Math.min(steps.length - 1, s + 1));
+        else onFinish(false);
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [step, last, steps.length, onFinish]);
+
   return <div className="walkthrough">
     <div className="walkthrough-dots" aria-label={`Step ${step + 1} of ${steps.length}`}>
       {steps.map((item, idx) => <button key={item.title} type="button"

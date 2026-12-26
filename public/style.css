@@ -121,7 +121,10 @@ blockquote{font:1.25rem/1.58 var(--serif);padding:4px 0 4px 18px;border-left:2px
 .pin{width:34px;height:34px;margin-top:.15em;opacity:.26;transition:opacity .18s,background .18s,color .18s}
 .passage-row:hover .pin,.pin:hover,.pin:focus-visible{opacity:.95}
 .pager{margin-top:34px;border-top:1px solid var(--line);padding-top:22px}.pager .textbtn{color:var(--green)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:1.4em;padding:1px 5px;border-radius:5px;border:1px solid var(--line);background:color-mix(in srgb,var(--paper) 85%,transparent);color:var(--muted);font-family:var(--sans);font-size:.72rem;font-weight:600;line-height:1.25;vertical-align:middle}
+.kbd-primary{border-color:color-mix(in srgb,currentColor 28%,transparent);background:color-mix(in srgb,currentColor 14%,transparent);color:inherit}
 .footnote{margin:24px auto 0;text-align:center}.discovered{width:100%;color:var(--green);margin:12px auto;font-weight:bold}
+@media(max-width:680px),(hover:none){.shortcut-hint,.pager .kbd{display:none}}
 
 @media(max-width:960px){
   .bar,.shell,footer,.readbar{width:92%}
