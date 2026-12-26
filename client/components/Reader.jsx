@@ -11,6 +11,7 @@ import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {Navbar} from './ui/Navbar.jsx';
 import {Footer} from './ui/Footer.jsx';
+import {AudioPlayer} from './ui/AudioPlayer.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -452,7 +453,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
             {speakError && <small className="error" role="alert">{speakError}</small>}
           </div>
           {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
-            <audio className="scene-audio-player" controls autoPlay src={activeAudio.url}/>
+            <AudioPlayer src={activeAudio.url} autoPlay/>
             <div className="scene-audio-select">
               <Select
                 label="Narrator voice"
