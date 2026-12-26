@@ -54,14 +54,19 @@ async function pullCloudCapsules({quiet=false}={}){
   syncingCapsules=true;
   try{
     const {own=[],inbox=[]}=await syncCapsules(user.provider);
-    let added=0;
+    let added=0, pushed=0;
+    const remoteOwnIds=new Set(own.map(item=>item.id));
     const known=new Set(state.notes.map(n=>`${n.id}:${n.box==='outgoing'?'out':'in'}`));
     for(const item of own){
       const key=`${item.id}:out`;
-      if(known.has(key))continue;
+      if(known.has(key)){
+        const local=state.notes.find(n=>n.id===item.id&&n.box==='outgoing');
+        if(local && !local.synced){local.synced=true;added++;}
+        continue;
+      }
       try{
         const parsed=readPacket(item.packet,state.books);
-        state.notes.push({...parsed,box:item.box||'outgoing',...(item.recipientEmail?{recipientEmail:item.recipientEmail}:{}),...(item.where?{where:item.where}:{})});
+        state.notes.push({...parsed,box:item.box||'outgoing',synced:true,...(item.recipientEmail?{recipientEmail:item.recipientEmail}:{}),...(item.where?{where:item.where}:{})});
         known.add(key);
         added++;
       }catch{}
@@ -72,14 +77,31 @@ async function pullCloudCapsules({quiet=false}={}){
       if(known.has(key))continue;
       try{
         const parsed=readPacket(item.packet,state.books);
-        state.notes.push({...parsed,box:parsed.replyTo?'open':'waiting'});
+        state.notes.push({...parsed,box:parsed.replyTo?'open':'waiting',synced:true});
         known.add(key);
         inboxAdded++;
         added++;
       }catch{}
     }
-    if(added){save();render();}
+    // Push any local-only outgoing capsules up to PostgreSQL so nothing stays stuck locally.
+    for(const local of state.notes){
+      if(local.box!=='outgoing' || remoteOwnIds.has(local.id))continue;
+      try{
+        const raw=packet(local,state.books);
+        await saveCloudCapsule(user.provider,{
+          id:local.id,
+          packet:raw,
+          recipientEmail:local.recipientEmail||undefined,
+          box:'outgoing',
+          where:local.where||undefined
+        });
+        local.synced=true;
+        pushed++;
+      }catch{}
+    }
+    if(added||pushed){save();render();}
     if(inboxAdded)tell(`${inboxAdded} new ${inboxAdded===1?'capsule':'capsules'} arrived in your inbox!`);
+    else if(pushed)tell(`Synced ${pushed} local ${pushed===1?'capsule':'capsules'} to your account.`);
     else if(!quiet)tell(added?`Synced ${added} ${added===1?'capsule':'capsules'} from your account.`:'Capsules are up to date.');
   }catch(err){
     if(!quiet)tell(err.message);
@@ -381,7 +403,12 @@ function seal(){
   const cloudSync=Boolean(user && libraryEnabled());
   if(cloudSync){
     saveCloudCapsule(user.provider,{id:n.id,packet:rawPacket,recipientEmail:recipientEmail||undefined,box:'outgoing'})
-      .then(res=>{if(res.delivered)tell(`Capsule sent to ${recipientEmail}!`);})
+      .then(res=>{
+        n.synced=true;
+        save();
+        render();
+        if(res.delivered)tell(`Capsule sent to ${recipientEmail}!`);
+      })
       .catch(err=>tell(err.message));
   }
   const k=state.notes.length-1;draft=null;render();

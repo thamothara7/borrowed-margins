@@ -173,7 +173,7 @@ function CapsuleList({state, filter, account, librarySync}) {
         <div className="fill">
           <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>{note.recipientEmail && <small> → {note.recipientEmail}</small>}
           <small className="sub">{note.audio ? 'Voice capsule' : 'Written capsule'} · {
-            note.box === 'waiting' ? 'Sealed' : note.where || (note.box === 'outgoing' ? 'Saved here' : note.replyTo ? 'Reply received' : 'Ready')
+            note.box === 'waiting' ? 'Sealed' : note.where || (note.box === 'outgoing' ? (note.synced ? 'Synced to cloud' : 'Local only') : note.replyTo ? 'Reply received' : 'Ready')
           }</small>
         </div>
         <div className="row">
@@ -186,8 +186,10 @@ function CapsuleList({state, filter, account, librarySync}) {
       </div>}
     </FadeContent>
     <p className="muted">{account && librarySync
-      ? 'Capsules sync with your signed-in account. Export a file anytime for offline sharing.'
-      : 'Capsules stay in this browser until you sign in with account storage enabled or export a capsule.'}</p>
+      ? 'Capsules sync automatically with your signed-in account. Export a file anytime for offline sharing.'
+      : librarySync
+        ? <>These capsules are currently local only. <button type="button" className="link" data-a="account">Sign in to sync</button> them to your account.</>
+        : 'Capsules stay in this browser. Export a capsule from Created to share it privately.'}</p>
   </main>;
 }
 
