@@ -9,12 +9,12 @@ import {bad} from './http-error.mjs';
 import {publicCloudConfig} from './cloud-config.mjs';
 import {libraryRequest, maxBackupBytes} from './library.mjs';
 import {capsulesRequest, maxCapsuleBytes} from './capsules.mjs';
-import {databaseStatus, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
+import {isDatabaseConfigured, recordShareMetadata} from './db.mjs';
 import {sharesRequest} from './shares.mjs';
-import {cacheStatus} from './cache.mjs';
 import {checkRateLimit, clientIpFromNode, rateLimitHeaders} from './rate-limit.mjs';
+import {CSP, healthPayload} from './http.mjs';
 
-export {sarvam};
+export {sarvam, healthPayload};
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const types = {
@@ -34,8 +34,6 @@ const types = {
   otf: 'font/otf'
 };
 
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://apis.google.com/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://openidconnect.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com https://docs.google.com; img-src 'self' blob: data: https://lh3.googleusercontent.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/ https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
-
 async function bytes(req, limit) {
   function tooLarge() {
     req.resume();
@@ -50,21 +48,6 @@ async function bytes(req, limit) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
-}
-
-export async function healthPayload() {
-  const [db, cache] = await Promise.all([databaseStatus(), cacheStatus()]);
-  const config = publicCloudConfig();
-  return {
-    ok: !db.configured || db.connected,
-    services: {
-      database: db,
-      cache,
-      relay: {configured: config.relay},
-      oauth: {google: Boolean(config.oauth.google), dropbox: Boolean(config.oauth.dropbox)},
-      ai: {configured: config.ai}
-    }
-  };
 }
 
 export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetch, relayUrl, readerOrigin, recipientOnly = false, oauth} = {}) {

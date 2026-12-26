@@ -10,7 +10,7 @@ Open the [public reader](https://borrowed-margins.vercel.app/). Your library sta
 2. Select a sentence and choose **Add note to selection** to write a note or record a voice clip. The bookmark beside a paragraph pins the whole paragraph.
 3. Choose **Share book** to download a readable copy with the notes you select, or **Cloud storage** to back up a copy to a connected account.
 
-The public reader uses a static deployment. A [local server](#run-the-docker-edition) provides optional Sarvam features and expiring links. Run `npm run build:preview` to assemble the public files in `site/`. Run `npm run portable` for a single HTML edition. PDF import and cloud authorization use the served edition over HTTPS or localhost.
+The Vercel deployment serves the static reader from `site/` alongside optional serverless `api/*.mjs` routes (health, cloud config, account backups, capsule sync, share links, and Sarvam AI). The GitHub Pages preview and portable HTML edition remain purely static. A [local Docker server](#run-the-docker-edition) adds the Rust/Redis 24-hour expiring relay. Run `npm run build:preview` to assemble `site/`. Run `npm run portable` for a single offline HTML edition. PDF import and cloud authorization require HTTPS or localhost.
 
 ## Connect cloud storage
 
@@ -87,15 +87,15 @@ The file contains a readable copy of the imported text and any selected notes. R
 
 | Layer | Path | What it holds |
 | --- | --- | --- |
-| Static assets | `public/` | `index.html`, `privacy.html`, `favicon.svg`, `style.css`, bundled fonts & art |
-| Shared domain | `shared/` | `core.js`, `exchange.js`, `stories.js`, `markdown.js` |
-| Frontend client | `client/` | `app.js`, `components/` (including `reactbits/`), `lib/` importers & storage |
-| Backend services | `backend/` | `server.mjs`, `db.mjs`, `cache.mjs`, `library.mjs`, `cloud-config.mjs`, `sarvam.mjs`, `rate-limit.mjs` |
-| Vercel APIs | `api/` | `cloud-config.mjs`, `library.mjs`, `health.mjs` |
-| Relay microservice | `relay/` | Rust/Axum + Redis 24-hour expiring link service |
+| Static assets | `public/` | `index.html`, `privacy.html`, `favicon.svg`, `style.css`, bundled fallback fonts & art |
+| Shared domain | `shared/` | `core.js`, `exchange.js`, `stories.js`, `markdown.js`, `languages.js` |
+| Frontend client | `client/` | `app.js`, React 19 `components/` (including `ui/`, `reactbits/`), `lib/` importers & storage |
+| Backend services | `backend/` | `server.mjs`, `http.mjs`, `db.mjs`, `cache.mjs`, `library.mjs`, `capsules.mjs`, `shares.mjs`, `cloud-config.mjs`, `sarvam.mjs`, `rate-limit.mjs` |
+| Vercel APIs | `api/` | `cloud-config.mjs`, `library.mjs`, `capsules.mjs`, `shares.mjs`, `health.mjs`, `transcribe.mjs`, `theme.mjs`, `translate.mjs`, `speak.mjs`, `explain.mjs` |
+| Relay microservice | `relay/` | Rust/Axum + Redis 24-hour expiring link service (PostgreSQL fallback shares expire after 7 days) |
 | Scripts & tests | `scripts/`, `test/` | Build, bundle, smoke checks, and Node test suite |
 | Build output | `dist/` | Pure generated build output (gitignored) |
 
-Tests exercise the logic, exchange format, local HTTP interface and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. The Sarvam connection checks need a configured key. CSS was checked at desktop and simulated phone widths. This is a prototype for the Read More Books track. Before submission demonstrate at least one real Sarvam call in the actual app.
+Tests exercise the logic, exchange format, local HTTP interface, Vercel handler CSRF/validation rules, memory cache byte cap, and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. Sarvam AI tools support Saaras v4 (STT), Mayura v1 (translation across 11 languages), Bulbul v3 (TTS), and Sarvam 105B (explanations & theme matching). OAuth access tokens persist in `localStorage` until expiry or sign-out. Locally the project requires Node.js 22.13+; Docker and CI use Node 24.
 
-The story copy is original fiction. The three cover panels were generated for this project. The bundled Fraunces and DM Sans fonts are accompanied by their OFL notices in `dist/art/`.
+The story copy is original fiction. The three cover panels were generated for this project. Served pages load Newsreader and Plus Jakarta Sans from Google Fonts, with bundled Fraunces and DM Sans fonts (and their OFL notices in `dist/art/`) serving as offline fallbacks for the portable HTML edition.

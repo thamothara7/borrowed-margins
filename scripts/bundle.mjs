@@ -14,10 +14,12 @@ for (const m of [...css.matchAll(/url\((art\/[^)]+\.ttf)\)/g)]) {
   css = css.replace(m[0], 'url(' + await inline(m[1], 'font/ttf') + ')');
 }
 const licenses = await Promise.all(['Fraunces', 'DMSans'].map(n => text('art/' + n + '-license.txt')));
+const themeInit = await text('theme-init.js');
 const js = (await text('ui.js')).replace(/<\/script/gi, '<\\/script');
 new Script(js);
 
 const out = html
+  .replace('<script src="theme-init.js"></script>', () => '<script>' + themeInit + '</script>')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + css + '</style>\n<!--\n' + licenses.join('\n').replaceAll('--', '—') + '\n-->')
   .replace('<script type="module" src="ui.js"></script>', () => '<script>' + js + '</script>');
 

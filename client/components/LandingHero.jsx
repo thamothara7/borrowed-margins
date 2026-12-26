@@ -4,9 +4,9 @@ import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
 
-function LandingIcon({name, size = 18}) {
+function LandingIcon({name, size = 16}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }

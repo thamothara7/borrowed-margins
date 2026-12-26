@@ -5,6 +5,7 @@ import {cacheGet, cacheSet} from './cache.mjs';
 import {getShareRecord, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
 import {verifyProviderAccount} from './library.mjs';
 import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
+import {isSameOriginRequest} from './http.mjs';
 
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SHARE_TTL_SECONDS = 7 * 86400; // 7 days for database shares
@@ -17,6 +18,9 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
   const id = pathMatch?.[1] || url.searchParams.get('id') || '';
 
   if (request.method === 'POST') {
+    if (!isSameOriginRequest(request)) {
+      return json({error: 'Create share links from the Borrowed Margins reader.'}, 403);
+    }
     if (!isDatabaseConfigured()) {
       return json({error: 'Instant link sharing requires DATABASE_URL on the server.'}, 503);
     }

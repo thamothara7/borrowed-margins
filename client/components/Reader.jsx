@@ -20,9 +20,9 @@ import {LandingHero} from './LandingHero.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
-function Icon({name, size = 19}) {
+function Icon({name, size = 16}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={name === 'more' ? 3.4 : 1.75} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.4} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }
@@ -37,7 +37,7 @@ function Button({action, value, icon, label, children, className = 'outline', ..
 
 function Stamp({locked = true}) {
   return <span className="stamp" aria-hidden="true">
-    <Icon name="inbox" size={24}/><i><Icon name={locked ? 'lock' : 'check'} size={13}/></i>
+    <Icon name="inbox" size={18}/><i><Icon name={locked ? 'lock' : 'check'} size={10}/></i>
   </span>;
 }
 
@@ -49,9 +49,9 @@ function displayIntro(intro = '') {
   return String(intro).replace(/^#{1,6}\s+/, '').trim();
 }
 
-function BookCover({book}) {
+function BookCover({book, className = ''}) {
   const color = [...book.title].reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
-  return <span className="cover library-cover" data-color={color} aria-hidden="true">
+  return <span className={`cover library-cover ${className}`} data-color={color} aria-hidden="true">
     {book.thumbnail ? <img src={book.thumbnail} alt="" loading="lazy" decoding="async"/> :
       <span className="cover-type">
         <span>{displayTitle(book.title)}</span>
@@ -71,7 +71,7 @@ function BookCard({book, progress = {}}) {
     </Button>
     <div className="desc">
       <div className="between">
-        <span className="meta">{book.sourceFormat || book.author || 'Book'} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))} min read</span>
+        <span className="meta">{book.sourceFormat || book.author || 'Book'} <span className="sep">·</span> {Math.max(1, Math.ceil(words / 160))}m</span>
         <Button action="options" value={book.id} icon="more" label={`Story options for ${title}`} className="tiny"/>
       </div>
       <Button action="read" value={book.id} className="titlelink">{title}</Button>
@@ -79,18 +79,48 @@ function BookCard({book, progress = {}}) {
       <div className="bookfoot">
         {progress.finished
           ? <Button action="review" value={book.id} icon="undo" className="link">{due(progress, Date.now()) ? 'Recall today' : 'Recall story'}</Button>
-          : <Button action="read" value={book.id} icon="book" className="link">{progress.page ? 'Continue reading' : 'Start reading'}</Button>}
+          : <Button action="read" value={book.id} icon="book" className="link">{progress.page ? 'Continue' : 'Read'}</Button>}
         {percent > 0 && <span className="pct">{percent}%</span>}
       </div>
       {percent > 0 && <Progress value={percent} max={100} label={`${title} reading progress`} className="book-progress"/>}
-      <Button action="share" value={book.id} icon="upload" className="textbtn">Share book</Button>
+      <Button action="share" value={book.id} icon="upload" className="textbtn">Share</Button>
     </div>
   </SpotlightCard>;
+}
+
+function BookIndexRow({book, progress = {}}) {
+  const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
+  const words = book.words ?? countWords(book.scenes);
+  const title = displayTitle(book.title);
+  return <article className="library-index-row">
+    <Button action="read" value={book.id} label={`Read ${title}`} className="pick index-cover">
+      <BookCover book={book}/>
+    </Button>
+    <div className="index-main">
+      <Button action="read" value={book.id} className="index-title">{title}</Button>
+      {book.author && <span className="index-author">{book.author}</span>}
+    </div>
+    <div className="index-meta">
+      <span>{book.sourceFormat || 'Book'}</span>
+      <span>{Math.max(1, Math.ceil(words / 160))}m</span>
+      <span>{percent > 0 ? `${percent}%` : `${book.scenes.length} sc`}</span>
+    </div>
+    <div className="index-actions">
+      <Button action="share" value={book.id} icon="upload" label={`Share ${title}`} className="tiny"/>
+      <Button action="options" value={book.id} icon="more" label={`Options for ${title}`} className="tiny"/>
+    </div>
+  </article>;
+}
+
+function loadShelfView() {
+  try { return localStorage.getItem('bm-shelf-view') === 'index' ? 'index' : 'grid'; }
+  catch { return 'grid'; }
 }
 
 function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false, saveStatus = 'saved', lastSavedAt = null}) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recent');
+  const [viewMode, setViewMode] = useState(loadShelfView);
   const [limit, setLimit] = useState(24);
   const query = search.trim().toLocaleLowerCase();
   const filtered = books.filter(book => [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query)));
@@ -99,6 +129,11 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   const {streak} = stats;
   const lastBook = stats.lastReadBookId ? books.find(b => b.id === stats.lastReadBookId) : null;
   const goalPct = Math.min(100, Math.round((streak.todayScenes / streak.dailyGoal) * 100));
+
+  function changeView(next) {
+    setViewMode(next);
+    try { localStorage.setItem('bm-shelf-view', next); } catch {}
+  }
 
   if (books.length === 0) {
     return <main className="shell library library-landing">
@@ -117,26 +152,26 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   return <main className="shell library">
     <div className="page-head">
       <div>
-        <h1><BlurText text="Your"/> <em><BlurText text="library" delay={90}/></em></h1>
-        <p className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</p>
+        <h1><BlurText text="Your"/> <em><BlurText text="library" delay={60}/></em></h1>
+        <p className="library-count">{books.length} {books.length === 1 ? 'volume' : 'volumes'}</p>
       </div>
       <div className="row actions">
         {cloudEnabled && <Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
         <Button action="add" icon="plus" className="primary">Import book</Button>
       </div>
     </div>
-    {books.length > 0 && <section className="reading-strip" aria-label="Reading progress and streak">
+    <section className="reading-strip" aria-label="Reading progress and streak">
       <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
-        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={42} stroke={2.5}
+        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={38} stroke={2}
           label={`${streak.todayScenes} of ${streak.dailyGoal} scenes today`}>
           <span className={`strip-ring-disc ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-            <StreakIcon active={streak.current > 0} size={18}/>
+            <StreakIcon active={streak.current > 0} size={15}/>
           </span>
         </ProgressRing>
         <div className="strip-streak-copy">
           <div className="strip-streak-title">
             <span className="strip-streak-num"><CountUp to={streak.current}/></span>
-            <span className="strip-streak-unit">{streak.current === 1 ? 'day streak' : 'day streak'}</span>
+            <span className="strip-streak-unit">day streak</span>
           </div>
           <small className="strip-streak-sub">
             {streak.goalMet ? (
@@ -161,11 +196,11 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
       <div className="strip-right">
         <span className={`autosave-chip ${saveStatus === 'error' ? 'is-error' : ''}`}>
           <span className="autosave-dot" aria-hidden="true"/>
-          {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save issue' : lastSavedAt ? 'Auto-saved' : 'Saved'}
+          {saveStatus === 'saving' ? 'Saving' : saveStatus === 'error' ? 'Issue' : lastSavedAt ? 'Saved' : 'Local'}
         </span>
         {lastBook && <Button action="read" value={lastBook.id} className="strip-resume">Resume</Button>}
       </div>
-    </section>}
+    </section>
     {waiting.length > 0 && <section className="notice">
       <Stamp/>
       <div>
@@ -174,7 +209,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
       </div>
       <Button action="hint" className="link">See hint</Button>
     </section>}
-    {books.length > 0 ? <FadeContent resetKey="shelf-list">
+    <FadeContent resetKey="shelf-list">
       <div className="library-filter">
         <div><label htmlFor="find-book">Find a book</label>
           <input id="find-book" type="search" placeholder="Search title or author" value={search}
@@ -192,15 +227,27 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
             ]}
           />
         </div>
+        <div className="view-switcher" role="group" aria-label="Library view mode">
+          <button type="button" className={`view-switch-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
+            aria-pressed={viewMode === 'grid'} onClick={() => changeView('grid')}>Grid</button>
+          <button type="button" className={`view-switch-btn ${viewMode === 'index' ? 'is-active' : ''}`}
+            aria-pressed={viewMode === 'index'} onClick={() => changeView('index')}>Index</button>
+        </div>
       </div>
-      {filtered.length ? <div className="grid library-grid">{filtered.slice(0, limit).map((book, idx) =>
-        <AnimatedContent key={book.id} delay={idx * 28} distance={10}>
-          <BookCard book={book} progress={state.reading[book.id]}/>
-        </AnimatedContent>)}</div>
-        : <div className="library-empty"><h2>No matching books</h2>
-          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
+      {filtered.length ? (viewMode === 'index' ? (
+        <div className="library-index">{filtered.slice(0, limit).map(book =>
+          <BookIndexRow key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
+      ) : (
+        <div className="grid library-grid">{filtered.slice(0, limit).map((book, idx) =>
+          <AnimatedContent key={book.id} delay={Math.min(idx, 8) * 20} distance={6}>
+            <BookCard book={book} progress={state.reading[book.id]}/>
+          </AnimatedContent>)}</div>
+      )) : (
+        <div className="library-empty"><h2>No matching books</h2>
+          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>
+      )}
       {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}
-    </FadeContent> : null}
+    </FadeContent>
   </main>;
 }
 

@@ -115,7 +115,7 @@ async function epubCover(archive, item, base) {
     canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
     canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
     const context=canvas.getContext('2d');
-    context.fillStyle='#fff';
+    context.fillStyle='#FBF9F5';
     context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(bitmap,0,0,canvas.width,canvas.height);
     return canvas.toDataURL('image/jpeg',.82);

@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle,
-  getCloudSettings, prepareGoogle
+  getCloudSettings, hasGoogleDriveScope, prepareGoogle
 } from '../lib/cloud.js';
 
 export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
@@ -12,6 +12,7 @@ export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
   const [googleReady, setGoogleReady] = useState(false);
   const settings = getCloudSettings();
   const cloudOk = cloudSupported();
+  const needsDrive = user?.provider === 'google' && !hasGoogleDriveScope();
 
   useEffect(() => {
     if (!cloudOk || !settings.google) return;
@@ -20,12 +21,12 @@ export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
     return () => { active = false; };
   }, [cloudOk, settings.google]);
 
-  async function signInGoogle() {
+  async function signInGoogle(options) {
     setError('');
     setBusy('google');
     try {
       await prepareGoogle();
-      const signed = await connectGoogle(settings.google);
+      const signed = await connectGoogle(settings.google, options?.hint, options);
       setUser(activeUser());
       onSignedIn?.(signed);
     } catch (err) {
@@ -56,14 +57,23 @@ export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
       title: '2. Sign in with Google or Dropbox (optional)',
       body: <>
         <p>Connecting an account lets you back up books to your own cloud storage and create Google-style <b>sender-to-receiver share links</b>.</p>
-        {user ? <div className="account-banner">
-          <div>
-            <strong>Signed in as {user.name}</strong>
-            <small>{user.email || user.id} · {user.provider === 'google' ? 'Google' : 'Dropbox'}</small>
+        {user ? <>
+          <div className="account-banner">
+            <div>
+              <strong>Signed in as {user.name}</strong>
+              <small>{user.email || user.id} · {user.provider === 'google' ? 'Google' : 'Dropbox'}</small>
+            </div>
+            <span className="badge-ok">Ready</span>
           </div>
-          <span className="badge-ok">Ready</span>
-        </div> : cloudOk ? <div className="stack">
-          {settings.google ? <button type="button" className="primary full" disabled={Boolean(busy) || !googleReady} onClick={signInGoogle}>
+          {needsDrive && <div className="stack">
+            <small className="muted">Google Drive permission wasn’t checked. Account backups and capsule sync work now — tick the “Google Drive” checkbox if you also want Drive backups or Drive share links.</small>
+            <button type="button" className="outline full" disabled={Boolean(busy) || !googleReady}
+              onClick={() => signInGoogle({hint: user.email || undefined, requireDrive: true})}>
+              {busy === 'google' ? 'Opening Google…' : 'Enable Google Drive access (optional)'}
+            </button>
+          </div>}
+        </> : cloudOk ? <div className="stack">
+          {settings.google ? <button type="button" className="primary full" disabled={Boolean(busy) || !googleReady} onClick={() => signInGoogle()}>
             {busy === 'google' ? 'Signing in…' : googleReady ? 'Continue with Google' : 'Loading Google sign-in…'}
           </button> : <small className="muted">Google sign-in is unavailable.</small>}
           {settings.dropbox ? <button type="button" className="outline full" disabled={Boolean(busy)} onClick={signInDropbox}>

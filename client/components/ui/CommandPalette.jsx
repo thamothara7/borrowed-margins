@@ -1,9 +1,9 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {paths} from '../../lib/icons.js';
 
-function CmdIcon({name, size = 16}) {
+function CmdIcon({name, size = 15}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }

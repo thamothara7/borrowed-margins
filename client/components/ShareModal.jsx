@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {bookPacket, readBookPacket} from '../../shared/exchange.js';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle, downloadDropboxShare,
-  downloadGoogleShare, getAccount, getCloudSettings, pickGoogleSharedFile, prepareGoogle,
+  downloadGoogleShare, getAccount, getCloudSettings, hasGoogleDriveScope, pickGoogleSharedFile, prepareGoogle,
   shareViaDropbox, shareViaGoogle
 } from '../lib/cloud.js';
 import {Avatar} from './ui/Avatar.jsx';
@@ -80,10 +80,11 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   }
 
   async function ensureGoogle() {
-    if (getAccount('google')) return getAccount('google').user;
+    const existing = getAccount('google');
+    if (existing && hasGoogleDriveScope(existing)) return existing.user;
     if (!settings.google) { onOpenCloud?.(); throw Error('Google sign-in is unavailable for this deployment.'); }
     await prepareGoogle();
-    const signed = await connectGoogle(settings.google);
+    const signed = await connectGoogle(settings.google, existing?.user?.email || undefined, {requireDrive: true});
     setUser(activeUser());
     onSignedIn?.(signed);
     return signed;
@@ -313,6 +314,7 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
   const [book, setBook] = useState(null);
   const [error, setError] = useState('');
   const [pickerNeeded, setPickerNeeded] = useState(false);
+  const [driveScopeNeeded, setDriveScopeNeeded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
@@ -352,10 +354,16 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
 
   useEffect(() => {
     if (!cloudShare || !account || recipientMismatch || book) return;
+    if (cloudShare.kind === 'google' && !hasGoogleDriveScope(account)) {
+      setDriveScopeNeeded(true);
+      setError('Google Drive permission wasn’t checked. Enable Google Drive access to open this shared book.');
+      return;
+    }
     let cancelled = false;
     setBusy(true);
     setError('');
     setPickerNeeded(false);
+    setDriveScopeNeeded(false);
     const loadCloud = cloudShare.kind === 'google'
       ? () => downloadGoogleShare(cloudShare.fileId)
       : () => downloadDropboxShare(cloudShare.url);
@@ -364,21 +372,24 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
       .catch(err => {
         if (cancelled) return;
         if (err.code === 'PICKER_REQUIRED') setPickerNeeded(true);
+        if (err.code === 'DRIVE_SCOPE_REQUIRED') setDriveScopeNeeded(true);
         setError(err.message);
       })
       .finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [cloudShare, account, recipientMismatch, attempt, book]);
 
-  async function signIn(provider) {
+  async function signIn(provider, {requireDrive = false} = {}) {
     setError('');
     setBusy(true);
     try {
       if (provider === 'google') {
         if (!settings.google) throw Error('Google sign-in is unavailable for this deployment.');
         await prepareGoogle();
-        const user = await connectGoogle(settings.google, targetRecipient || undefined);
+        const hint = account?.user?.email || targetRecipient || undefined;
+        const user = await connectGoogle(settings.google, hint, {requireDrive});
         setAccount(getAccount('google'));
+        setDriveScopeNeeded(false);
         onSignedIn?.(user);
       } else {
         if (!settings.dropbox) throw Error('Dropbox sign-in is unavailable for this deployment.');
@@ -414,7 +425,7 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
 
     {recipientMismatch && <div className="share-warning">
       <p className="error" role="alert">This book was shared with <b>{targetRecipient}</b>, but you are signed in as <b>{signedEmail}</b>.</p>
-      {cloudShare?.kind === 'google' && <button type="button" className="outline full" disabled={busy || !googleReady} onClick={() => signIn('google')}>
+      {cloudShare?.kind === 'google' && <button type="button" className="outline full" disabled={busy || !googleReady} onClick={() => signIn('google', {requireDrive: true})}>
         Switch Google account
       </button>}
       {cloudShare?.kind === 'dropbox' && <button type="button" className="outline full" disabled={busy} onClick={() => signIn('dropbox')}>
@@ -425,7 +436,7 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
     {cloudShare && !account && !book && <>
       <p>Sign in with {cloudShare.kind === 'google' ? 'Google' : 'Dropbox'} to verify access and open this shared book.</p>
       <button type="button" className="primary full" disabled={busy || (cloudShare.kind === 'google' && !googleReady)}
-        onClick={() => signIn(cloudShare.kind)}>
+        onClick={() => signIn(cloudShare.kind, {requireDrive: cloudShare.kind === 'google'})}>
         {busy ? 'Signing in…' : `Sign in with ${cloudShare.kind === 'google' ? 'Google' : 'Dropbox'}`}
       </button>
     </>}
@@ -464,7 +475,14 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
       </label>
     </>}
 
+    {driveScopeNeeded && cloudShare?.kind === 'google' && !book && (
+      <button type="button" className="primary full" disabled={busy || !googleReady}
+        onClick={() => signIn('google', {requireDrive: true})}>
+        {busy ? 'Opening Google…' : 'Enable Google Drive access'}
+      </button>
+    )}
+
     {error && <><p className="error" role="alert">{pickerNeeded ? 'This is an older Google Drive link that requires manual download. Ask the sender for a new one-click link, or import the file below.' : error}</p>
-      {!book && !pickerNeeded && account && !recipientMismatch && <button className="outline full" onClick={() => setAttempt(a => a + 1)}>Try again</button>}</>}
+      {!book && !pickerNeeded && !driveScopeNeeded && account && !recipientMismatch && <button className="outline full" onClick={() => setAttempt(a => a + 1)}>Try again</button>}</>}
   </div>;
 }

@@ -1,11 +1,10 @@
 import React from 'react';
 
 /**
- * Adapted from React Bits ShinyText (https://reactbits.dev/text-animations/shiny-text)
- * Lightweight CSS shimmer accent respecting prefers-reduced-motion.
+ * Calm editorial emphasis span (animated linear-gradient shimmer removed).
  */
-export function ShinyText({text, children, className = '', speed = 3.6}) {
-  return <span className={`rb-shiny-text ${className}`} style={{animationDuration: `${speed}s`}}>
+export function ShinyText({text, children, className = ''}) {
+  return <span className={`rb-shiny-text ${className}`}>
     {text ?? children}
   </span>;
 }

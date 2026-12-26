@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {bookPacket, readBookPacket} from '../../shared/exchange.js';
 import {
   getCloudSettings, libraryEnabled, accountBackup, prepareGoogle, connectGoogle, connectDropbox, isConnected,
-  getAccount, disconnect, listBackups, saveBackup, restoreBackup
+  getAccount, disconnect, hasGoogleDriveScope, listBackups, saveBackup, restoreBackup
 } from '../lib/cloud.js';
 import {ProfileCard} from './ui/ProfileCard.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
@@ -243,44 +243,57 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}) {
         onSignOut={() => { disconnect(provider); setConnected(false); resetResults(); }}
       />
 
-      {book && <fieldset disabled={busy}><legend>{name} backups</legend>
-        <label htmlFor="cloud-book">Book</label>
-        <Select
-          id="cloud-book"
-          label="Book to back up"
-          value={activeBookId}
-          disabled={busy}
-          onChange={val => { setBook(val); setIncludeNotes(false); }}
-          options={books.map(item => ({value: item.id, label: formatTitle(item.title)}))}
-        />
-        {attachments.length > 0 && <label className="share-choice"><input type="checkbox" checked={includeNotes}
-          onChange={e => setIncludeNotes(e.target.checked)}/> Include text or voice notes</label>}
-        <small>Readable copy and cover are saved. Reading progress stays local.</small>
+      {provider === 'google' && !hasGoogleDriveScope(session) ? (
+        <div className="stack">
+          <small className="muted">Google Drive permission wasn’t checked. Account backups and capsule sync work now — enable Google Drive access (and tick the “Google Drive” checkbox) to back up or restore Drive files.</small>
+          <button type="button" className="outline full" disabled={busy || !googleReady}
+            onClick={() => operation(async () => {
+              const user = await connectGoogle(settings.google, session?.user?.email || undefined, {requireDrive: true});
+              setConnected(true);
+              setStatus('Google Drive access enabled.');
+              onSignedIn?.(user);
+            })}>Enable Google Drive access</button>
+        </div>
+      ) : <>
+        {book && <fieldset disabled={busy}><legend>{name} backups</legend>
+          <label htmlFor="cloud-book">Book</label>
+          <Select
+            id="cloud-book"
+            label="Book to back up"
+            value={activeBookId}
+            disabled={busy}
+            onChange={val => { setBook(val); setIncludeNotes(false); }}
+            options={books.map(item => ({value: item.id, label: formatTitle(item.title)}))}
+          />
+          {attachments.length > 0 && <label className="share-choice"><input type="checkbox" checked={includeNotes}
+            onChange={e => setIncludeNotes(e.target.checked)}/> Include text or voice notes</label>}
+          <small>Readable copy and cover are saved. Reading progress stays local.</small>
+          <div className="cloud-btn-row">
+            <button type="button" className="primary" onClick={() => operation(async () => {
+              const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
+              await saveBackup(provider, `${safeFileStem(book.title)} ${stamp}.marginbook`, bookPacket(book, includeNotes ? attachments : []));
+              setStatus(`Saved "${formatTitle(book.title)}" to ${name}.`);
+              setListed(false);
+            })}>Back up book</button>
+            {books.length > 1 && (
+              <button type="button" className="outline" onClick={() => operation(() => runBackupAll('provider'))}>
+                Back up all ({books.length})
+              </button>
+            )}
+          </div>
+        </fieldset>}
+
         <div className="cloud-btn-row">
-          <button type="button" className="primary" onClick={() => operation(async () => {
-            const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-            await saveBackup(provider, `${safeFileStem(book.title)} ${stamp}.marginbook`, bookPacket(book, includeNotes ? attachments : []));
-            setStatus(`Saved "${formatTitle(book.title)}" to ${name}.`);
-            setListed(false);
-          })}>Back up book</button>
-          {books.length > 1 && (
-            <button type="button" className="outline" onClick={() => operation(() => runBackupAll('provider'))}>
-              Back up all ({books.length})
+          <button type="button" className="outline" disabled={busy} onClick={() => operation(() => load())}>
+            {listed ? 'Refresh backups' : `Find ${name} backups`}
+          </button>
+          {listed && files.length > 1 && (
+            <button type="button" className="primary" disabled={busy} onClick={() => operation(() => runRestoreAll(files, 'provider'))}>
+              Restore all ({files.length})
             </button>
           )}
         </div>
-      </fieldset>}
-
-      <div className="cloud-btn-row">
-        <button type="button" className="outline" disabled={busy} onClick={() => operation(() => load())}>
-          {listed ? 'Refresh backups' : `Find ${name} backups`}
-        </button>
-        {listed && files.length > 1 && (
-          <button type="button" className="primary" disabled={busy} onClick={() => operation(() => runRestoreAll(files, 'provider'))}>
-            Restore all ({files.length})
-          </button>
-        )}
-      </div>
+      </>}
 
       {listed && (files.length ? <ul className="backup-list">{files.map(file => <li key={file.id}>
         <span><b>{file.name}</b>{file.modifiedTime && <small>{dateFormat.format(new Date(file.modifiedTime))}{file.size ? ` · ${formatBytes(file.size)}` : ''}</small>}</span>

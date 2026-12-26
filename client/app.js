@@ -217,6 +217,8 @@ function render(){
   const reading=screen==='reader';
   const dark=Boolean(state.prefs.night);
   document.documentElement.classList.toggle('dark',dark);
+  document.documentElement.setAttribute('data-theme',dark?'dark':'light');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#141210':'#F6F3EC');
   try{localStorage.setItem('bm-theme',dark?'dark':'light');}catch{}
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
   renderView({

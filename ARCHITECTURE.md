@@ -10,7 +10,9 @@ A friend knows the memory they want to share. They may never have read your book
 
 ## Architecture decision
 
-Use vanilla JavaScript modules, native browser APIs and a small optional Node.js adapter. One process serves the interface and both Sarvam calls on the same origin. The private preview and portable edition work without a server-side account. The sender exports one capsule, keeping the recipient's reading history entirely on their own device.
+> Note: The initial prototype used vanilla JS and two Sarvam endpoints. The current implementation pairs an imperative shell (`client/app.js`) with **React 19** views, **esbuild**, four Sarvam models (`saaras:v4`, `mayura:v1`, `bulbul:v3`, `sarvam-105b`), **Vercel serverless routes** (`api/*.mjs` via `backend/http.mjs`), **PostgreSQL**, **Redis** (with a byte-capped in-memory fallback: 500 entries / 16 MB), and a **Rust/Axum** 24-hour relay (PostgreSQL share links expire after 7 days). See the updated layer table below.
+
+Use native browser APIs and a small Node.js adapter. One process serves the interface and Sarvam calls on the same origin (or Vercel serves `site/` + `api/*.mjs`). Both `backend/server.mjs` and `api/*.mjs` enforce `Origin` + `X-BM-Request: 1` CSRF checks on Sarvam and share-creation routes. The portable edition works offline without a server-side account.
 
 | Decision | Reason | Cost or trigger for change |
 | --- | --- | --- |
@@ -37,13 +39,16 @@ Engineering sources include [Rust](https://rust-lang.org/), [Rust and WebAssembl
 
 The taxonomy is shared between `stories.js` and the server. Examples include thanking someone, quietly helping, finding something lost and switching roles. The model never selects a recipient, accesses sealed notes in bulk or plays audio. Users decide which suggested action to keep.
 
-| Local route | Input and upstream service | Return or fallback |
+| Route | Input and upstream service | Return or fallback |
 | --- | --- | --- |
-| GET `/api/status` | No upstream request | Availability flag only |
-| POST `/api/transcribe` | Up to 1.5 MB of audio. Adapter creates multipart data for `/speech-to-text` with `saaras:v4`, `codemix` and language detection. | Editable transcript. If unclear, record again or type. |
-| POST `/api/theme` | One note of at most 650 characters or one completed scene of at most 1,250. `/v2/chat/completions` with `sarvam-105b`, reasoning disabled and a strict schema. | Single action and verbatim evidence, or no suggestion. Both client and server check the quote. |
+| GET `/api/status` | No upstream request | Availability flag, share origin, public OAuth IDs |
+| POST `/api/transcribe` | Up to 1.5 MB of audio. Multipart data for `/speech-to-text` with `saaras:v4` (`codemix` or `translate`) and optional Mayura chaining. | Editable transcript. If unclear, record again or type. |
+| POST `/api/theme` | One note (≤ 650 chars) or finished scene (≤ 1,250 chars). `/v2/chat/completions` with `sarvam-105b`, strict JSON schema. | Single action and verbatim evidence, or `null`. Both client and server verify the quote. |
+| POST `/api/translate` | Up to 2,000 chars of text. `/translate` with `mayura:v1` across 11 Indian languages (cached 24 h). | Translated text (`modern-colloquial` or `formal`). |
+| POST `/api/speak` | Up to 2,500 chars of text. `/text-to-speech` with `bulbul:v3` MP3 output (cached 1 h up to 800 KB). | Base64 audio data URL. |
+| POST `/api/explain` | Up to 1,000 chars of passage + optional book title. `/v2/chat/completions` with `sarvam-105b` (cached 24 h). | Short spoiler-free explanation in the selected language. |
 
-The adapter uses a same-origin custom request header, loopback host check, per-process rate cap, body limits, timeouts, fixed upstream endpoints, no automatic retries and generic errors. Only the server reads the subscription key. The optional tooling sends data to a third party. Use consented recordings and material you have permission to process. A press of Stop releases the microphone. Closing a dialog ignores late results but cannot undo an API request already sent.
+Both `backend/server.mjs` and `api/*.mjs` (via `backend/http.mjs`) enforce same-origin `Origin` + `X-BM-Request: 1`, sliding-window rate limits, body limits, timeouts, fixed upstream endpoints, no automatic retries, and generic errors. Only the server reads the subscription key. The optional tooling sends data to a third party. Use consented recordings and material you have permission to process. A press of Stop releases the microphone. Closing a dialog ignores late results but cannot undo an API request already sent.
 
 [Sarvam's REST guide](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) gives the 30-second transcription limit and supported containers. The app targets 20 seconds for short messages. The local adapter caps bytes and trusts the browser for duration. [Saaras modes](https://docs.sarvam.ai/api/api-guides-tutorials/models/saaras) describe the mixed-script output. [Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions) documents V2, JSON schema and the reasoning control. Live account and language quality checks are pending.
 
@@ -104,10 +109,10 @@ The public build publishes allowlisted browser assets instead of running the Nod
 | Reader | One normalized scene and paragraph model keeps existing annotation offsets independent of book format. Cover images are resized before persistence. A PDF import captures page one and reads extracted text, so its reader layout is reflowed. |
 | Local persistence | IndexedDB v2 keeps books in separate records and keeps order, notes and progress in the shelf record. The first subsequent write migrates v1 libraries without dropping user books. Atomic transactions and revision checks protect updates across tabs. |
 | Shelf | Shared visual tokens and components cover empty, filtered and populated states. Search uses title and author. Rendering adds 24 results at a time, and thumbnails load lazily. |
-| Cloud | The browser writes explicit `.marginbook` snapshots. Google Identity Services grants short-lived `drive.file` access. Dropbox uses its official SDK for a short-lived PKCE authorization code flow in the application's folder. Access tokens stay in memory. |
+| Cloud | The browser writes explicit `.marginbook` snapshots. Google Identity Services grants short-lived `drive.file` access. Dropbox uses its official SDK for a short-lived PKCE authorization code flow in the application's folder. Access tokens persist in `localStorage` (`bm-oauth-sessions`) until expiry or sign-out so sessions survive reloads (expired tokens are pruned and 401 responses disconnect). |
 | Exchange | Cloud snapshots reuse the validated file format with optional JPEG cover and source format. Old packets still open. The recipient can restore a separate copy through the app. |
 
-Google Identity Services supports browser-issued access tokens and browser API calls. Per-file scope avoids requiring broad Drive access. Dropbox recommends PKCE for browser clients and app-folder access for scoped file management. Providers are configured with public identifiers, and closing or reloading the reader discards its access tokens. [Google token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Dropbox OAuth](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
+Google Identity Services supports browser-issued access tokens and browser API calls. Per-file scope avoids requiring broad Drive access. Dropbox recommends PKCE for browser clients and app-folder access for scoped file management. Providers are configured with public identifiers, and access tokens stay in `localStorage` only until expiry or manual disconnect. [Google token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Dropbox OAuth](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
 
 EPUB follows the package spine and checks the `cover-image` property and EPUB 2 cover metadata. External publication assets are excluded from extraction. PDF.js handles same-origin worker rendering and text extraction. Scanned pages without an embedded text layer require OCR before import. [EPUB 3.3](https://www.w3.org/TR/epub-33/) · [PDF.js examples](https://mozilla.github.io/pdf.js/examples/)
 

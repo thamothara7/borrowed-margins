@@ -1,9 +1,9 @@
 import React from 'react';
 import {paths} from '../../lib/icons.js';
 
-function FooterIcon({name, size = 15}) {
+function FooterIcon({name, size = 14}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }
@@ -19,9 +19,9 @@ export function Footer({aiEnabled = false}) {
       <div className="bm-footer-top">
         <div className="bm-footer-brand">
           <button type="button" className="brand bm-footer-logo" data-a="shelf" aria-label="Borrowed Margins bookshelf">
-            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 36 36" fill="none">
-              <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="#bd4b29"/>
-              <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="#fff6da" strokeWidth="1.8" strokeLinecap="round"/>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 36 36" fill="none">
+              <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="var(--accent)"/>
+              <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round"/>
             </svg>
             <span>Borrowed Margins</span>
           </button>

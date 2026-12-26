@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {isValidAudioDataUrl, validTheme, validateAnchorShape} from '../shared/core.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
 import {cacheDel, cacheGetJson, cacheSet} from './cache.mjs';
 import {deleteCapsule, listCapsulesForAccount, saveCapsule, upsertUser} from './db.mjs';
@@ -15,7 +16,7 @@ const emailCacheKey = email =>
   `capsules:inbox:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 20)}`;
 const ownerCacheKey = (provider, owner) => `capsules:own:${provider}:${owner}`;
 
-function validateCapsulePayload(payload, expectedId) {
+export function validateCapsulePayload(payload, expectedId) {
   if (!payload || typeof payload !== 'object') throw Error('Invalid capsule payload.');
   const rawPacket = payload.packet;
   if (typeof rawPacket !== 'string' || rawPacket.length > maxCapsuleBytes) throw Error('Invalid capsule packet.');
@@ -27,11 +28,28 @@ function validateCapsulePayload(payload, expectedId) {
   if (typeof n.from !== 'string' || !n.from.trim() || n.from.length > 40) throw Error('Missing sender name.');
   if (typeof n.body !== 'string' || n.body.length > 650) throw Error('Invalid message body.');
   if (!n.body.trim() && !n.audio) throw Error('Capsule must contain text or audio.');
-  if (n.replyTo !== undefined && (typeof n.replyTo !== 'string' || !uuidPattern.test(n.replyTo))) {
-    throw Error('Invalid reply reference.');
+  if (n.audio !== undefined && n.audio !== null && !isValidAudioDataUrl(n.audio)) {
+    throw Error('Invalid audio clip format.');
   }
 
-  const box = allowedBoxes.has(payload.box) ? payload.box : (n.replyTo ? 'open' : 'outgoing');
+  let replyTo = null;
+  let anchor = null;
+  let theme = null;
+  if (n.replyTo !== undefined && n.replyTo !== null) {
+    if (typeof n.replyTo !== 'string' || !uuidPattern.test(n.replyTo)) {
+      throw Error('Invalid reply reference.');
+    }
+    replyTo = n.replyTo;
+  } else if (n.anchor !== undefined && n.anchor !== null) {
+    anchor = validateAnchorShape(n.anchor);
+    if (!anchor) throw Error('Invalid passage anchor.');
+  } else if (validTheme(n.theme)) {
+    theme = n.theme;
+  } else {
+    throw Error('Capsule must include a valid theme, anchor, or reply reference.');
+  }
+
+  const box = allowedBoxes.has(payload.box) ? payload.box : (replyTo ? 'open' : 'outgoing');
   const recipientEmail = typeof payload.recipientEmail === 'string' && payload.recipientEmail.trim()
     ? payload.recipientEmail.trim().toLowerCase()
     : null;
@@ -44,9 +62,9 @@ function validateCapsulePayload(payload, expectedId) {
     senderName: n.from.trim(),
     recipientEmail,
     box,
-    theme: typeof n.theme === 'string' ? n.theme.slice(0, 32) : null,
-    replyTo: n.replyTo || null,
-    bookId: typeof n.anchor?.book === 'string' ? n.anchor.book.slice(0, 64) : null,
+    theme,
+    replyTo,
+    bookId: anchor ? anchor.book : null,
     foundIn: typeof payload.foundIn === 'string' ? payload.foundIn.slice(0, 64) : null,
     foundOn: Number.isInteger(payload.foundOn) ? payload.foundOn : null,
     whereLabel: typeof payload.where === 'string' ? payload.where.slice(0, 180) : null,
@@ -56,9 +74,9 @@ function validateCapsulePayload(payload, expectedId) {
       from: n.from.trim(),
       body: n.body.trim(),
       ...(n.audio ? {audio: n.audio} : {}),
-      ...(n.theme ? {theme: n.theme} : {}),
-      ...(n.anchor ? {anchor: n.anchor} : {}),
-      ...(n.replyTo ? {replyTo: n.replyTo} : {})
+      ...(theme ? {theme} : {}),
+      ...(anchor ? {anchor} : {}),
+      ...(replyTo ? {replyTo} : {})
     })
   };
 }

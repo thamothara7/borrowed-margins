@@ -1,13 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F6F3EC">
 <title>Privacy and storage · Borrowed Margins</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="theme-init.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="bm-grain" aria-hidden="true"></div>
 <main class="shell narrow privacy-page">
 <h1>Privacy and storage</h1>
 <p><a href="./">Return to Borrowed Margins</a></p>
@@ -15,11 +21,11 @@
 <p>On the public reader, imported text, cover thumbnails, reading progress and notes are stored in your browser. The site does not require an account for local reading. A book file you export contains its readable copy and the notes you select. Clearing site data removes the local library.</p>
 <h2>Google Drive and Dropbox</h2>
 <p>Cloud storage is optional. When you sign in with a provider, you authenticate with that provider and grant file and basic profile access. Google Drive access uses <code>drive.file</code> (files created or opened by this app) along with your name and email for sender/recipient link sharing. Dropbox access uses the app folder, account info, and share links when enabled. When you back up or share a book via link, the readable copy, its cover and any selected notes go directly from your browser to the selected provider.</p>
-<p>Access tokens stay in browser memory and expire. Disconnecting clears the app's local session. To withdraw provider consent, remove Borrowed Margins in your provider's connected-app settings. To remove a cloud copy, delete it in your provider account.</p>
-<h2>Account backups</h2>
-<p>If you choose to back up a book to your Borrowed Margins account, the server verifies your provider identity and stores the selected snapshot in its database. Drive and Dropbox backups are managed separately by the provider you choose.</p>
-<h2>Optional local server</h2>
-<p>The separately hosted author server can temporarily store snapshots for sharing links and can send a selected audio clip or passage to Sarvam AI when you request a transcription or suggestion.</p>
+<p>OAuth access tokens are stored in browser <code>localStorage</code> until they expire or you sign out so sessions persist across reloads. Disconnecting clears the app's local session. To withdraw provider consent, remove Borrowed Margins in your provider's connected-app settings. To remove a cloud copy, delete it in your provider account.</p>
+<h2>Account backups and shared links</h2>
+<p>If you choose to back up a book or sync capsules to your Borrowed Margins account, the server verifies your provider identity and stores the selected snapshot in PostgreSQL. Drive and Dropbox backups are managed separately by the provider you choose. Instant share links created on the local Docker relay expire after 24 hours; share links stored in PostgreSQL expire after 7 days.</p>
+<h2>Sarvam AI tools</h2>
+<p>When Sarvam AI is configured on the server, explicit user actions can send a selected audio clip or passage for speech transcription (Saaras v4), translation (Mayura v1), text-to-voice narration (Bulbul v3), or explanation and theme matching (Sarvam 105B). No notes or books are sent automatically.</p>
 </main>
 </body>
 </html>

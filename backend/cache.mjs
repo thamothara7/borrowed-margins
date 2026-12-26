@@ -1,22 +1,32 @@
 import {createClient} from 'redis';
 
-const MAX_MEMORY_ENTRIES = 500;
+export const MAX_MEMORY_ENTRIES = 500;
+export const MAX_MEMORY_BYTES = 16 * 1024 * 1024;
+export const MAX_MEMORY_ENTRY_BYTES = 4 * 1024 * 1024;
 const memoryStore = new Map();
+let memoryBytes = 0;
 const stats = {hits: 0, misses: 0, sets: 0, deletes: 0};
 
 let redisClient = null;
 let redisPromise = null;
 let redisUrl = '';
 
-function pruneMemory() {
+function deleteMemoryKey(key) {
+  const entry = memoryStore.get(key);
+  if (!entry) return;
+  memoryBytes = Math.max(0, memoryBytes - (entry.bytes || 0));
+  memoryStore.delete(key);
+}
+
+function pruneMemory(neededBytes = 0) {
   const now = Date.now();
   for (const [key, entry] of memoryStore) {
-    if (entry.expiresAt <= now) memoryStore.delete(key);
+    if (entry.expiresAt <= now) deleteMemoryKey(key);
   }
-  while (memoryStore.size >= MAX_MEMORY_ENTRIES) {
+  while (memoryStore.size >= MAX_MEMORY_ENTRIES || memoryBytes + neededBytes > MAX_MEMORY_BYTES) {
     const oldest = memoryStore.keys().next().value;
     if (oldest === undefined) break;
-    memoryStore.delete(oldest);
+    deleteMemoryKey(oldest);
   }
 }
 
@@ -67,7 +77,7 @@ export async function cacheGet(key) {
 
   const entry = memoryStore.get(key);
   if (!entry || entry.expiresAt <= Date.now()) {
-    if (entry) memoryStore.delete(key);
+    if (entry) deleteMemoryKey(key);
     stats.misses++;
     return null;
   }
@@ -91,8 +101,15 @@ export async function cacheSet(key, value, ttlSeconds = 60) {
     } catch {}
   }
 
-  pruneMemory();
-  memoryStore.set(key, {value: serialized, expiresAt: Date.now() + ttl * 1000});
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  if (bytes > MAX_MEMORY_ENTRY_BYTES || bytes > MAX_MEMORY_BYTES) {
+    deleteMemoryKey(key);
+    return false;
+  }
+  deleteMemoryKey(key);
+  pruneMemory(bytes);
+  memoryStore.set(key, {value: serialized, expiresAt: Date.now() + ttl * 1000, bytes});
+  memoryBytes += bytes;
   return true;
 }
 
@@ -105,7 +122,7 @@ export async function cacheDel(...keys) {
       await client.del(keys.map(k => 'bm:' + k));
     } catch {}
   }
-  for (const key of keys) memoryStore.delete(key);
+  for (const key of keys) deleteMemoryKey(key);
 }
 
 export async function cacheGetJson(key) {
@@ -181,8 +198,10 @@ export async function cacheIncr(key, windowSeconds = 60) {
   const memKey = 'rl:' + key;
   const entry = memoryStore.get(memKey);
   if (!entry || entry.expiresAt <= now) {
-    pruneMemory();
-    memoryStore.set(memKey, {value: 1, expiresAt: now + ttl * 1000});
+    deleteMemoryKey(memKey);
+    pruneMemory(8);
+    memoryStore.set(memKey, {value: 1, expiresAt: now + ttl * 1000, bytes: 8});
+    memoryBytes += 8;
     return 1;
   }
   entry.value += 1;
@@ -192,18 +211,18 @@ export async function cacheIncr(key, windowSeconds = 60) {
 export async function cacheStatus() {
   const configured = Boolean(process.env.REDIS_URL?.trim());
   if (!configured) {
-    return {backend: 'memory', connected: true, entries: memoryStore.size, ...stats};
+    return {backend: 'memory', connected: true, entries: memoryStore.size, bytes: memoryBytes, ...stats};
   }
   const start = Date.now();
   const client = await getRedis();
   if (!client) {
-    return {backend: 'memory-fallback', configured: true, connected: false, entries: memoryStore.size, ...stats};
+    return {backend: 'memory-fallback', configured: true, connected: false, entries: memoryStore.size, bytes: memoryBytes, ...stats};
   }
   try {
     await client.ping();
     return {backend: 'redis', configured: true, connected: true, latencyMs: Date.now() - start, ...stats};
   } catch {
-    return {backend: 'memory-fallback', configured: true, connected: false, entries: memoryStore.size, ...stats};
+    return {backend: 'memory-fallback', configured: true, connected: false, entries: memoryStore.size, bytes: memoryBytes, ...stats};
   }
 }
 
@@ -213,4 +232,5 @@ export async function closeCache() {
   }
   redisClient = null;
   memoryStore.clear();
+  memoryBytes = 0;
 }

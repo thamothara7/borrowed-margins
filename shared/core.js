@@ -180,6 +180,39 @@ export function anchoredPassage(anchor, book) {
 
 export const maxAudio=1_500_000;
 export const allowedAudio=['audio/webm','audio/mp4','audio/ogg','audio/mpeg','audio/wav','audio/x-wav','audio/x-m4a','audio/aac'];
+const anchorBookId=/^[a-z0-9-]{1,64}$/i;
+
+export function isValidAudioDataUrl(audio){
+  if(typeof audio!=='string'||audio.length>2_000_150)return false;
+  const [prefix,data,other]=audio.split(',');
+  return other===undefined &&
+    allowedAudio.some(t=>prefix==='data:'+t+';base64') &&
+    Boolean(data) &&
+    data.length%4===0 &&
+    /^[A-Za-z0-9+/]+=*$/.test(data);
+}
+
+export function validateAnchorShape(anchor){
+  if(!anchor||typeof anchor!=='object'||Array.isArray(anchor))return null;
+  const {book,page,line,paragraph,start,end}=anchor;
+  if(typeof book!=='string'||!anchorBookId.test(book))return null;
+  if(!Number.isInteger(page)||page<0||page>=30_000)return null;
+  if(typeof line!=='string'||!line.trim()||line.length>820)return null;
+  const out={book,page,line};
+  if(paragraph!==undefined){
+    if(!Number.isInteger(paragraph)||paragraph<0||paragraph>=820)return null;
+    out.paragraph=paragraph;
+  }
+  if(start!==undefined||end!==undefined){
+    if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||end>820||end-start!==line.length){
+      return null;
+    }
+    out.start=start;
+    out.end=end;
+  }
+  return out;
+}
+
 export function readPacket(raw, books = []) {
   const reject=()=>{throw Error('This is not a valid Borrowed Margins capsule.')};
   if(typeof raw!=='string'||raw.length>2200000)reject();
@@ -189,9 +222,7 @@ export function readPacket(raw, books = []) {
   const note={id:n.id,box:'waiting',from:clean(n.from,40),body:clean(n.body,650)};
   if(!note.from || (!note.body && !n.audio)) reject();
   if(n.audio){
-    if(typeof n.audio!=='string'||n.audio.length>2000150)reject();
-    const [prefix,data,other]=n.audio.split(',');
-    if(other!==undefined||!allowedAudio.some(t=>prefix==='data:'+t+';base64')||!data||!/^[A-Za-z0-9+/]+=*$/.test(data)||data.length%4!==0)reject();
+    if(!isValidAudioDataUrl(n.audio))reject();
     note.audio=n.audio;
   }
   if(n.replyTo){

@@ -3,16 +3,16 @@ import {paths} from '../../lib/icons.js';
 import {Avatar} from './Avatar.jsx';
 import {StreakIcon} from './StreakIcon.jsx';
 
-function NavIcon({name, size = 18}) {
+function NavIcon({name, size = 16}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }
 
 /**
- * Clean single-row translucent app Navbar combining brand mark,
- * pill-segmented primary navigation, help action, and user profile pill.
+ * Quiet single-row archival Navbar combining Newsreader wordmark,
+ * recessed segmented navigation, quick search (⌘K), and theme switch.
  */
 export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null, streakDays = 0, night = false}) {
   const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
@@ -22,9 +22,9 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
   return <header className="bm-navbar-wrap">
     <div className="bm-navbar">
       <button type="button" className="brand bm-nav-brand" data-a="shelf" aria-label="Borrowed Margins bookshelf">
-        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 36 36" fill="none">
-          <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="#bd4b29"/>
-          <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="#fff6da" strokeWidth="1.8" strokeLinecap="round"/>
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 36 36" fill="none">
+          <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="var(--accent)"/>
+          <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round"/>
         </svg>
         <span className="bm-brand-text">Borrowed Margins</span>
       </button>
@@ -32,12 +32,12 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
       <nav className="bm-nav-pills" aria-label="Main navigation">
         <button type="button" data-a="shelf" className={`bm-nav-pill ${screen === 'shelf' ? 'is-active' : ''}`}
           aria-current={screen === 'shelf' ? 'page' : undefined}>
-          <NavIcon name="book" size={16}/>
+          <NavIcon name="book" size={15}/>
           <span>Bookshelf</span>
         </button>
         <button type="button" data-a="notes" className={`bm-nav-pill ${screen === 'notes' ? 'is-active' : ''}`}
           aria-current={screen === 'notes' ? 'page' : undefined}>
-          <NavIcon name="inbox" size={16}/>
+          <NavIcon name="inbox" size={15}/>
           <span>Capsules</span>
           {waitingCount > 0 && <span className="count">{waitingCount}</span>}
         </button>
@@ -46,7 +46,7 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
       <div className="bm-nav-actions">
         <button type="button" data-a="command" className="bm-cmd-trigger"
           aria-label="Quick search and commands (Command K)" title="Quick search (⌘K)">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
           <span className="bm-cmd-text">Search</span>
@@ -55,14 +55,14 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
         <button type="button" data-a="profile" className={`bm-streak-pill ${streakDays > 0 ? 'has-streak' : ''}`}
           aria-label={streakDays > 0 ? `${streakDays} day reading streak. Open profile.` : 'Open reader profile'}
           title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>
-          <StreakIcon active={streakDays > 0} size={15}/>
+          <StreakIcon active={streakDays > 0} size={14}/>
           {streakDays > 0 && <span className="bm-streak-count">{streakDays}</span>}
         </button>
         <button type="button" data-a="theme" className="icon bm-nav-theme"
           aria-label={night ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-pressed={night}
           title={night ? 'Light mode' : 'Dark mode'}>
-          <NavIcon name={night ? 'sun' : 'moon'} size={17}/>
+          <NavIcon name={night ? 'sun' : 'moon'} size={15}/>
         </button>
         {cloudEnabled && (
           <button type="button" data-a={account ? 'profile' : 'account'}

@@ -273,24 +273,51 @@ async function fetchGoogleProfile(token){
   };
 }
 
-export async function connectGoogle(clientId, hint){
+function scopeIncludesDrive(scope = '') {
+  return typeof scope === 'string' && scope.split(/\s+/u).includes(driveScope);
+}
+
+export function hasGoogleDriveScope(session = getAccount('google')) {
+  if (!session) return false;
+  if (typeof session.hasDrive === 'boolean') return session.hasDrive;
+  if (typeof session.scope === 'string') return scopeIncludesDrive(session.scope);
+  return true;
+}
+
+export async function connectGoogle(clientId, hint, {requireDrive = false} = {}){
   const oauth=window.google?.accounts?.oauth2;
   if(!oauth)throw Error('Google sign-in is still loading. Try again shortly.');
   const tokenResponse=await new Promise((resolve,reject)=>{
     const client=oauth.initTokenClient({
-      client_id:clientId,scope:googleScopes,include_granted_scopes:false,
-      error_callback:()=>reject(Error('Google sign-in was closed or blocked. Allow pop-ups and try again.')),
+      client_id:clientId,scope:googleScopes,include_granted_scopes:true,
+      error_callback:err=>{
+        if(err?.type==='popup_closed')return reject(Error('Google sign-in was closed before finishing.'));
+        reject(Error('Google sign-in was blocked. Allow pop-ups and try again.'));
+      },
       callback:response=>{
         try {
-          if(response.error || !oauth.hasGrantedAllScopes(response,driveScope))throw Error('Google Drive access was declined.');
-          resolve(response);
+          if(response?.error==='access_denied')throw Error('Google sign-in was cancelled.');
+          if(response?.error)throw Error(response.error_description||`Google sign-in failed (${response.error}).`);
+          if(!response?.access_token)throw Error('Google did not return an access token. Please try again.');
+          const hasDrive=(typeof oauth.hasGrantedAllScopes==='function' && oauth.hasGrantedAllScopes(response,driveScope))
+            || scopeIncludesDrive(response.scope);
+          if(requireDrive && !hasDrive){
+            const err=Error('Google Drive permission wasn’t checked. Try again and tick the “Google Drive” checkbox.');
+            err.code='DRIVE_SCOPE_REQUIRED';
+            throw err;
+          }
+          resolve({...response,hasDrive});
         } catch(error){reject(error);}
       }
     });
-    client.requestAccessToken({prompt:'select_account',...(hint?{hint}:{})});
+    client.requestAccessToken({prompt:requireDrive && hint ? 'consent' : 'select_account',...(hint?{hint}:{})});
   });
   const user=await fetchGoogleProfile(tokenResponse.access_token);
-  saveAccount('google',tokenResponse.access_token,tokenResponse.expires_in,{user,scope:tokenResponse.scope||driveScope});
+  saveAccount('google',tokenResponse.access_token,tokenResponse.expires_in,{
+    user,
+    scope:typeof tokenResponse.scope==='string'?tokenResponse.scope:'',
+    hasDrive:tokenResponse.hasDrive
+  });
   return user;
 }
 
@@ -372,6 +399,11 @@ const fileApi='https://www.googleapis.com/drive/v3/files';
 const uploadApi='https://www.googleapis.com/upload/drive/v3/files';
 
 async function googleRequest(url, options={}){
+  if(!hasGoogleDriveScope()){
+    const err=Error('Google Drive permission wasn’t checked. Enable Google Drive access and tick the “Google Drive” checkbox.');
+    err.code='DRIVE_SCOPE_REQUIRED';
+    throw err;
+  }
   const response=await fetch(url,{
     ...options,redirect:'error',signal:AbortSignal.timeout(45000),
     headers:{...options.headers,Authorization:'Bearer '+accessToken('google')}
