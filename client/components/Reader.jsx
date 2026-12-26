@@ -386,6 +386,7 @@ function App(props) {
         <Button action="walkthrough" className="textbtn">Walkthrough</Button>
         <Button action="help" className="textbtn">How it works</Button>
         <Button action="privacy" icon="lock" className="textbtn">Storage &amp; privacy</Button>
+        <a href="privacy.html" className="textbtn footer-link">Privacy policy</a>
       </footer>
     </>}
   </>;

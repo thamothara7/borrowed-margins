@@ -68,7 +68,8 @@ small,.muted,.footnote,.meta,.pct{font-size:.9rem;color:var(--muted);line-height
 .desc p{font-size:1rem;line-height:1.5;color:var(--muted);min-height:3em}
 .bookfoot{margin-top:10px}
 footer{border-top:1px solid var(--line);padding:14px 0 24px;flex-wrap:wrap;gap:10px 18px}
-footer .textbtn{font-size:.87rem}
+footer .textbtn{font-size:.87rem;text-decoration:none}
+footer .footer-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
 .narrow{max-width:824px}
 .tabs{flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:17px}
 .tab{color:var(--muted);font-size:.94rem;font-weight:400;padding:8px 14px}
