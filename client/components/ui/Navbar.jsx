@@ -43,6 +43,14 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
       </nav>
 
       <div className="bm-nav-actions">
+        <button type="button" data-a="command" className="bm-cmd-trigger"
+          aria-label="Quick search and commands (Command K)" title="Quick search (⌘K)">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <span className="bm-cmd-text">Search</span>
+          <kbd className="kbd">⌘K</kbd>
+        </button>
         <button type="button" data-a="profile" className={`bm-streak-pill ${streakDays > 0 ? 'has-streak' : ''}`}
           aria-label={streakDays > 0 ? `${streakDays} day reading streak. Open profile.` : 'Open reader profile'}
           title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>

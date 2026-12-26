@@ -9,9 +9,12 @@ import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
+import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
+import {CountUp} from './reactbits/CountUp.jsx';
 import {Navbar} from './ui/Navbar.jsx';
 import {Footer} from './ui/Footer.jsx';
 import {AudioPlayer} from './ui/AudioPlayer.jsx';
+import {Progress, ProgressRing} from './ui/Progress.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
 
@@ -77,6 +80,7 @@ function BookCard({book, progress = {}}) {
           : <Button action="read" value={book.id} icon="book" className="link">{progress.page ? 'Continue reading' : 'Start reading'}</Button>}
         {percent > 0 && <span className="pct">{percent}%</span>}
       </div>
+      {percent > 0 && <Progress value={percent} max={100} label={`${title} reading progress`} className="book-progress"/>}
       <Button action="share" value={book.id} icon="upload" className="textbtn">Share book</Button>
     </div>
   </SpotlightCard>;
@@ -107,11 +111,13 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
     </div>
     {books.length > 0 && <section className="reading-strip" aria-label="Reading progress and streak">
       <button type="button" className="strip-streak" data-a="profile" title="Open reader profile & streaks">
-        <span className={`strip-flame ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-          <Icon name={streak.current > 0 ? 'flame' : 'book'} size={19}/>
-        </span>
+        <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={38} stroke={3}>
+          <span className={`strip-ring-icon ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
+            <Icon name={streak.current > 0 ? 'flame' : 'book'} size={15}/>
+          </span>
+        </ProgressRing>
         <div>
-          <strong>{streak.current} day{streak.current === 1 ? '' : 's'}</strong>
+          <strong><CountUp to={streak.current}/> day{streak.current === 1 ? '' : 's'}</strong>
           <small>{streak.goalMet ? 'Daily goal met' : `${streak.todayScenes}/${streak.dailyGoal} scenes today`}</small>
         </div>
       </button>
@@ -161,8 +167,10 @@ function Shelf({books, state, waiting, cloudEnabled, account, saveStatus = 'save
           />
         </div>
       </div>
-      {filtered.length ? <div className="grid library-grid">{filtered.slice(0, limit).map(book =>
-        <BookCard key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
+      {filtered.length ? <div className="grid library-grid">{filtered.slice(0, limit).map((book, idx) =>
+        <AnimatedContent key={book.id} delay={idx * 28} distance={10}>
+          <BookCard book={book} progress={state.reading[book.id]}/>
+        </AnimatedContent>)}</div>
         : <div className="library-empty"><h2>No matching books</h2>
           <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
       {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}

@@ -4,6 +4,8 @@ import {paths} from '../lib/icons.js';
 import {Avatar} from './ui/Avatar.jsx';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
+import {Progress} from './ui/Progress.jsx';
+import {CountUp} from './reactbits/CountUp.jsx';
 
 const GOALS = [1, 2, 3, 5, 10];
 
@@ -76,7 +78,7 @@ export function ProfileModal({
                 <path d={streak.current > 0 ? paths.flame : paths.book}/>
               </svg>
             </span>
-            <strong>{streak.current}</strong>
+            <strong><CountUp to={streak.current}/></strong>
             <span>{streak.current === 1 ? 'day' : 'days'}</span>
           </div>
           <small>Best: {streak.best} {streak.best === 1 ? 'day' : 'days'} · {streak.totalScenes} scenes read</small>
@@ -85,9 +87,7 @@ export function ProfileModal({
           <span className="profile-goal-label">
             {streak.goalMet ? 'Goal met today' : `${streak.todayScenes} / ${streak.dailyGoal} today`}
           </span>
-          <div className="profile-goal-bar" aria-hidden="true">
-            <div style={{width: `${goalPct}%`}}/>
-          </div>
+          <Progress value={streak.todayScenes} max={streak.dailyGoal} label="Daily reading goal" className="profile-goal-progress"/>
         </div>
       </div>
 
@@ -103,10 +103,10 @@ export function ProfileModal({
     </div>
 
     <div className="profile-stats-grid">
-      <div className="profile-stat"><strong>{stats.booksCount}</strong><span>Books</span></div>
-      <div className="profile-stat"><strong>{stats.finishedCount}</strong><span>Completed</span></div>
-      <div className="profile-stat"><strong>{stats.capsulesCreated}</strong><span>Notes left</span></div>
-      <div className="profile-stat"><strong>{stats.capsulesDiscovered}</strong><span>Discovered</span></div>
+      <div className="profile-stat"><strong><CountUp to={stats.booksCount}/></strong><span>Books</span></div>
+      <div className="profile-stat"><strong><CountUp to={stats.finishedCount}/></strong><span>Completed</span></div>
+      <div className="profile-stat"><strong><CountUp to={stats.capsulesCreated}/></strong><span>Notes left</span></div>
+      <div className="profile-stat"><strong><CountUp to={stats.capsulesDiscovered}/></strong><span>Discovered</span></div>
     </div>
 
     {lastBook && <button type="button" className="outline full profile-resume" onClick={() => onContinueBook?.(lastBook)}>

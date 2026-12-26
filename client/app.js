@@ -5,6 +5,7 @@ import {
   onAuthChange, parseShareHash, saveCloudCapsule, setRuntimeCloudDefaults, syncCapsules
 } from './lib/cloud.js';
 import {ProfileModal} from './components/ProfileModal.jsx';
+import {CommandPalette} from './components/ui/CommandPalette.jsx';
 import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
 import {Walkthrough} from './components/Walkthrough.jsx';
@@ -590,6 +591,25 @@ function shareView(title,component,props){
   modal(title,'<div id="share-view"></div>');
   unmountShare=mountShare($('#share-view'),component,props);
 }
+function openCommandPalette(){
+  shareView('Quick search',CommandPalette,{
+    books:allBooks(),
+    reading:state.reading,
+    screen,
+    cloudEnabled:cloudSupported(),
+    aiEnabled:ai,
+    onClose:close,
+    onSelect:choice=>{
+      close();
+      if(choice.type==='read'){
+        const target=allBooks().find(item=>item.id===choice.id);
+        if(target)startRead(target);
+      } else if(choice.type==='action'){
+        action(choice.name,'',null).catch(err=>warn(err.message));
+      }
+    }
+  });
+}
 function openProfile(){
   const account=activeUser();
   shareView('Reader profile',ProfileModal,{
@@ -786,6 +806,7 @@ async function action(a,v,el){
     }
     case 'importbook':await importBook(el);break;
     case 'share':if(b)shareBook(b);break;
+    case 'command':openCommandPalette();break;
     case 'profile':openProfile();break;
     case 'cloud':case 'account':openCloud(b?.id);break;
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
@@ -838,12 +859,18 @@ function isInteractiveTarget(el){
 }
 const capsuleOrder=['waiting','open','outgoing'];
 document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='k'){
+    e.preventDefault();
+    if(dlg.open && dlg.querySelector('.ui-command'))close();
+    else openCommandPalette();
+    return;
+  }
   if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
   if(isEditableTarget(e.target))return;
   const key=e.key;
   if(key!=='ArrowLeft'&&key!=='ArrowRight'&&key!=='Enter')return;
   if(dlg.open){
-    if(dlg.querySelector('.walkthrough'))return;
+    if(dlg.querySelector('.walkthrough')||dlg.querySelector('.ui-command'))return;
     if(key==='Enter'&&!isInteractiveTarget(e.target)){
       const primary=dlg.querySelector('button.primary:not(:disabled)');
       if(primary){e.preventDefault();primary.click();}
