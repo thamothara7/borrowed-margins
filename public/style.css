@@ -577,6 +577,22 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .profile-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
 .profile-signout{margin-right:auto;min-height:38px;font-size:.86rem}
 .profile-actions .outline,.profile-actions .primary{min-height:38px;padding:0 16px;font-size:.88rem}
+.cloud-btn-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
+.cloud-btn-row button{min-height:40px;padding:0 14px;font-size:.86rem}
+.cloud-batch-progress{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);margin-top:10px}
+.cloud-batch-progress small{margin:0;color:var(--green);font-weight:600}
+.cloud-summary{margin-top:12px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.cloud-summary strong{font-size:.88rem;color:var(--ink)}
+.cloud-summary ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto}
+.cloud-summary li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.82rem;line-height:1.35}
+.cloud-summary small{margin:0;width:100%;padding-left:62px;color:var(--muted)}
+.cloud-row-tag{display:inline-flex;justify-content:center;min-width:54px;padding:2px 6px;border-radius:999px;font-size:.69rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.cloud-row-ok .cloud-row-tag{background:var(--sage);color:var(--green)}
+.cloud-row-skip .cloud-row-tag{background:color-mix(in srgb,var(--line) 75%,transparent);color:var(--muted)}
+.cloud-row-err .cloud-row-tag{background:#fbe6df;color:var(--accent)}
+.dark .cloud-row-err .cloud-row-tag{background:#47241b;color:#ffc1ad}
+.cloud-row-name{font-weight:600;color:var(--ink)}
+.cloud-status{color:var(--green);font-weight:600;font-size:.88rem}
 @media(max-width:600px){
   .strip-goal{display:none}
   .profile-stats-grid{grid-template-columns:repeat(2,1fr)}

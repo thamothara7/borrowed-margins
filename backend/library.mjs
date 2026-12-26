@@ -87,22 +87,24 @@ export async function libraryRequest(request, {transport = fetch, clientIp} = {}
 
     if (request.method === 'PUT') {
       if (!id || !request.headers.get('content-type')?.startsWith('application/json')) {
-        return json({error: 'Expected a book package.'}, 400);
+        return Response.json({error: 'Expected a JSON book package.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       }
       if (Number(request.headers.get('content-length')) > maxBackupBytes) {
-        return json({error: 'Account backups are limited to 4 MB.'}, 413);
+        return Response.json({error: 'Account backups are limited to 4 MB per book. Use Google Drive, Dropbox, or file export for larger books.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       }
       const buffer = await request.arrayBuffer();
       if (buffer.byteLength > maxBackupBytes) {
-        return json({error: 'Account backups are limited to 4 MB.'}, 413);
+        return Response.json({error: 'Account backups are limited to 4 MB per book. Use Google Drive, Dropbox, or file export for larger books.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       }
       let parsed, packet;
       try {
         parsed = readBookPacket(new TextDecoder().decode(buffer));
-        if (parsed.book.id !== id) throw Error();
+        if (parsed.book.id !== id) {
+          return Response.json({error: 'Book ID does not match the backup payload.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+        }
         packet = bookPacket(parsed.book, parsed.notes);
-      } catch {
-        return json({error: 'Invalid book package.'}, 400);
+      } catch (err) {
+        return Response.json({error: err?.message || 'Invalid book package.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       }
       const size = Buffer.byteLength(packet, 'utf8');
       await saveLibraryBook({

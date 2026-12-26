@@ -576,7 +576,7 @@ async function importBook(element){
   }
 }
 
-function receiveBook({book:incoming,notes:incomingNotes,share}){
+function receiveBook({book:incoming,notes:incomingNotes,share},{quiet=false}={}){
   const existing=allBooks().find(item=>item.id===incoming.id);
   if(existing && JSON.stringify(existing.scenes)!==JSON.stringify(incoming.scenes)){
     throw Error('A different version of this book is already on your shelf.');
@@ -586,6 +586,10 @@ function receiveBook({book:incoming,notes:incomingNotes,share}){
   if(!existing)state.books.unshift(incoming);
   state.notes.push(...newNotes);
   if(!existing||newNotes.length)save();
+  if(quiet){
+    render();
+    return {added:!existing, existing:Boolean(existing), newNotes:newNotes.length};
+  }
   go('shelf');
   const fromLabel=share?.fromName||share?.from;
   tell(newNotes.length ? `Book ready${fromLabel?` from ${fromLabel}`:''}. ${newNotes.length} ${newNotes.length===1?'note':'notes'} to discover while reading.` :
@@ -594,6 +598,7 @@ function receiveBook({book:incoming,notes:incomingNotes,share}){
     const first=newNotes.reduce((earlier,note)=>earlier.anchor.page<=note.anchor.page?earlier:note);
     hint(first);
   }
+  return {added:!existing, existing:Boolean(existing), newNotes:newNotes.length};
 }
 
 function shareView(title,component,props){
