@@ -14,6 +14,11 @@ const models = [
     where: 'Translates book scenes, margin notes, and voice transcripts between English, Tamil, Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, and Odia.'
   },
   {
+    id: 'bulbul',
+    label: 'Bulbul v3 (Text-to-Voice · 11 Languages)',
+    where: 'Reads original or translated book scenes aloud with natural Indian voices directly inside the reader.'
+  },
+  {
     id: '105b',
     label: 'Sarvam 105B (Theme Matching)',
     where: 'Matches a memory or finished scene to one of the 6 story themes with a verbatim supporting quote.'
@@ -47,7 +52,7 @@ export function SarvamPanel({configured, localCheck = false}) {
         return <section key={id}>
           <h3>{label}</h3>
           <small>{where}</small>
-          {localCheck && id !== 'mayura' && (
+          {localCheck && id !== 'mayura' && id !== 'bulbul' && (
             <button type="button" className="outline" disabled={!configured || state?.pending} onClick={() => check(id)}>
               {state?.pending ? 'Checking…' : 'Test ' + label.split(' (')[0]}
             </button>

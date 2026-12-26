@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {due} from '../../shared/core.js';
-import {SARVAM_LANGUAGES, languageLabel} from '../../shared/languages.js';
+import {SARVAM_LANGUAGES, SARVAM_VOICES, languageLabel} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
@@ -289,13 +289,62 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const [showTranslated, setShowTranslated] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
+  const [speaker, setSpeaker] = useState('shubh');
+  const [speaking, setSpeaking] = useState(false);
+  const [speakError, setSpeakError] = useState('');
+  const [activeAudio, setActiveAudio] = useState(null);
+  const audioCacheRef = useRef(new Map());
+  const speakTicketRef = useRef(0);
 
   const transKey = `${book.id}:${page}:${targetLang}`;
   const translatedParagraphs = showTranslated ? translations[transKey] : null;
+  const spokenLang = translatedParagraphs ? targetLang : 'en-IN';
+  const spokenText = translatedParagraphs ? translatedParagraphs.join('\n\n') : book.scenes[page].join('\n\n');
+
+  function stopSceneAudio() {
+    speakTicketRef.current++;
+    setSpeaking(false);
+    setActiveAudio(null);
+    setSpeakError('');
+  }
+
+  async function speakCurrentScene(nextSpeaker = speaker, nextLang = spokenLang, nextText = spokenText) {
+    const key = `${book.id}:${page}:${nextLang}:${nextSpeaker}`;
+    setSpeakError('');
+    const cached = audioCacheRef.current.get(key);
+    if (cached) {
+      setActiveAudio({url: cached, lang: nextLang, speaker: nextSpeaker});
+      return;
+    }
+    const ticket = ++speakTicketRef.current;
+    setSpeaking(true);
+    try {
+      const response = await fetch('/api/speak', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({text: nextText.slice(0, 2500), language: nextLang, speaker: nextSpeaker}),
+        signal: AbortSignal.timeout(24000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not generate audio for this scene.');
+      if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this scene.');
+      audioCacheRef.current.set(key, data.audio);
+      if (speakTicketRef.current === ticket) {
+        setActiveAudio({url: data.audio, lang: nextLang, speaker: nextSpeaker});
+      }
+    } catch (err) {
+      if (speakTicketRef.current === ticket) {
+        setSpeakError(err.message || 'Audio playback failed.');
+      }
+    } finally {
+      if (speakTicketRef.current === ticket) setSpeaking(false);
+    }
+  }
 
   async function translateCurrentScene(nextLang = targetLang) {
     const key = `${book.id}:${page}:${nextLang}`;
     setTranslateError('');
+    stopSceneAudio();
     if (translations[key]) {
       setShowTranslated(true);
       return;
@@ -324,6 +373,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   useEffect(() => {
     setShowTranslated(false);
     setTranslateError('');
+    stopSceneAudio();
   }, [book.id, page]);
 
   useEffect(() => {
@@ -367,28 +417,58 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
       <FadeContent resetKey={`${book.id}/${page}`} blur duration={240}>
         <div className="over">{eyebrow}</div>
         <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
-        {aiEnabled && <div className="reader-translate-bar" aria-label="Scene translation">
-          <div className="reader-translate-select">
-            <Select
-              label="Translate scene to"
-              value={targetLang}
-              disabled={translating}
-              onChange={lang => {
-                setTargetLang(lang);
-                if (showTranslated) translateCurrentScene(lang);
-              }}
-              options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
-            />
-          </div>
-          {translatedParagraphs ? (
-            <button type="button" className="outline" onClick={() => setShowTranslated(false)}>Show original</button>
-          ) : (
-            <button type="button" className="outline" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
-              {translating ? 'Translating…' : `Translate (${languageLabel(targetLang).split(' ')[0]})`}
+        {aiEnabled && <>
+          <div className="reader-translate-bar" aria-label="Scene translation and voice">
+            <div className="reader-translate-select">
+              <Select
+                label="Translate scene to"
+                value={targetLang}
+                disabled={translating}
+                onChange={lang => {
+                  setTargetLang(lang);
+                  if (showTranslated) translateCurrentScene(lang);
+                }}
+                options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
+              />
+            </div>
+            {translatedParagraphs ? (
+              <button type="button" className="outline" onClick={() => { stopSceneAudio(); setShowTranslated(false); }}>Show original</button>
+            ) : (
+              <button type="button" className="outline" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
+                {translating ? 'Translating…' : `Translate (${languageLabel(targetLang).split(' ')[0]})`}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`outline ${activeAudio ? 'is-listening' : ''}`}
+              disabled={speaking || translating}
+              onClick={() => activeAudio ? stopSceneAudio() : speakCurrentScene(speaker, spokenLang, spokenText)}
+            >
+              <Icon name={activeAudio ? 'stop' : 'sound'} size={16}/>
+              {speaking ? 'Generating…' : activeAudio ? 'Stop audio' : translatedParagraphs ? `Listen (${languageLabel(targetLang).split(' ')[0]})` : 'Listen'}
             </button>
-          )}
-          {translateError && <small className="error" role="alert">{translateError}</small>}
-        </div>}
+            {translateError && <small className="error" role="alert">{translateError}</small>}
+            {speakError && <small className="error" role="alert">{speakError}</small>}
+          </div>
+          {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
+            <audio className="scene-audio-player" controls autoPlay src={activeAudio.url}/>
+            <div className="scene-audio-select">
+              <Select
+                label="Narrator voice"
+                value={speaker}
+                disabled={speaking}
+                onChange={nextSpeaker => {
+                  setSpeaker(nextSpeaker);
+                  speakCurrentScene(nextSpeaker, spokenLang, spokenText);
+                }}
+                options={SARVAM_VOICES.map(v => ({value: v.id, label: v.label}))}
+              />
+            </div>
+            <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>
+              <Icon name="close" size={16}/>
+            </button>
+          </div>}
+        </>}
         {page === 0 && !translatedParagraphs && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
         {translatedParagraphs ? (
           <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>

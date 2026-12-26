@@ -2,13 +2,15 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {themes} from '../shared/stories.js';
 import {allowedAudio, verifiedEvidence} from '../shared/core.js';
-import {isValidLanguageCode} from '../shared/languages.js';
+import {isValidLanguageCode, isValidSpeaker} from '../shared/languages.js';
 import {bad} from './http-error.mjs';
 import {cacheGetJson, cacheSet} from './cache.mjs';
 
 const ext = ['webm', 'm4a', 'ogg', 'mp3', 'wav', 'wav', 'm4a', 'aac'];
 const demoText = 'When I had nowhere to sit, Rani moved her bag and made room for me on the bench.';
 const TRANSLATE_CACHE_TTL = 86400;
+const TTS_CACHE_TTL = 3600;
+const MAX_TTS_CACHE_CHARS = 800_000;
 
 async function callSarvam(endpoint, headers, body, transport) {
   let resp;
@@ -64,8 +66,61 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
   return result;
 }
 
+export async function synthesizeSpeech(text, languageCode, apiKey, transport = fetch, {speaker = 'shubh', pace = 1.0} = {}) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 2500) {
+    bad(400, 'Choose text up to 2,500 characters to read aloud.');
+  }
+  const cleanLang = isValidLanguageCode(languageCode) ? languageCode : 'en-IN';
+  if (languageCode !== undefined && !isValidLanguageCode(languageCode)) {
+    bad(400, 'Choose a supported voice language.');
+  }
+  const cleanSpeaker = isValidSpeaker(speaker) ? speaker : 'shubh';
+  const cleanPace = Number.isFinite(Number(pace)) ? Math.min(2, Math.max(0.5, Math.round(Number(pace) * 10) / 10)) : 1.0;
+
+  const cacheKey = `tts:${cleanLang}:${cleanSpeaker}:${cleanPace}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
+  const cached = await cacheGetJson(cacheKey);
+  if (cached?.audio) return {...cached, cached: true};
+
+  const json = await callSarvam(
+    'text-to-speech',
+    {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+    JSON.stringify({
+      text,
+      language_code: cleanLang,
+      model: 'bulbul:v3',
+      speaker: cleanSpeaker,
+      pace: cleanPace,
+      output_audio_codec: 'mp3'
+    }),
+    transport
+  );
+  const b64 = Array.isArray(json?.audios) && typeof json.audios[0] === 'string' ? json.audios[0].trim() : '';
+  if (!b64) bad(502, 'Sarvam did not return audio. Try again.');
+  const mime = b64.startsWith('UklGR') ? 'audio/wav' : 'audio/mpeg';
+  const result = {
+    audio: `data:${mime};base64,${b64}`,
+    mime,
+    languageCode: cleanLang,
+    speaker: cleanSpeaker
+  };
+  if (result.audio.length <= MAX_TTS_CACHE_CHARS) {
+    await cacheSet(cacheKey, result, TTS_CACHE_TTL);
+  }
+  return result;
+}
+
 export async function sarvam(path, content, type, apiKey, transport = fetch, options = {}) {
   const headers = {'api-subscription-key': apiKey};
+
+  if (path === '/api/speak') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return synthesizeSpeech(data?.text, data?.language, apiKey, transport, {
+      speaker: data?.speaker,
+      pace: data?.pace
+    });
+  }
 
   if (path === '/api/translate') {
     if (type !== 'application/json') bad(415, 'Expected JSON.');

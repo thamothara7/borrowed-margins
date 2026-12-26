@@ -373,3 +373,34 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
   );
   await closeCache();
 });
+
+test('Sarvam Bulbul v3 text-to-speech synthesizes scene audio with caching and validation', async () => {
+  let calls = 0;
+  const mockTransport = async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://api.sarvam.ai/text-to-speech');
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'bulbul:v3');
+    assert.equal(body.language_code, 'ta-IN');
+    assert.equal(body.speaker, 'priya');
+    assert.equal(body.output_audio_codec, 'mp3');
+    return Response.json({audios: ['SUQzBAAAAAA=']});
+  };
+
+  const payload = Buffer.from(JSON.stringify({text: 'வணக்கம் நண்பர்களே.', language: 'ta-IN', speaker: 'priya'}));
+  const first = await sarvam('/api/speak', payload, 'application/json', 'k', mockTransport);
+  assert.equal(first.audio, 'data:audio/mpeg;base64,SUQzBAAAAAA=');
+  assert.equal(first.mime, 'audio/mpeg');
+  assert.equal(first.speaker, 'priya');
+  assert.equal(calls, 1);
+
+  const second = await sarvam('/api/speak', payload, 'application/json', 'k', mockTransport);
+  assert.equal(second.cached, true);
+  assert.equal(calls, 1);
+
+  await assert.rejects(
+    sarvam('/api/speak', Buffer.from(JSON.stringify({text: 'Hello', language: 'xx-XX'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+  await closeCache();
+});

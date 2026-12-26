@@ -22,3 +22,19 @@ export function isValidLanguageCode(code) {
 export function languageLabel(code) {
   return SARVAM_LANGUAGES.find(l => l.code === code)?.label || code;
 }
+
+// Curated Sarvam AI Bulbul v3 speaker voices (compatible with all 11 languages).
+export const SARVAM_VOICES = [
+  {id: 'shubh', label: 'Shubh (Warm)'},
+  {id: 'ritu', label: 'Ritu (Clear)'},
+  {id: 'priya', label: 'Priya (Calm)'},
+  {id: 'aditya', label: 'Aditya (Steady)'},
+  {id: 'kavya', label: 'Kavya (Bright)'},
+  {id: 'rahul', label: 'Rahul (Deep)'}
+];
+
+export const VALID_SPEAKERS = new Set(SARVAM_VOICES.map(v => v.id));
+
+export function isValidSpeaker(speaker) {
+  return typeof speaker === 'string' && VALID_SPEAKERS.has(speaker);
+}
