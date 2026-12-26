@@ -720,7 +720,6 @@ async function action(a,v,el){
       break;
     }
     case 'try':importNote(readPacket(packet(n,state.books),state.books));break;
-    case 'import':$('#incoming').click();break;
     case 'export':exportNote(Number(v));break;
     case 'add':newBook();break;
     case 'savebook':{
@@ -754,12 +753,8 @@ document.addEventListener('change',async e=>{
       busy=true;$('#rec button').disabled=true;$('#upload').disabled=true;
       try{await useClip(el.files[0])}finally{if(ticket===recSession){busy=false;$('#rec button').disabled=false;$('#upload').disabled=false}}
     }
-    if(el.id==='incoming'&&el.files[0]){
-      const f=el.files[0];if(f.size>2200000)throw Error('This capsule is too large.');
-      importNote(readPacket(await f.text(),state.books));
-    }
   }catch(err){warn(err.message)}
-  finally{if(el.id==='audiofile'||el.id==='incoming')el.value=''}
+  finally{if(el.id==='audiofile')el.value=''}
 });
 function outsideDialog(event){
   const box=dlg.getBoundingClientRect();

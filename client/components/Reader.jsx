@@ -145,24 +145,48 @@ function Shelf({books, state, waiting, cloudEnabled, account}) {
 }
 
 const capsuleTabs = [
-  ['waiting', 'Sealed', 'No sealed capsules yet.'],
-  ['open', 'Discovered', 'Notes you find while reading will appear here.'],
-  ['outgoing', 'Created', 'Your own notes and replies will appear here.']
+  ['waiting', 'Sealed', 'No sealed capsules yet. Notes friends pin to shared books or send to your email will appear here.'],
+  ['open', 'Discovered', 'No discovered capsules yet. Finish reading a scene with a sealed note to unlock it here.'],
+  ['outgoing', 'Created', 'No created capsules yet. Open a book and highlight text or tap a paragraph bookmark to leave a voice or text note.']
 ];
 
-function CapsuleList({state, filter, account, librarySync}) {
+function capsuleSubtitle(note, books) {
+  const kind = note.audio ? 'Voice capsule' : 'Written capsule';
+  const parts = [kind];
+  if (note.box === 'waiting') {
+    parts.push('Sealed');
+  } else {
+    const pinnedBook = note.anchor ? books.find(item => item.id === note.anchor.book) : null;
+    if (pinnedBook) {
+      parts.push(`${displayTitle(pinnedBook.title)} · Scene ${(note.anchor.page || 0) + 1}`);
+    } else if (note.where) {
+      parts.push(note.where);
+    } else if (note.replyTo) {
+      parts.push('Reply received');
+    }
+    if (note.box === 'outgoing') {
+      parts.push(note.synced ? 'Synced to cloud' : 'Local only');
+    }
+  }
+  return parts.join(' · ');
+}
+
+function CapsuleList({state, books, filter, account, librarySync}) {
   const tabs = capsuleTabs.map(([key, label, empty]) => ({
     key, label, empty, entries: state.notes.map((note, index) => ({note, index})).filter(({note}) => note.box === key)
   }));
   const selected = tabs.find(tab => tab.key === filter);
+  const total = state.notes.length;
+  const hasUnsynced = state.notes.some(note => note.box === 'outgoing' && !note.synced);
   return <main className="shell narrow">
     <div className="page-head">
-      <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
-      <div className="row actions">
-        {account && librarySync && <Button action="synccapsules" icon="undo">Sync</Button>}
-        <Button action="import" icon="download">Import</Button>
-        <Button action="compose" icon="mic" className="primary">New capsule</Button>
+      <div>
+        <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
+        <p className="library-count">{total > 0 ? `${total} ${total === 1 ? 'capsule' : 'capsules'}` : 'Notes pinned to books or shared with you'}</p>
       </div>
+      {account && librarySync && <div className="row actions">
+        <Button action="synccapsules" icon="undo">Sync</Button>
+      </div>}
     </div>
     <div className="tabs">{tabs.map(tab =>
       <Button key={tab.key} action="tab" value={tab.key} className={`tab ${tab === selected ? 'selected' : ''}`}>
@@ -173,9 +197,7 @@ function CapsuleList({state, filter, account, librarySync}) {
         <Stamp locked={note.box === 'waiting'}/>
         <div className="fill">
           <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>{note.recipientEmail && <small> → {note.recipientEmail}</small>}
-          <small className="sub">{note.audio ? 'Voice capsule' : 'Written capsule'} · {
-            note.box === 'waiting' ? 'Sealed' : note.where || (note.box === 'outgoing' ? (note.synced ? 'Synced to cloud' : 'Local only') : note.replyTo ? 'Reply received' : 'Ready')
-          }</small>
+          <small className="sub">{capsuleSubtitle(note, books)}</small>
         </div>
         <div className="row">
           <Button action={note.box === 'waiting' ? 'hint' : 'view'} value={index}>{note.box === 'waiting' ? 'See hint' : 'Open'}</Button>
@@ -183,14 +205,18 @@ function CapsuleList({state, filter, account, librarySync}) {
         </div>
       </article>) : <div className="empty">
         <Icon name="inbox" size={32}/><p>{selected.empty}</p>
-        <Button action={filter === 'open' ? 'shelf' : 'compose'} className="primary">{filter === 'open' ? 'Choose a story' : 'Leave a note'}</Button>
+        <Button action="shelf" icon="book" className="primary">{filter === 'outgoing' ? 'Open Bookshelf' : 'Go to Bookshelf'}</Button>
       </div>}
     </FadeContent>
     <p className="muted">{account && librarySync
-      ? 'Capsules sync automatically with your signed-in account. Export a file anytime for offline sharing.'
+      ? 'Capsules sync automatically with your signed-in account.'
       : librarySync
-        ? <>These capsules are currently local only. <button type="button" className="link" data-a="account">Sign in to sync</button> them to your account.</>
-        : 'Capsules stay in this browser. Export a capsule from Created to share it privately.'}</p>
+        ? total === 0
+          ? <><button type="button" className="link" data-a="account">Sign in</button> to receive and sync capsules across devices.</>
+          : hasUnsynced
+            ? <>Some capsules are stored only in this browser. <button type="button" className="link" data-a="account">Sign in to sync</button> them to your account.</>
+            : <>Capsules are saved in this browser. <button type="button" className="link" data-a="account">Sign in</button> to sync across devices.</>
+        : 'Capsules stay in this browser.'}</p>
   </main>;
 }
 
