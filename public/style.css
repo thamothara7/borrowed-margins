@@ -648,11 +648,11 @@ body:has(.bm-navbar) #toast{background:var(--ink);color:var(--bg)}
 .library .notice{margin-block:20px;border-color:var(--line)}
 .library .notice+.welcome .intro{padding-top:20px}
 
-/* Ink illustrations blend with the paper in both themes. */
-.flight,.valley{background:center/contain no-repeat;filter:contrast(1.06);mix-blend-mode:multiply}
-.dark :is(.flight,.valley){filter:contrast(1.06) invert(1) hue-rotate(180deg) saturate(.75);mix-blend-mode:screen}
+/* Transparent ink illustrations sit directly on the paper in both themes. */
+.flight,.valley{background:center/contain no-repeat}
+.dark :is(.flight,.valley){filter:invert(1) hue-rotate(180deg) saturate(.75)}
 .intro{display:grid;grid-template-columns:47% 53%;align-items:center;padding-block:clamp(60px,5.5vw,94px)}
-.flight{aspect-ratio:3/2;background-image:url(art/flight.webp);width:104%}
+.flight{aspect-ratio:3/2;background-image:url(art/flight.webp?v=2);width:104%}
 .language-link{color:var(--green);font-weight:560;font-size:.9rem;gap:7px;letter-spacing:-.01em}
 .language-link svg:last-child{width:14px;transition:transform .2s}
 .language-link:hover svg:last-child{transform:translateX(4px)}
@@ -681,7 +681,7 @@ body:has(.bm-navbar) #toast{background:var(--ink);color:var(--bg)}
 /* Library */
 .shelf-banner{display:grid;grid-template-columns:44% 56%;align-items:center;padding-block:26px;min-height:210px}
 .shelf-banner>div:first-child{min-width:0}
-.valley{background-image:url(art/valley.webp);aspect-ratio:3;width:100%}
+.valley{background-image:url(art/valley.webp?v=2);aspect-ratio:3;width:100%}
 .shelf-heading,.reading-week,.strip-week,.resume-link,.shelf-actions,.layout-toggle{display:flex;align-items:center}
 .shelf-heading{gap:18px;margin-bottom:24px}
 .shelf-heading h1{font-size:clamp(2.5rem,4vw,3.4rem);letter-spacing:-.058em}
@@ -914,10 +914,10 @@ button.reading-record:hover{border-color:var(--green)}
 }
 
 @media(max-width:720px){
-  .shelf-banner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36%);gap:12px 8px;align-items:center;padding-block:16px}
+  .shelf-banner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,38%);gap:12px 8px;align-items:center;padding-block:16px}
   .shelf-banner>div:first-child{display:contents}
   .shelf-heading{grid-area:1/1;margin:0;flex-wrap:wrap;gap:5px 8px}
-  .shelf-banner .valley{position:static;grid-area:1/2;width:100%;max-height:76px;mask-image:none}
+  .shelf-banner .valley{position:static;grid-area:1/2;width:100%;max-height:80px;background-position:right center;mask-image:none}
   .shelf-banner .reading-record{grid-column:1/-1;width:100%;padding:12px 14px;gap:9px}
   .shelf-banner .record-emblem{width:26px;height:26px}
   .shelf-banner .record-emblem svg{width:18px}
