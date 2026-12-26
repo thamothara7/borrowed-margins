@@ -26,7 +26,9 @@ export default {
         return Response.json({error: 'Audio clip is too large (max 1.5 MB).'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
       }
       const type = (request.headers.get('content-type') || '').split(';')[0];
-      const data = await sarvam('/api/transcribe', buf, type, apiKey);
+      const mode = request.headers.get('x-bm-mode') || new URL(request.url).searchParams.get('mode') || 'codemix';
+      const target = request.headers.get('x-bm-target') || new URL(request.url).searchParams.get('target') || '';
+      const data = await sarvam('/api/transcribe', buf, type, apiKey, fetch, {mode, target});
       return Response.json(data, {headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
     } catch (error) {
       const status = error.status || 502;

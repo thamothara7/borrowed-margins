@@ -362,6 +362,15 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
   .bm-nav-account{padding:5px 10px}
 }
 
+/* Sarvam AI translation controls */
+.reader-translate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-10px 0 22px}
+.reader-translate-select{min-width:170px;max-width:220px}
+.reader-translate-bar .outline{min-height:42px;padding:8px 14px;font-size:.86rem}
+.sarvam-translate-box{display:grid;gap:8px;margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.sarvam-translate-box .sarvam-inline-actions{margin:0}
+.translated-note{margin:6px 0 2px;border-left-color:var(--green);font-size:1.08rem}
+.translated-prose{border-left:2px solid var(--sage);padding-left:16px}
+
 /* shadcn-style custom Select dropdown */
 .ui-select{position:relative;width:100%}
 .ui-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:9px 13px;border:1px solid #ccd1cb;border-radius:10px;background:var(--paper);color:var(--ink);font-size:.94rem;font-weight:500;text-align:left;transition:border-color .16s,box-shadow .16s}

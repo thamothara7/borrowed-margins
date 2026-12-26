@@ -5,13 +5,18 @@ import {Badge} from './ui/Badge.jsx';
 const models = [
   {
     id: 'saaras',
-    label: 'Saaras v4 (Speech-to-Text)',
-    where: 'Used in “Leave a note” to transcribe recorded English, Tamil, and code-mixed voice memories into editable captions.'
+    label: 'Saaras v4 (Speech-to-Text & Voice Translation)',
+    where: 'Transcribes or translates recorded English, Tamil, Hindi, and code-mixed voice capsules directly in “Leave a note” and opened capsules.'
+  },
+  {
+    id: 'mayura',
+    label: 'Mayura v1 (Text Translation · 11 Languages)',
+    where: 'Translates book scenes, margin notes, and voice transcripts between English, Tamil, Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, and Odia.'
   },
   {
     id: '105b',
     label: 'Sarvam 105B (Theme Matching)',
-    where: 'Used in “Leave a note” and at scene breaks (“What happened here?”) to match a memory or finished scene to one of the 6 story themes with a verbatim quote.'
+    where: 'Matches a memory or finished scene to one of the 6 story themes with a verbatim supporting quote.'
   }
 ];
 
@@ -42,7 +47,7 @@ export function SarvamPanel({configured, localCheck = false}) {
         return <section key={id}>
           <h3>{label}</h3>
           <small>{where}</small>
-          {localCheck && (
+          {localCheck && id !== 'mayura' && (
             <button type="button" className="outline" disabled={!configured || state?.pending} onClick={() => check(id)}>
               {state?.pending ? 'Checking…' : 'Test ' + label.split(' (')[0]}
             </button>

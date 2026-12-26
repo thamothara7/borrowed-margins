@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {due} from '../../shared/core.js';
+import {SARVAM_LANGUAGES, languageLabel} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
@@ -253,20 +254,66 @@ function ParagraphBlock({text, style, pins, index}) {
   return <p>{content}</p>;
 }
 
-function Reader({book, page, state, waiting, onSelection}) {
+function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
+  const [targetLang, setTargetLang] = useState('ta-IN');
+  const [translations, setTranslations] = useState({});
+  const [showTranslated, setShowTranslated] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState('');
+
+  const transKey = `${book.id}:${page}:${targetLang}`;
+  const translatedParagraphs = showTranslated ? translations[transKey] : null;
+
+  async function translateCurrentScene(nextLang = targetLang) {
+    const key = `${book.id}:${page}:${nextLang}`;
+    setTranslateError('');
+    if (translations[key]) {
+      setShowTranslated(true);
+      return;
+    }
+    setTranslating(true);
+    try {
+      const joined = book.scenes[page].join('\n\n');
+      const response = await fetch('/api/translate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({text: joined, target: nextLang}),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not translate this scene.');
+      const parts = String(data.translatedText || '').split(/\n{2,}/);
+      setTranslations(prev => ({...prev, [key]: parts.length ? parts : [data.translatedText]}));
+      setShowTranslated(true);
+    } catch (err) {
+      setTranslateError(err.message || 'Translation failed.');
+    } finally {
+      setTranslating(false);
+    }
+  }
+
+  useEffect(() => {
+    setShowTranslated(false);
+    setTranslateError('');
+  }, [book.id, page]);
 
   useEffect(() => {
     function update() {
+      if (translatedParagraphs) {
+        selectionRef.current = null;
+        setHasSelection(false);
+        return;
+      }
       selectionRef.current = selectedPassage(prose.current, book, page);
       setHasSelection(Boolean(selectionRef.current));
     }
     document.addEventListener('selectionchange', update);
     update();
     return () => document.removeEventListener('selectionchange', update);
-  }, [book, page]);
+  }, [book, page, translatedParagraphs]);
 
   const entries = state.notes.map((note, index) => ({note, index}));
   const hits = entries.filter(({note}) => note.box === 'open' && note.foundIn === book.id && note.foundOn === page);
@@ -294,22 +341,50 @@ function Reader({book, page, state, waiting, onSelection}) {
       <FadeContent resetKey={`${book.id}/${page}`} blur duration={240}>
         <div className="over">{eyebrow}</div>
         <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
-        {page === 0 && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
-        <div ref={prose} className="prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
-          {book.scenes[page].map((text, i) => {
-            const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
-            return <div key={i} className="passage">
-              <div className="passage-row">
-                <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i}/>
-                <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
-              </div>
-              {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
-                <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
-                  {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
-                </Button>)}</div>}
-            </div>;
-          })}
-        </div>
+        {aiEnabled && <div className="reader-translate-bar" aria-label="Scene translation">
+          <div className="reader-translate-select">
+            <Select
+              label="Translate scene to"
+              value={targetLang}
+              disabled={translating}
+              onChange={lang => {
+                setTargetLang(lang);
+                if (showTranslated) translateCurrentScene(lang);
+              }}
+              options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}
+            />
+          </div>
+          {translatedParagraphs ? (
+            <button type="button" className="outline" onClick={() => setShowTranslated(false)}>Show original</button>
+          ) : (
+            <button type="button" className="outline" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
+              {translating ? 'Translating…' : `Translate (${languageLabel(targetLang).split(' ')[0]})`}
+            </button>
+          )}
+          {translateError && <small className="error" role="alert">{translateError}</small>}
+        </div>}
+        {page === 0 && !translatedParagraphs && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
+        {translatedParagraphs ? (
+          <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+            {translatedParagraphs.map((text, i) => <div key={i} className="passage"><p>{text}</p></div>)}
+          </div>
+        ) : (
+          <div ref={prose} className="prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+            {book.scenes[page].map((text, i) => {
+              const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
+              return <div key={i} className="passage">
+                <div className="passage-row">
+                  <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i}/>
+                  <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
+                </div>
+                {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
+                  <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
+                    {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
+                  </Button>)}</div>}
+              </div>;
+            })}
+          </div>
+        )}
       </FadeContent>
       {hasSelection && <Button className="primary selection-note" icon="edit"
         onPointerDown={event => event.preventDefault()}

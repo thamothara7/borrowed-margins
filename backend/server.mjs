@@ -210,15 +210,22 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           bad(403, 'Open the app on this computer.');
         }
         const check = /^\/api\/sarvam\/check\/(saaras|105b)$/.exec(path)?.[1];
-        if (!check && path !== '/api/transcribe' && path !== '/api/theme') bad(404, 'Unknown operation.');
+        if (!check && path !== '/api/transcribe' && path !== '/api/theme' && path !== '/api/translate') bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
         if (!await enforceLimit(check ? 'sarvam-check' : 'sarvam', clientIp)) return;
         if (check) {
           await bytes(req, 0);
           return json(200, await checkSarvam(check, apiKey, transport));
         }
-        const buf = await bytes(req, path === '/api/transcribe' ? maxAudio : 8192);
-        const data = await sarvam(path, buf, (req.headers['content-type'] || '').split(';')[0], apiKey, transport);
+        const limit = path === '/api/transcribe' ? maxAudio : (path === '/api/translate' ? 16384 : 8192);
+        const buf = await bytes(req, limit);
+        const options = path === '/api/transcribe'
+          ? {
+            mode: typeof req.headers['x-bm-mode'] === 'string' ? req.headers['x-bm-mode'] : 'codemix',
+            target: typeof req.headers['x-bm-target'] === 'string' ? req.headers['x-bm-target'] : ''
+          }
+          : {};
+        const data = await sarvam(path, buf, (req.headers['content-type'] || '').split(';')[0], apiKey, transport, options);
         return json(200, data);
       }
 

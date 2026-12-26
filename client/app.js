@@ -13,6 +13,7 @@ import {createReaderView, ReadingPrefs} from './components/Reader.jsx';
 import {bookFileTypes, paginateBook, readBookFile} from './lib/import-book.js';
 import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from '../shared/exchange.js';
 import {originals, themes} from '../shared/stories.js';
+import {SARVAM_LANGUAGES} from '../shared/languages.js';
 import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from '../shared/core.js';
 
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
@@ -265,6 +266,19 @@ function hint(n){
   modal('A note from '+safe(n.from),`<p>${n.anchor?'This capsule is pinned to a particular passage.':choices.length?'Read one of these stories to find a moment your friend chose.':'Choose a book and look for a moment your friend might have picked.'}</p>${choices.map(b=>btn('hintread',ico('book')+safe(b.title),'outline full',b.id+'|'+state.notes.indexOf(n))).join('')}<p class="muted">If you have passed the moment, choosing the story here restarts it. Finish the matching scene to open your note.</p>`)
 }
 
+function langOptions(chosen = 'en-IN') {
+  return SARVAM_LANGUAGES.map(l => `<option value="${l.code}" ${chosen === l.code ? 'selected' : ''}>${safe(l.label)}</option>`).join('');
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [header, b64] = String(dataUrl).split(',');
+  const mime = /^data:([^;]+);base64$/.exec(header)?.[1] || 'audio/webm';
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], {type: mime});
+}
+
 function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
   const userName=activeUser()?.name;
@@ -279,7 +293,7 @@ function compose(anchor=null,replyTo=null){
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
   <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…"></textarea>
-  ${ai?`<div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe with Saaras','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment (105B)','outline'):''}</div><small class="muted">Powered by Sarvam AI (Saaras v4 speech-to-text &amp; Sarvam 105B scene matching).</small>`:''}
+  ${ai?`<div class="sarvam-translate-box"><select id="target-lang" aria-label="Target language">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe','outline')}${btn('translatevoice','Translate voice','outline')}${btn('translatetext','Translate text','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):''}</div><small class="muted">Sarvam AI · Saaras v4 voice, Mayura v1 translation (11 languages) &amp; 105B themes.</small></div>`:''}
   ${anchor?`<label>Pinned passage</label><blockquote class="pinned-quote">${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
   <p class="error" id="warning" role="alert"></p>
   <div class="end">${btn('close','Cancel')+btn('seal',replyTo?'Save reply':'Seal capsule','primary')}</div>`);
@@ -363,13 +377,27 @@ async function aiStep(act,el){
   const ticket=recSession;
   const original=el.innerHTML;el.disabled=true;el.textContent='Checking…';busy=true;
   try{
-    if(act==='transcribe'){
+    if(act==='transcribe'||act==='translatevoice'){
       if(!voice)throw Error('Record a message or add audio first.');
+      const target=$('#target-lang')?.value||'en-IN';
       const old=$('#body').value;
-      const r=await post('transcribe',voice.blob,voice.durationSec?{'X-BM-Duration':String(voice.durationSec)}:{});
+      const headers=act==='translatevoice'?{'X-BM-Mode':'translate','X-BM-Target':target}:{};
+      const r=await post('transcribe',voice.blob,headers);
       if(ticket===recSession){
         if(r.transcript.length>650||old!==$('#body').value)throw Error('The transcript is too long or your note changed. Keep the current text or try again.');
-        if(!old||confirm('Replace the current text with the transcript?'))$('#body').value=r.transcript;
+        if(!old||confirm('Replace the current text with the result?'))$('#body').value=r.transcript;
+        $('#warning').textContent='';
+      }
+      return;
+    }
+    if(act==='translatetext'){
+      const text=$('#body').value.trim();
+      if(!text)throw Error('Type or transcribe a message first.');
+      const target=$('#target-lang')?.value||'en-IN';
+      const r=await post('translate',{text,target});
+      if(ticket===recSession){
+        if(r.translatedText.length>650)throw Error('Translated text is longer than 650 characters.');
+        $('#body').value=r.translatedText;
         $('#warning').textContent='';
       }
       return;
@@ -427,6 +455,7 @@ function openNote(k){
     <small>${safe(n.where||(sent?'Created on this device':n.replyTo?'In reply to your note':'Discovered'))}</small>
     ${n.anchor?`<details><summary>Pinned passage</summary><blockquote>${safe(n.anchor.line)}</blockquote></details>`:''}
     ${audioHtml(n)}${n.body?`<blockquote>${safe(n.body)}</blockquote>`:''}
+    ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div></div>`:''}
     ${original?`<details><summary>Your original note</summary>${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
     ${sent?`<p>${safe(n.anchor?'Pinned to “'+n.anchor.line+'”':themes[n.theme]||'Reply to a friend')}</p><small>Exported files contain the message in clear text and the recording when present.</small>${btn('export',ico('download')+'Export file','primary full',k)}
       ${n.anchor&&allBooks().some(b=>b.id===n.anchor.book)?btn('share','Share with book','outline full',n.anchor.book):''}
@@ -668,7 +697,28 @@ async function action(a,v,el){
     case 'upload':$('#audiofile').click();break;
     case 'discard':resetClip();break;
     case 'seal':seal();break;
-    case 'classify':case 'suggest':case 'transcribe':if(!busy)await aiStep(a,el);break;
+    case 'classify':case 'suggest':case 'transcribe':case 'translatevoice':case 'translatetext':if(!busy)await aiStep(a,el);break;
+    case 'translatenote':case 'translaterecorded':{
+      if(!n||busy)break;
+      const target=$('#note-target-lang')?.value||'en-IN';
+      const out=$('#note-translation');
+      const prev=el.innerHTML;
+      el.disabled=true;el.textContent='Translating…';busy=true;
+      try{
+        let text='';
+        if(a==='translatenote'){
+          const res=await post('translate',{text:n.body,target});
+          text=res.translatedText;
+        }else{
+          const blob=dataUrlToBlob(n.audio);
+          const res=await post('transcribe',blob,{'X-BM-Mode':'translate','X-BM-Target':target});
+          text=res.transcript;
+        }
+        if(out)out.innerHTML=`<blockquote class="translated-note">${safe(text)}</blockquote>`;
+      }catch(err){warn(err.message);}
+      finally{busy=false;el.disabled=false;el.innerHTML=prev;}
+      break;
+    }
     case 'try':importNote(readPacket(packet(n,state.books),state.books));break;
     case 'import':$('#incoming').click();break;
     case 'export':exportNote(Number(v));break;

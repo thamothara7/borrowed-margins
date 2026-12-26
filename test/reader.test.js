@@ -323,3 +323,53 @@ test('/api/capsules returns 503 when DATABASE_URL is unset and 401/405 when conf
   resetRateLimits();
   await closeCache();
 });
+
+test('Sarvam text and voice translation supports Mayura v1 caching and Saaras translate chaining', async () => {
+  let calls = 0;
+  const mockTransport = async (url, options) => {
+    calls++;
+    if (url === 'https://api.sarvam.ai/translate') {
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, 'mayura:v1');
+      assert.equal(body.target_language_code, 'hi-IN');
+      return Response.json({translated_text: 'मुझे अपनी जगह मिली।', source_language_code: 'ta-IN'});
+    }
+    if (url === 'https://api.sarvam.ai/speech-to-text') {
+      const mode = options.body.get('mode');
+      return Response.json({transcript: mode === 'translate' ? 'English voice translation.' : 'நான் இங்கே இருக்கிறேன்.'});
+    }
+    throw Error('Unexpected URL ' + url);
+  };
+
+  // Text translation + cache hit on repeat
+  const first = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'எனக்கு இடம் கிடைத்தது.', target: 'hi-IN'})), 'application/json', 'k', mockTransport);
+  assert.equal(first.translatedText, 'मुझे अपनी जगह मिली।');
+  assert.equal(calls, 1);
+  const second = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'எனக்கு இடம் கிடைத்தது.', target: 'hi-IN'})), 'application/json', 'k', mockTransport);
+  assert.equal(second.cached, true);
+  assert.equal(calls, 1);
+
+  // Direct voice -> English via saaras:v4 translate mode
+  const enVoice = await sarvam('/api/transcribe', Buffer.from('audio'), 'audio/webm', 'k', mockTransport, {mode: 'translate', target: 'en-IN'});
+  assert.equal(enVoice.transcript, 'English voice translation.');
+
+  // Voice -> Hindi chains saaras:v4 codemix + mayura:v1 translate
+  const hiVoice = await sarvam('/api/transcribe', Buffer.from('audio'), 'audio/webm', 'k', async (url, options) => {
+    if (url === 'https://api.sarvam.ai/speech-to-text') {
+      assert.equal(options.body.get('mode'), 'codemix');
+      return Response.json({transcript: 'வணக்கம் நண்பா.'});
+    }
+    const body = JSON.parse(options.body);
+    assert.equal(body.target_language_code, 'hi-IN');
+    return Response.json({translated_text: 'नमस्ते दोस्त।', source_language_code: 'ta-IN'});
+  }, {mode: 'translate', target: 'hi-IN'});
+  assert.equal(hiVoice.transcript, 'नमस्ते दोस्त।');
+  assert.equal(hiVoice.originalTranscript, 'வணக்கம் நண்பா.');
+
+  // Invalid target language rejected
+  await assert.rejects(
+    sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'Hello', target: 'xx-XX'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+  await closeCache();
+});

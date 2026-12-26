@@ -155,6 +155,7 @@ flowchart LR
 | `bm:lib:book:<provider>:<owner>:<id>` | Redis / LRU | 300 s | Invalidated on `PUT` or `DELETE /api/library?id=<id>` |
 | `bm:capsules:own:<provider>:<owner>` | Redis / LRU | 25 s | Invalidated on `PUT` or `DELETE /api/capsules` |
 | `bm:capsules:inbox:<sha256(email)>` | Redis / LRU | 25 s | Invalidated when a sender delivers or deletes a capsule for that recipient |
+| `bm:tr:<target>:<mode>:<sha256(text)>` | Redis / LRU | 24 h | Caches Mayura v1 translations to avoid redundant Sarvam API credits |
 | `bm:rl:<scope>:<sha256>:<bucket>` | Redis Lua / LRU log | `2 × window` | Atomic sliding-window counter in Redis; isolated in-memory timestamp log fallback |
 | `book:<uuid>` (relay) | Redis | 24 h | Atomic `SET NX EX 86400`; read-only until expiry |
 
