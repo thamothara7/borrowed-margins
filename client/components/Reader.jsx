@@ -8,6 +8,8 @@ import {BlurText} from './reactbits/BlurText.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
+import {Avatar} from './ui/Avatar.jsx';
+import {SegmentedControl} from './ui/SegmentedControl.jsx';
 
 function Icon({name, size = 19}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -35,7 +37,9 @@ function Brand() {
 }
 
 function Header({screen, waiting, cloudEnabled, account}) {
-  const accountLabel = account ? (account.name?.split(' ')[0] || account.email || 'Account') : 'Sign in';
+  const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
+    ? account.name.split(' ')[0]
+    : (account?.email ? account.email.split('@')[0] : account ? (account.provider === 'google' ? 'Google' : 'Dropbox') : 'Sign in');
   return <header><div className="bar">
     <Brand/>
     <nav aria-label="Main navigation">
@@ -48,10 +52,8 @@ function Header({screen, waiting, cloudEnabled, account}) {
       {cloudEnabled && <Button action="account" icon={account ? undefined : 'user'}
         label={account ? `Signed in as ${account.email || account.name}` : 'Sign in with Google or Dropbox'}
         className={account ? 'outline account-pill' : 'outline'}>
-        {account && (account.photo
-          ? <img className="avatar" src={account.photo} alt="" referrerPolicy="no-referrer"/>
-          : <Icon name="user" size={17}/>)}
-        <span className="account-name">{accountLabel}</span>
+        {account && <Avatar src={account.photo} name={account.name || account.email} size={24} provider={account.provider}/>}
+        <span className="account-name">{friendlyName}</span>
       </Button>}
       <Button action="help" icon="help" label="How it works" className="icon"/>
       <Button action="compose" icon="mic" className="primary">Leave a note</Button>
@@ -360,12 +362,12 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
       {['Small', 'Regular', 'Large', 'Extra large'].map((label, i) => <option key={label} value={i}>{label}</option>)}
     </select>
     <label>Page margins</label>
-    <div className="provider-tabs" role="group" aria-label="Page margins">
-      {[['narrow', 'Narrow page'], ['medium', 'Balanced'], ['wide', 'Wide page']].map(([value, label]) => <button key={value} type="button"
-        className={(prefs.margin || 'medium') === value ? 'primary' : 'outline'}
-        aria-pressed={(prefs.margin || 'medium') === value}
-        onClick={() => update({margin: value})}>{label}</button>)}
-    </div>
+    <SegmentedControl
+      label="Page margins"
+      value={prefs.margin || 'medium'}
+      onChange={margin => update({margin})}
+      options={[['narrow', 'Narrow'], ['medium', 'Balanced'], ['wide', 'Wide']].map(([value, label]) => ({value, label}))}
+    />
     <button type="button" className="outline full" onClick={() => update({night: !prefs.night})}>
       <Icon name={prefs.night ? 'sun' : 'moon'}/>
       {prefs.night ? 'Light page' : 'Dark page'}

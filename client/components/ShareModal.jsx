@@ -6,6 +6,11 @@ import {
   downloadGoogleShare, getAccount, getCloudSettings, pickGoogleSharedFile, prepareGoogle,
   shareViaDropbox, shareViaGoogle
 } from '../lib/cloud.js';
+import {Avatar} from './ui/Avatar.jsx';
+import {Badge} from './ui/Badge.jsx';
+import {SegmentedControl} from './ui/SegmentedControl.jsx';
+
+const formatTitle = (title = '') => String(title).replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || title;
 
 export function mountShare(container, component, props) {
   const root = createRoot(container);
@@ -14,9 +19,10 @@ export function mountShare(container, component, props) {
 }
 
 export function ShareBook({book, notes, origin, senderName, onDownload, onSignedIn, onOpenCloud}) {
-  const [selected, setSelected] = useState([]);
+  const [selected, setSelected] = useState(() => notes);
+  const [mode, setMode] = useState('person'); // 'person' | 'anyone'
   const [user, setUser] = useState(activeUser);
-  const [senderId, setSenderId] = useState(() => activeUser()?.id || senderName || '');
+  const [customSender, setCustomSender] = useState(senderName || '');
   const [receiverId, setReceiverId] = useState('');
   const [sendEmail, setSendEmail] = useState(true);
   const [link, setLink] = useState('');
@@ -25,8 +31,13 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
+
   const settings = getCloudSettings();
   const cloudOk = cloudSupported();
+  const googleConnected = Boolean(getAccount('google'));
+  const dropboxConnected = Boolean(getAccount('dropbox'));
+  const cleanTitle = formatTitle(book.title);
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => {
     if (!cloudOk || !settings.google) return;
@@ -35,18 +46,25 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     return () => { active = false; };
   }, [cloudOk, settings.google]);
 
-  function toggle(note) {
-    setSelected(previous => previous.includes(note) ? previous.filter(n=>n!==note) : [...previous,note]);
+  function resetResult() {
     setLink('');
     setExternalUrl('');
     setCopied(false);
     setError('');
   }
 
-  function buildShareMeta(provider) {
-    const from = (senderId || user?.id || senderName || 'Reader').trim().slice(0, 120);
-    const fromName = (user?.name || senderName || '').trim().slice(0, 80);
-    const to = receiverId.trim().slice(0, 120);
+  function toggle(note) {
+    setSelected(prev => prev.includes(note) ? prev.filter(n => n !== note) : [...prev, note]);
+    resetResult();
+  }
+
+  function buildShareMeta(provider, fallbackUser) {
+    const active = fallbackUser || user;
+    const from = (active?.email || (active?.id && active.id !== 'google-user' ? active.id : '') || customSender || senderName || 'Reader')
+      .trim().slice(0, 120);
+    const fromName = (active?.name && active.name !== 'Google reader' ? active.name : customSender || senderName || '')
+      .trim().slice(0, 80);
+    const to = mode === 'person' ? receiverId.trim().slice(0, 120) : '';
     return {
       from,
       ...(fromName && fromName !== from ? {fromName} : {}),
@@ -56,18 +74,17 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   }
 
   function fileName() {
-    const safeName = book.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g,'-').slice(0,80).trim() || 'book';
-    const stamp = new Date().toISOString().slice(0,16).replaceAll(':','-');
+    const safeName = cleanTitle.replace(/[\u0000-\u001f<>:"/\\|?*]/g, '-').slice(0, 80).trim() || 'book';
+    const stamp = new Date().toISOString().slice(0, 16).replaceAll(':', '-');
     return `${safeName} ${stamp}.marginbook`;
   }
 
   async function ensureGoogle() {
     if (getAccount('google')) return getAccount('google').user;
-    if (!settings.google) { onOpenCloud?.(); throw Error('Add a Google client ID in Cloud storage first.'); }
+    if (!settings.google) { onOpenCloud?.(); throw Error('Google sign-in is unavailable for this deployment.'); }
     await prepareGoogle();
     const signed = await connectGoogle(settings.google);
     setUser(activeUser());
-    if (!senderId) setSenderId(signed.id || signed.email || '');
     onSignedIn?.(signed);
     return signed;
   }
@@ -76,13 +93,15 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     setError('');
     setBusy('google');
     try {
+      if (mode === 'person' && !receiverId.trim()) {
+        throw Error('Enter a friend’s email, or switch to “Anyone with link”.');
+      }
       const signed = await ensureGoogle();
-      const meta = buildShareMeta('google');
-      if (!senderId && signed.id) meta.from = signed.id;
+      const meta = buildShareMeta('google', signed);
       const raw = bookPacket(book, selected, meta);
       const result = await shareViaGoogle({
         fileName: fileName(),
-        title: book.title,
+        title: cleanTitle,
         raw,
         sender: {id: meta.from, name: meta.fromName || signed.name || ''},
         receiverEmail: meta.to || '',
@@ -100,16 +119,19 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     setError('');
     setBusy('dropbox');
     try {
+      if (mode === 'person' && !receiverId.trim()) {
+        throw Error('Enter a friend’s email, or switch to “Anyone with link”.');
+      }
       const session = getAccount('dropbox');
       if (!session) {
-        if (!settings.dropbox) { onOpenCloud?.(); throw Error('Add a Dropbox app key in Cloud storage first.'); }
+        if (!settings.dropbox) { onOpenCloud?.(); throw Error('Dropbox sign-in is unavailable for this deployment.'); }
         return await connectDropbox(settings.dropbox, {returnHash: location.hash});
       }
-      const meta = buildShareMeta('dropbox');
+      const meta = buildShareMeta('dropbox', session.user);
       const raw = bookPacket(book, selected, meta);
       const result = await shareViaDropbox({
         fileName: fileName(),
-        title: book.title,
+        title: cleanTitle,
         raw,
         sender: {id: meta.from, name: meta.fromName || session.user?.name || ''},
         receiverEmail: meta.to || ''
@@ -125,13 +147,15 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   async function shareRelay(asLink) {
     setError('');
     try {
-      const meta = (senderId.trim() || receiverId.trim()) ? buildShareMeta('relay') : undefined;
+      const meta = buildShareMeta('relay');
       const raw = bookPacket(book, selected, meta);
       if (!asLink) return onDownload(raw);
       setBusy('relay');
-      const response = await fetch('/api/shares',{
-        method:'POST', headers:{'Content-Type':'application/json','X-BM-Request':'1'},
-        body:raw, signal:AbortSignal.timeout(25000)
+      const response = await fetch('/api/shares', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: raw,
+        signal: AbortSignal.timeout(25000)
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || 'Could not create a link.');
@@ -143,59 +167,137 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     } finally { setBusy(''); }
   }
 
-  return <>
-    <p>Share <b>{book.title}</b> with a friend. Add your ID and the recipient’s email/ID to create a link like Google sharing.</p>
-    {notes.length > 0 && <fieldset disabled={Boolean(busy)}><legend>Include your notes</legend>
-      {notes.map(note=><label key={note.id} className="share-choice">
-        <input type="checkbox" checked={selected.includes(note)} onChange={()=>toggle(note)}/>
-        <span>{note.audio ? 'Voice' : 'Text'} note · Scene {note.anchor.page+1}<br/>{note.anchor.line}</span>
-      </label>)}</fieldset>}
+  // Pick the smoothest default share action based on who is signed in.
+  const primaryProvider = googleConnected ? 'google' : dropboxConnected ? 'dropbox' : settings.google ? 'google' : settings.dropbox ? 'dropbox' : 'file';
+  const mailtoHref = link
+    ? `mailto:${encodeURIComponent(mode === 'person' ? receiverId.trim() : '')}?subject=${encodeURIComponent(`Read “${cleanTitle}” on Borrowed Margins`)}&body=${encodeURIComponent(`I shared “${cleanTitle}” with you on Borrowed Margins${selected.length ? ` (${selected.length} margin ${selected.length === 1 ? 'note' : 'notes'})` : ''}.\n\nOpen here:\n${link}`)}`
+    : '';
 
-    <fieldset disabled={Boolean(busy)}>
-      <legend>People &amp; access</legend>
-      <label htmlFor="share-sender">From (your email or reader ID)</label>
-      <input id="share-sender" maxLength={120} placeholder="you@example.com or nickname"
-        value={senderId} onChange={e=>{setSenderId(e.target.value);setLink('');}}/>
-      <label htmlFor="share-recipient">Share with (recipient email or ID, optional)</label>
-      <input id="share-recipient" maxLength={120} placeholder="friend@example.com (blank = anyone with link)"
-        value={receiverId} onChange={e=>{setReceiverId(e.target.value);setLink('');}}/>
-      {receiverId.trim() && cloudOk && settings.google && <label className="share-choice">
-        <input type="checkbox" checked={sendEmail} onChange={e=>setSendEmail(e.target.checked)}/>
-        <span>Send Google Drive email notification</span>
+  return <div className="share-dialog">
+    <div className="share-book-header">
+      <div>
+        <strong>{cleanTitle}</strong>
+        <small>{book.scenes.length} {book.scenes.length === 1 ? 'scene' : 'scenes'} · {selected.length} of {notes.length} {notes.length === 1 ? 'note' : 'notes'} attached</small>
+      </div>
+      {book.sourceFormat && <Badge>{book.sourceFormat}</Badge>}
+    </div>
+
+    {user ? <div className="share-sender-chip">
+      <Avatar src={user.photo} name={user.name} size={32} provider={user.provider}/>
+      <div className="fill">
+        <strong>{user.name === 'Google reader' ? 'Signed in with Google' : user.name}</strong>
+        {user.email && <small>{user.email}</small>}
+      </div>
+      <Badge variant="ok">Sender</Badge>
+    </div> : <div className="share-field">
+      <label htmlFor="share-sender-name">Your name (optional)</label>
+      <input id="share-sender-name" maxLength={80} placeholder="How your friend should see you"
+        value={customSender} onChange={e => { setCustomSender(e.target.value); resetResult(); }}/>
+    </div>}
+
+    <SegmentedControl
+      label="Who can open this share"
+      value={mode}
+      disabled={Boolean(busy)}
+      onChange={val => { setMode(val); resetResult(); }}
+      options={[
+        {value: 'person', label: 'Specific person'},
+        {value: 'anyone', label: 'Anyone with link'}
+      ]}
+    />
+
+    {mode === 'person' ? <div className="share-field">
+      <label htmlFor="share-recipient">Recipient email</label>
+      <input id="share-recipient" type="email" maxLength={120} placeholder="friend@example.com"
+        value={receiverId} disabled={Boolean(busy)}
+        onChange={e => { setReceiverId(e.target.value); resetResult(); }}/>
+      {cloudOk && settings.google && <label className="share-choice">
+        <input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)}/>
+        <span>Notify by email via Google Drive</span>
       </label>}
-    </fieldset>
+    </div> : <p className="muted share-hint">Anyone holding this link can open a copy of the book and selected notes.</p>}
 
-    {cloudOk && (settings.google || settings.dropbox) && <div className="share-actions">
-      {settings.google && <button type="button" className="primary full" disabled={Boolean(busy) || (!getAccount('google') && !googleReady)} onClick={shareGoogle}>
-        {busy==='google' ? 'Creating Google Drive link…' : getAccount('google') ? 'Create Google Drive share link' : 'Sign in with Google to share link'}
-      </button>}
-      {settings.dropbox && <button type="button" className="outline full" disabled={Boolean(busy)} onClick={shareDropbox}>
-        {busy==='dropbox' ? 'Creating Dropbox link…' : getAccount('dropbox') ? 'Create Dropbox share link' : 'Sign in with Dropbox to share link'}
-      </button>}
+    {notes.length > 0 && <details className="share-notes-panel">
+      <summary>
+        Include margin notes ({selected.length}/{notes.length})
+      </summary>
+      <div className="share-notes-tools">
+        <button type="button" className="textbtn" onClick={() => { setSelected(notes); resetResult(); }}>Select all</button>
+        <button type="button" className="textbtn" onClick={() => { setSelected([]); resetResult(); }}>Clear</button>
+      </div>
+      {notes.map(note => <label key={note.id} className="share-choice">
+        <input type="checkbox" checked={selected.includes(note)} onChange={() => toggle(note)}/>
+        <span><b>{note.audio ? 'Voice' : 'Text'} note · Scene {note.anchor.page + 1}</b><br/><small>{note.anchor.line}</small></span>
+      </label>)}
+    </details>}
+
+    {!link && <div className="share-actions">
+      {primaryProvider === 'google' && cloudOk && settings.google && (
+        <button type="button" className="primary full" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
+          {busy === 'google' ? 'Creating Google Drive link…' : googleConnected ? 'Create Google Drive link' : 'Sign in with Google & share'}
+        </button>
+      )}
+      {primaryProvider === 'dropbox' && cloudOk && settings.dropbox && (
+        <button type="button" className="primary full" disabled={Boolean(busy)} onClick={shareDropbox}>
+          {busy === 'dropbox' ? 'Creating Dropbox link…' : dropboxConnected ? 'Create Dropbox link' : 'Sign in with Dropbox & share'}
+        </button>
+      )}
+      {primaryProvider === 'file' && (
+        <button type="button" className="primary full" disabled={Boolean(busy)} onClick={() => shareRelay(false)}>
+          Download .marginbook file
+        </button>
+      )}
+
+      <div className="share-secondary-row">
+        {primaryProvider !== 'dropbox' && cloudOk && settings.dropbox && (
+          <button type="button" className="outline" disabled={Boolean(busy)} onClick={shareDropbox}>
+            {dropboxConnected ? 'Use Dropbox' : 'Dropbox'}
+          </button>
+        )}
+        {primaryProvider !== 'google' && cloudOk && settings.google && (
+          <button type="button" className="outline" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
+            {googleConnected ? 'Use Google Drive' : 'Google Drive'}
+          </button>
+        )}
+        {origin && (
+          <button type="button" className="outline" disabled={Boolean(busy)} onClick={() => shareRelay(true)}>
+            {busy === 'relay' ? 'Creating…' : '24h link'}
+          </button>
+        )}
+        {primaryProvider !== 'file' && (
+          <button type="button" className="outline" disabled={Boolean(busy)} onClick={() => shareRelay(false)}>
+            Download file
+          </button>
+        )}
+      </div>
     </div>}
 
-    {origin && <section className="share-section">
-      <button type="button" className="outline full" disabled={Boolean(busy)} onClick={()=>shareRelay(true)}>
-        {busy==='relay' ? 'Creating 24-hour link…' : 'Create 24-hour server link'}
-      </button>
-      {['localhost','127.0.0.1'].includes(new URL(origin).hostname) &&
-        <small>Server links work on this computer unless forwarded via HTTPS.</small>}
-    </section>}
-
-    <button type="button" className={cloudOk && (settings.google || settings.dropbox) ? 'outline full' : 'primary full'}
-      disabled={Boolean(busy)} onClick={()=>shareRelay(false)}>Download .marginbook file</button>
-
-    {link && <div className="share-result">
-      <label htmlFor="book-link">Share link {receiverId.trim() ? `(${senderId.trim() || 'You'} → ${receiverId.trim()})` : '(anyone with link)'}</label>
-      <input id="book-link" readOnly value={link} onFocus={event=>event.target.select()}/>
-      <button type="button" className="primary full" onClick={async ()=>{
-        try { await navigator.clipboard.writeText(link); setCopied(true); }
-        catch { document.getElementById('book-link')?.select(); setError('Copy the selected address.'); }
-      }}>{copied ? 'Link copied' : 'Copy share link'}</button>
-      {externalUrl && <small><a href={externalUrl} target="_blank" rel="noreferrer">Open file in {externalUrl.includes('dropbox')?'Dropbox':'Google Drive'}</a></small>}
+    {link && <div className="share-result-card">
+      <div className="between">
+        <strong>Link ready</strong>
+        <Badge variant="ok">{mode === 'person' && receiverId.trim() ? `For ${receiverId.trim()}` : 'Anyone with link'}</Badge>
+      </div>
+      <input id="book-link" readOnly value={link} onFocus={event => event.target.select()}/>
+      <div className="share-result-actions">
+        <button type="button" className="primary fill" onClick={async () => {
+          try { await navigator.clipboard.writeText(link); setCopied(true); }
+          catch { document.getElementById('book-link')?.select(); setError('Copy the selected address.'); }
+        }}>{copied ? 'Copied!' : 'Copy link'}</button>
+        {canNativeShare && <button type="button" className="outline" onClick={() => {
+          navigator.share({title: cleanTitle, text: `Read “${cleanTitle}” on Borrowed Margins`, url: link}).catch(() => {});
+        }}>Share…</button>}
+        <a className="outline link-inline" href={mailtoHref}>Email</a>
+      </div>
+      <div className="between share-result-foot">
+        <button type="button" className="textbtn" onClick={resetResult}>Change settings</button>
+        {externalUrl && <a href={externalUrl} target="_blank" rel="noreferrer">
+          Open in {externalUrl.includes('dropbox') ? 'Dropbox' : 'Google Drive'}
+        </a>}
+      </div>
     </div>}
+
     {error && <p role="alert" className="error">{error}</p>}
-  </>;
+  </div>;
 }
 
 export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
@@ -294,34 +396,39 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
     ? `https://drive.google.com/file/d/${encodeURIComponent(cloudShare.fileId)}/view`
     : cloudShare?.url;
 
-  return <>
+  return <div className="share-dialog">
     {(meta?.from || meta?.to || cloudShare?.title) && <div className="share-identity">
-      {cloudShare?.title && <p><b>{cloudShare.title}</b></p>}
+      {cloudShare?.title && <p><b>{formatTitle(cloudShare.title)}</b></p>}
       {meta?.from && <small>From: <b>{meta.fromName ? `${meta.fromName} (${meta.from})` : meta.from}</b></small>}
       {meta?.to && <small>Shared with: <b>{meta.to}</b></small>}
     </div>}
 
     {recipientMismatch && <div className="share-warning">
       <p className="error" role="alert">This book was shared with <b>{targetRecipient}</b>, but you are signed in as <b>{signedEmail}</b>.</p>
-      {cloudShare?.kind === 'google' && <button type="button" className="outline full" disabled={busy || !googleReady} onClick={()=>signIn('google')}>
+      {cloudShare?.kind === 'google' && <button type="button" className="outline full" disabled={busy || !googleReady} onClick={() => signIn('google')}>
         Switch Google account
       </button>}
-      {cloudShare?.kind === 'dropbox' && <button type="button" className="outline full" disabled={busy} onClick={()=>signIn('dropbox')}>
+      {cloudShare?.kind === 'dropbox' && <button type="button" className="outline full" disabled={busy} onClick={() => signIn('dropbox')}>
         Switch Dropbox account
       </button>}
     </div>}
 
     {cloudShare && !account && !book && <>
       <p>Sign in with {cloudShare.kind === 'google' ? 'Google' : 'Dropbox'} to verify access and open this shared book.</p>
-      <button type="button" className="primary full" disabled={busy || (cloudShare.kind==='google' && !googleReady)}
-        onClick={()=>signIn(cloudShare.kind)}>
+      <button type="button" className="primary full" disabled={busy || (cloudShare.kind === 'google' && !googleReady)}
+        onClick={() => signIn(cloudShare.kind)}>
         {busy ? 'Signing in…' : `Sign in with ${cloudShare.kind === 'google' ? 'Google' : 'Dropbox'}`}
       </button>
     </>}
 
     {book && !recipientMismatch ? <>
-      <p><b>{book.book.title}</b></p>
-      <small>{book.book.scenes.length} scenes · {book.notes.length} shared notes</small>
+      <div className="share-book-header">
+        <div>
+          <strong>{formatTitle(book.book.title)}</strong>
+          <small>{book.book.scenes.length} scenes · {book.notes.length} shared notes</small>
+        </div>
+        {book.book.sourceFormat && <Badge>{book.book.sourceFormat}</Badge>}
+      </div>
       <p>Add this copy to your bookshelf to keep reading after the link closes.</p>
       <button className="primary full" onClick={() => {
         try { onImport(book); } catch (e) { setError(e.message); }
@@ -349,6 +456,6 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
     </>}
 
     {error && <><p className="error" role="alert">{error}</p>
-      {!book && !pickerNeeded && account && !recipientMismatch && <button className="outline full" onClick={()=>setAttempt(a=>a+1)}>Try again</button>}</>}
-  </>;
+      {!book && !pickerNeeded && account && !recipientMismatch && <button className="outline full" onClick={() => setAttempt(a => a + 1)}>Try again</button>}</>}
+  </div>;
 }

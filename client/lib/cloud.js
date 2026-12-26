@@ -121,22 +121,48 @@ function accessToken(provider){
 }
 
 async function fetchGoogleProfile(token){
+  let profile={};
   try {
-    const res=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,permissionId,photoLink)',{
+    const res=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{
       redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token}
     });
     if(res.ok){
-      const {user}=await res.json();
-      if(user)return {
-        id:user.emailAddress||user.permissionId||'google-user',
-        email:user.emailAddress||'',
-        name:user.displayName||user.emailAddress||'Google reader',
-        permissionId:user.permissionId||'',
-        photo:user.photoLink||''
+      const data=await res.json();
+      profile={
+        id:data.email||data.sub||'',
+        sub:data.sub||'',
+        email:data.email||'',
+        name:data.name||data.given_name||data.email||'',
+        photo:data.picture||''
       };
     }
   } catch {}
-  return {id:'google-user',email:'',name:'Google reader',permissionId:'',photo:''};
+  if(!profile.email||!profile.name){
+    try {
+      const res=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,permissionId,photoLink)',{
+        redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token}
+      });
+      if(res.ok){
+        const {user}=await res.json();
+        if(user)profile={
+          id:profile.id||user.emailAddress||user.permissionId||'',
+          sub:profile.sub||'',
+          email:profile.email||user.emailAddress||'',
+          name:profile.name||user.displayName||user.emailAddress||'',
+          permissionId:user.permissionId||'',
+          photo:profile.photo||user.photoLink||''
+        };
+      }
+    } catch {}
+  }
+  return {
+    id:profile.id||'google-user',
+    sub:profile.sub||'',
+    email:profile.email||'',
+    name:profile.name||'Google reader',
+    permissionId:profile.permissionId||'',
+    photo:profile.photo||''
+  };
 }
 
 export async function connectGoogle(clientId, hint){
@@ -160,7 +186,7 @@ export async function connectGoogle(clientId, hint){
   return user;
 }
 
-const redirectUri=()=>new URL('./',location.href).href;
+const redirectUri=()=>location.origin+'/';
 
 export async function connectDropbox(clientId,{basicOnly=false,returnHash=''}={}){
   const auth=new DropboxAuth({clientId});
@@ -207,6 +233,9 @@ export async function finishDropbox(){
   history.replaceState(null,'',url.pathname+url.search+restoreHash);
   if(!pending || state!==pending.state || pending.returnTo!==redirectUri() || Date.now()-pending.started>600_000)
     throw Error('This Dropbox sign-in expired. Start again from Sign in or Cloud storage.');
+  if(oauthError==='invalid_redirect_uri'||/redirect_uri/i.test(oauthDesc)){
+    throw Error(`Add "${redirectUri()}" to Redirect URIs in the Dropbox App Console and try again.`);
+  }
   if(oauthError==='invalid_scope'||/scope/i.test(oauthDesc)){
     const err=Error('Enable account_info.read, files.metadata.read, files.content.read, files.content.write, and sharing.write in the Dropbox App Console Permissions tab, or connect with storage-only scopes.');
     err.code='DROPBOX_SCOPE';

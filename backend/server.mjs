@@ -32,7 +32,7 @@ const types = {
   otf: 'font/otf'
 };
 
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://apis.google.com/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com https://docs.google.com; img-src 'self' blob: data: https://lh3.googleusercontent.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://apis.google.com/; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://openidconnect.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com; frame-src https://accounts.google.com https://docs.google.com; img-src 'self' blob: data: https://lh3.googleusercontent.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 async function bytes(req, limit) {
   function tooLarge() {

@@ -173,3 +173,11 @@ All API routes enforce sliding-window limits with standard `RateLimit-Limit`, `R
 | `public-config` | `GET /api/cloud-config`, `/api/health`, `/api/status` | 120 / 60 s | Client IP |
 
 All provider credentials and feature flags are owned exclusively by the backend environment (`/api/cloud-config` and `/api/health`). Browser settings cannot override OAuth client IDs or database connections. PostgreSQL enforces per-account isolation via `(provider, owner, book_id)` primary keys derived from verified provider tokens.
+
+#### Deep architecture recommendations (next scale milestones)
+
+1. **Separate binary media from JSON packets**: Audio recordings (`bm1`) and JPEG covers currently travel as base64 strings inside JSON packets (~33% overhead). Moving audio/covers into content-addressed object storage (R2/S3/Supabase Storage) with SHA-256 keys shrinks PostgreSQL rows by 80–95% and enables HTTP `Range` audio streaming.
+2. **Zero-knowledge share links (optional E2EE)**: Generating a random 256-bit WebCrypto AES-GCM key on the sender's device, encrypting `.marginbook` before upload to Drive/Redis/Postgres, and placing the key solely in the URL `#fragment` prevents any relay or database operator from reading private notes.
+3. **Resumable sync & optimistic concurrency**: Adding a monotonic `etag` / `version` column on `bm_library` (`If-Match` header) eliminates silent last-write-wins overwrites when a reader uses two devices simultaneously.
+4. **Edge-compatible rate limiting**: On multi-region serverless (Vercel), configure `REDIS_URL` (e.g. Upstash Redis) so sliding-window counters and cache invalidations remain globally consistent across cold isolates.
+5. **Component system**: Reusable UI primitives (`client/components/ui/`: `Avatar`, `Badge`, `SegmentedControl`, `ProfileCard`) follow shadcn/ui patterns (`awesomeshadcn.dev`) paired with plain-CSS React Bits motion components (`client/components/reactbits/`), keeping the bundle zero-Tailwind and CSP-compliant.

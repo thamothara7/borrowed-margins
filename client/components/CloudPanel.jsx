@@ -4,6 +4,8 @@ import {
   getCloudSettings,libraryEnabled,accountBackup,prepareGoogle,connectGoogle,connectDropbox,isConnected,
   getAccount,disconnect,listBackups,saveBackup,restoreBackup
 } from '../lib/cloud.js';
+import {ProfileCard} from './ui/ProfileCard.jsx';
+import {SegmentedControl} from './ui/SegmentedControl.jsx';
 
 const providers={google:'Google Drive',dropbox:'Dropbox'};
 const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -55,11 +57,13 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
   }
   return <div className="cloud-panel">
     <p>Sign in to back up books, restore snapshots, or create share links tied to your account.</p>
-    <div className="provider-tabs" aria-label="Storage provider">
-      {Object.entries(providers).map(([id,label])=><button key={id} type="button"
-        className={provider===id?'primary':'outline'} aria-pressed={provider===id} disabled={busy}
-        onClick={()=>{setProvider(id);setConnected(isConnected(id));resetResults();}}>{label}</button>)}
-    </div>
+    <SegmentedControl
+      label="Storage provider"
+      value={provider}
+      disabled={busy}
+      onChange={id=>{setProvider(id);setConnected(isConnected(id));resetResults();}}
+      options={Object.entries(providers).map(([id,label])=>({value:id,label}))}
+    />
     {!settings[provider] && <p className="muted">{name} sign-in is currently unavailable. You can still read locally and share book files.</p>}
     {!connected && settings[provider] && <div className="stack">
       <button type="button" className="primary full"
@@ -76,14 +80,14 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
       </button>}
     </div>}
     {connected && <>
-      <div className="account-banner">
-        <div>
-          <strong>{session?.user?.name || name}</strong>
-          {session?.user?.email && <small>{session.user.email}</small>}
-        </div>
-        <button type="button" className="textbtn" disabled={busy}
-          onClick={()=>{disconnect(provider);setConnected(false);resetResults();}}>Sign out</button>
-      </div>
+      <ProfileCard
+        user={session?.user}
+        provider={provider}
+        booksCount={books.length}
+        notesCount={notes.filter(n=>n.box!=='waiting').length}
+        disabled={busy}
+        onSignOut={()=>{disconnect(provider);setConnected(false);resetResults();}}
+      />
       {book && <fieldset disabled={busy}><legend>Back up a book</legend>
         <label htmlFor="cloud-book">Book</label>
         <select id="cloud-book" value={bookId} onChange={e=>{setBook(e.target.value);setIncludeNotes(false);}}>
