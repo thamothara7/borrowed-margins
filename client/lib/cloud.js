@@ -1,5 +1,5 @@
 import {Dropbox, DropboxAuth} from 'dropbox';
-import {maxBookPacket} from '../dist/exchange.js';
+import {maxBookPacket} from '../../shared/exchange.js';
 
 const driveScope='https://www.googleapis.com/auth/drive.file';
 const googleScopes=driveScope+' openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
@@ -32,15 +32,16 @@ export function setRuntimeCloudDefaults(values={}, library=false){
 
 export function getCloudSettings(){return runtimeDefaults;}
 export function libraryEnabled(){return serverLibrary;}
-export async function accountBackup(provider,{id,packet}={}){
+export async function accountBackup(provider,{id,packet,method}={}){
+  const httpMethod = method || (packet===undefined?'GET':'PUT');
   const response=await fetch('/api/library'+(id?'?id='+encodeURIComponent(id):''),{
-    method:packet===undefined?'GET':'PUT',
+    method:httpMethod,
     headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider,
       ...(packet===undefined?{}:{'Content-Type':'application/json'})},
     body:packet,signal:AbortSignal.timeout(20000)
   });
   if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'Account backup failed.');
-  return packet===undefined&&id?response.text():response.json();
+  return httpMethod==='GET'&&id?response.text():response.json();
 }
 
 export function prepareGoogle(){

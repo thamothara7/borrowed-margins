@@ -2,8 +2,6 @@
 .git
 node_modules
 relay/target
-dist/ui.js
+dist
 portable
 site
-
-dist/pdf

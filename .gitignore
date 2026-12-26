@@ -7,14 +7,10 @@
 *.webm
 .DS_Store
 node_modules/
+dist/
 portable/
+site/
+.vercel/
 *.marginbook
-dist/ui.js
-
 relay/target/
 !fixtures/sarvam-demo.mp3
-
-.vercel/
-site/
-
-dist/pdf/

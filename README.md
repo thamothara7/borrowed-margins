@@ -20,20 +20,22 @@ Cloud storage is optional. Your books and progress remain usable in the browser 
 
 1. Enable the **Google Drive API** in your Google Cloud project (and optionally **Google Picker API** if you want recipients to select files shared by other users directly inside the app). Configure your OAuth consent screen with `https://www.googleapis.com/auth/drive.file`, `openid`, `userinfo.email`, and `userinfo.profile`. If the app is in testing mode, add test accounts under Audience.
 2. Create an OAuth **Web application** client. Add `https://borrowed-margins.vercel.app` as an authorized JavaScript origin (and `http://localhost:4173` / `http://localhost:4180` for local servers). Use [the public privacy page](https://borrowed-margins.vercel.app/privacy.html) for the branding form.
-3. Add the client ID to `BM_GOOGLE_CLIENT_ID` in `.env` (local/Docker) and Vercel Environment Variables,. If using Google Picker, also set `BM_GOOGLE_API_KEY` and `BM_GOOGLE_APP_ID` (and allow `https://docs.google.com/*` on the API key). [Google setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+3. Add the client ID to `BM_GOOGLE_CLIENT_ID` in `.env` (local/Docker) and Vercel Environment Variables. If using Google Picker, also set `BM_GOOGLE_API_KEY` and `BM_GOOGLE_APP_ID` (and allow `https://docs.google.com/*` on the API key). [Google setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 
 ### Dropbox
 
 1. Create a scoped app with **App folder** access in the [Dropbox App Console](https://www.dropbox.com/developers/apps). Enable `account_info.read`, `files.metadata.read`, `files.content.read`, `files.content.write`, and `sharing.write` in Permissions.
 2. Register `https://borrowed-margins.vercel.app/` as a redirect URI. Register the exact localhost URL including the trailing slash for each local origin you use (such as `http://localhost:4173/` or `http://localhost:4180/`).
-3. Add the app key to `BM_DROPBOX_APP_KEY` in `.env` (local/Docker) and Vercel Environment Variables,. [Dropbox OAuth documentation](https://developers.dropbox.com/oauth-guide)
+3. Add the app key to `BM_DROPBOX_APP_KEY` in `.env` (local/Docker) and Vercel Environment Variables. [Dropbox OAuth documentation](https://developers.dropbox.com/oauth-guide)
 
-Configure providers in the server environment. The browser receives only public identifiers from `/api/cloud-config`. Set `DATABASE_URL` to a managed PostgreSQL connection in Vercel and redeploy. Docker Compose provisions a local PostgreSQL database automatically. Account backups require provider sign-in, and the server verifies the provider identity before each database operation. Each account backup is limited to 4 MB. Use Drive, Dropbox or file export for larger packages.
+Configure providers in the server environment. The browser receives only public identifiers from `/api/cloud-config`. Set `DATABASE_URL` to a managed PostgreSQL connection (and optional `REDIS_URL` for Redis caching) in Vercel and redeploy. Docker Compose provisions local PostgreSQL and Redis automatically. Account backups require provider sign-in, and the server verifies the provider identity before each database operation. Each account backup is limited to 4 MB. Use Drive, Dropbox or file export for larger packages.
 
-## Link sharing and Sarvam AI
+## Link sharing, Markdown & backend health
 
 - **Sender-to-receiver link sharing**: In **Share book**, choose notes to include, fill your sender ID (auto-filled when signed in with Google or Dropbox) and optional recipient email/ID, and create a **Google Drive share link**, **Dropbox share link**, **24-hour local/Docker server link**, or `.marginbook` download.
 - **New-user walkthrough**: First-time visitors get an interactive 4-step walkthrough covering library import, Google/Dropbox OAuth sign-in, paragraph/selection notes, and link sharing (re-open anytime from the footer **Walkthrough** button).
+- **Rich Markdown (`.md`) support**: Headings, bold, italic, strikethrough, inline code, fenced code blocks, blockquotes, lists, task items, tables, and safe links render directly as React elements without raw HTML injection.
+- **Backend health & caching**: `GET /api/health` reports PostgreSQL, Redis/memory cache, relay, OAuth, and Sarvam readiness. Account backups support `GET`, `PUT`, and `DELETE /api/library` with Redis cache-aside and automatic invalidation.
 
 ## Run the Docker edition
 
@@ -83,21 +85,16 @@ The file contains a readable copy of the imported text and any selected notes. R
 
 ## Build and verification
 
-| File | What to change |
-| --- | --- |
-| `dist/stories.js` | Original stories, themes, scene tags, recall questions |
-| `dist/core.js` | Matching, import/export validation, text segmentation, timing |
-| `src/reader.jsx`, `src/walkthrough.jsx` | React bookshelf, capsule list, reader, settings, and onboarding walkthrough |
-| `src/cloud.js`, `src/cloud-panel.jsx`, `src/share.jsx` | Google & Dropbox OAuth login, backups, and sender-to-receiver link sharing |
-| `backend/library.mjs`, `api/` | Authenticated PostgreSQL snapshots and backend configuration |
-| `dist/app.js` | Dialogs, recording, playback and local persistence |
-| `src/import-book.js`, `src/pdf-book.js`, `dist/exchange.js` | EPUB/PDF/DOCX/TXT import and share files |
-| `dist/style.css` | Layout, typography, reader margins, themes, breakpoints |
-| `server.mjs`, `sarvam.mjs` | Local server and optional Sarvam adapters |
-| `bundle.mjs` | Rebuild one-file portable HTML |
-| `test/reader.test.js` | Executable checks with simulated API transport |
-| `ARCHITECTURE.md` | Research, tradeoffs, data flows, UX and evaluation |
-| `field-test.csv` | Empty volunteer test sheet |
+| Layer | Path | What it holds |
+| --- | --- | --- |
+| Static assets | `public/` | `index.html`, `privacy.html`, `favicon.svg`, `style.css`, bundled fonts & art |
+| Shared domain | `shared/` | `core.js`, `exchange.js`, `stories.js`, `markdown.js` |
+| Frontend client | `client/` | `app.js`, `components/` (including `reactbits/`), `lib/` importers & storage |
+| Backend services | `backend/` | `server.mjs`, `db.mjs`, `cache.mjs`, `library.mjs`, `cloud-config.mjs`, `sarvam.mjs`, `rate-limit.mjs` |
+| Vercel APIs | `api/` | `cloud-config.mjs`, `library.mjs`, `health.mjs` |
+| Relay microservice | `relay/` | Rust/Axum + Redis 24-hour expiring link service |
+| Scripts & tests | `scripts/`, `test/` | Build, bundle, smoke checks, and Node test suite |
+| Build output | `dist/` | Pure generated build output (gitignored) |
 
 Tests exercise the logic, exchange format, local HTTP interface and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. The Sarvam connection checks need a configured key. CSS was checked at desktop and simulated phone widths. This is a prototype for the Read More Books track. Before submission demonstrate at least one real Sarvam call in the actual app.
 

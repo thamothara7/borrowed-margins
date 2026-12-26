@@ -1,17 +1,17 @@
-import {openLibrary} from '../src/library-store.js';
-import {CloudPanel} from '../src/cloud-panel.jsx';
+import {openLibrary} from './lib/library-store.js';
+import {CloudPanel} from './components/CloudPanel.jsx';
 import {
   activeUser, cloudSupported, finishDropbox, onAuthChange, parseShareHash, setRuntimeCloudDefaults
-} from '../src/cloud.js';
-import {SarvamPanel} from '../src/sarvam-panel.jsx';
-import {ShareBook, SharedBook, mountShare} from '../src/share.jsx';
-import {Walkthrough} from '../src/walkthrough.jsx';
-import {paths} from '../src/icons.js';
-import {createReaderView, ReadingPrefs} from '../src/reader.jsx';
-import {bookFileTypes, paginateBook, readBookFile} from '../src/import-book.js';
-import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from './exchange.js';
-import {originals, themes} from './stories.js';
-import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from './core.js';
+} from './lib/cloud.js';
+import {SarvamPanel} from './components/SarvamPanel.jsx';
+import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
+import {Walkthrough} from './components/Walkthrough.jsx';
+import {paths} from './lib/icons.js';
+import {createReaderView, ReadingPrefs} from './components/Reader.jsx';
+import {bookFileTypes, paginateBook, readBookFile} from './lib/import-book.js';
+import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from '../shared/exchange.js';
+import {originals, themes} from '../shared/stories.js';
+import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due} from '../shared/core.js';
 
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
 const authorServer=Boolean($('meta[name=author-server]'));
@@ -377,10 +377,14 @@ function newBook(){
     </details>
     <p id="warning" role="alert" class="error"></p>${btn('importbook','Import file','primary full')}`);
 }
-function addBook(title,text,author,thumbnail,sourceFormat){
-  const scenes=paginateBook(text);
+function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
+  const scenes=precomputed?.scenes || paginateBook(text);
   if(!scenes.length)throw Error('Enter some readable book text.');
-  state.books.unshift({id:id(),title,author,scenes,thumbnail,sourceFormat,words:countWords(scenes),intro:bookIntro(scenes),genre:'Imported book'});
+  const styles=precomputed?.styles;
+  state.books.unshift({
+    id:id(),title,author,scenes,...(styles?{styles}:{}),
+    thumbnail,sourceFormat,words:countWords(scenes),intro:bookIntro(scenes),genre:'Imported book'
+  });
   save();go('shelf');tell('Book added to your bookshelf.');
 }
 async function importBook(element){
@@ -394,9 +398,9 @@ async function importBook(element){
       const shared=readBookPacket(await file.text());
       if(ticket===recSession)receiveBook(shared);
     } else {
-      const {title,text,author,thumbnail}=await readBookFile(file);
+      const {title,text,author,thumbnail,scenes,styles}=await readBookFile(file);
       const ext=file.name.split('.').at(-1).toUpperCase();
-      if(ticket===recSession)addBook(title,text,author,thumbnail,ext==='MD'?'MARKDOWN':ext);
+      if(ticket===recSession)addBook(title,text,author,thumbnail,ext==='MD'?'MARKDOWN':ext,scenes?{scenes,styles}:undefined);
     }
   } catch(error){
     if(ticket===recSession)warn(error.message);

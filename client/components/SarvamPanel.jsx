@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {themes} from '../dist/stories.js';
+import {themes} from '../../shared/stories.js';
 
 const models=[['saaras','Saaras'],['105b','Sarvam 105B']];
 export function SarvamPanel({configured}){

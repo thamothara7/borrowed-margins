@@ -1,4 +1,4 @@
-import {maxBookText} from '../dist/exchange.js';
+import {maxBookText} from '../../shared/exchange.js';
 
 export function extractPdfPageText(items) {
   const lines = [];

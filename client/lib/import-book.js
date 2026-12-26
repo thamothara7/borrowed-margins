@@ -1,7 +1,7 @@
-import {markdownText} from './markdown.js';
+import {parseMarkdownBlocks, paginateMarkdownBlocks} from '../../shared/markdown.js';
 import {readPdf} from './pdf-book.js';
 import { strFromU8, unzipSync } from 'fflate';
-import { maxBookText } from '../dist/exchange.js';
+import { maxBookText } from '../../shared/exchange.js';
 
 export const bookFileTypes='.epub,.pdf,.txt,.md,.markdown,.docx,.marginbook';
 export const maxBookFile = 25_000_000;
@@ -175,7 +175,19 @@ export async function readBookFile(file) {
       throw Error('Save the text file as UTF-8 and try again.');
     }
   } else throw Error('Choose a PDF, EPUB, DOCX, TXT or Markdown file.');
-  if(['md','markdown'].includes(extension))result.text=markdownText(result.text);
+  if (['md','markdown'].includes(extension)) {
+    const parsed = parseMarkdownBlocks(result.text);
+    const {scenes, styles} = paginateMarkdownBlocks(parsed.blocks);
+    if (!scenes.length) throw Error('This Markdown file has no readable text.');
+    const plain = parsed.blocks.map(b => b.text).join('\n\n');
+    if (plain.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
+    return {
+      text: plain,
+      scenes,
+      styles,
+      title: (parsed.title || fallback || 'Untitled book').slice(0, 120)
+    };
+  }
   if (!result.text.trim() || result.text.includes('\u0000')) throw Error('This book has no readable text.');
   if (result.text.length > maxBookText) throw Error('This book exceeds the 2 million character limit.');
   return {...result, title:(result.title || fallback || 'Untitled book').slice(0,120)};

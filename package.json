@@ -8,9 +8,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.mjs",
+    "start": "node --env-file-if-exists=.env backend/server.mjs",
     "test": "node --test",
-    "portable": "node bundle.mjs",
+    "portable": "node scripts/bundle.mjs",
     "build": "node --env-file-if-exists=.env scripts/build-client.mjs",
     "prestart": "npm run build",
     "preportable": "npm run build",
@@ -24,7 +24,8 @@
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "redis": "^6.4.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

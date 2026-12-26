@@ -1,66 +1,65 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {id, packet, readPacket, readScene} from '../dist/core.js';
-import {bookPacket, readBookPacket} from '../dist/exchange.js';
-import {paginateBook} from '../src/import-book.js';
+import {id, packet, readPacket, readScene} from '../shared/core.js';
+import {bookPacket, readBookPacket} from '../shared/exchange.js';
+import {paginateBook} from '../client/lib/import-book.js';
 
 const line = 'First sentence. Another sentence. First sentence.';
-const book = {id:id(), title:'A test book', scenes:[[line,line],['Next page.']]};
+const book = {id: id(), title: 'A test book', scenes: [[line, line], ['Next page.']]};
 const start = line.lastIndexOf('First');
-const anchor = {book:book.id, page:0, paragraph:1, start, end:line.length, line:line.slice(start)};
-const textNote = {id:id(), from:'Rani', body:'This is the second occurrence.', anchor};
-const voiceNote = {id:id(), from:'Rani', body:'', anchor, audio:'data:audio/webm;base64,YWJj'};
+const anchor = {book: book.id, page: 0, paragraph: 1, start, end: line.length, line: line.slice(start)};
+const textNote = {id: id(), from: 'Rani', body: 'This is the second occurrence.', anchor};
+const voiceNote = {id: id(), from: 'Rani', body: '', anchor, audio: 'data:audio/webm;base64,YWJj'};
 
 test('a book carries only selected notes with exact positions and no personal reading state', () => {
-  const raw = bookPacket({...book, reading:20}, [{...textNote, where:'private location'}, voiceNote]);
+  const raw = bookPacket({...book, reading: 20}, [{...textNote, where: 'private location'}, voiceNote]);
   const received = readBookPacket(raw);
   assert(!raw.includes('private location'));
-  assert.equal(received.book.reading,undefined);
-  assert.deepEqual(received.book.scenes,book.scenes);
-  assert.equal(received.notes[1].audio,voiceNote.audio);
-  assert.deepEqual(received.notes[0].anchor,anchor);
-  assert.equal(received.notes[0].box,'waiting');
-  assert.equal(readScene(received.notes[0],received.book,0,[]),true);
-  assert.equal(readScene(received.notes[0],received.book,1,[]),false);
-  assert.deepEqual(readBookPacket(bookPacket(book,[])).notes,[]);
+  assert.equal(received.book.reading, undefined);
+  assert.deepEqual(received.book.scenes, book.scenes);
+  assert.equal(received.notes[1].audio, voiceNote.audio);
+  assert.deepEqual(received.notes[0].anchor, anchor);
+  assert.equal(received.notes[0].box, 'waiting');
+  assert.equal(readScene(received.notes[0], received.book, 0, []), true);
+  assert.equal(readScene(received.notes[0], received.book, 1, []), false);
+  assert.deepEqual(readBookPacket(bookPacket(book, [])).notes, []);
 });
 
 test('book exchange rejects altered positions, foreign notes, and duplicate capsules', () => {
-  const raw = bookPacket(book,[textNote]);
+  const raw = bookPacket(book, [textNote]);
   const invalidAnchor = JSON.parse(raw);
   invalidAnchor.notes[0].anchor.start--;
-  assert.throws(()=>readBookPacket(JSON.stringify(invalidAnchor)));
-  const otherBook = {...book,id:id()};
+  assert.throws(() => readBookPacket(JSON.stringify(invalidAnchor)));
+  const otherBook = {...book, id: id()};
   const foreign = JSON.parse(raw);
   foreign.notes[0].anchor.book = otherBook.id;
-  assert.throws(()=>readBookPacket(JSON.stringify(foreign)));
-  assert.throws(()=>bookPacket(book,[textNote,textNote]));
-  assert.throws(()=>readPacket(packet(textNote,[book])),/matching book/);
+  assert.throws(() => readBookPacket(JSON.stringify(foreign)));
+  assert.throws(() => bookPacket(book, [textNote, textNote]));
+  assert.throws(() => readPacket(packet(textNote, [book])), /matching book/);
 });
 
 test('import pagination preserves intentional line breaks and keeps Unicode text intact', () => {
   assert.deepEqual(paginateBook('First line.\r\nSecond line.\r\n\r\nNext paragraph.'),
-    [['First line.\nSecond line.','Next paragraph.']]);
+    [['First line.\nSecond line.', 'Next paragraph.']]);
   const long = 'a' + '📖'.repeat(425);
-  assert.equal(paginateBook(long).flat().join(''),long);
+  assert.equal(paginateBook(long).flat().join(''), long);
 });
 
 test('reviewers can import the sample and find its sentence note only in the second scene', async () => {
-  const {sampleBook,sampleBookNote} = await import('../src/sample-book.js');
-  const {book,notes:[note]} = readBookPacket(bookPacket(sampleBook,[sampleBookNote]));
-  assert.equal(readScene(note,book,0,[]),false);
-  assert.equal(readScene(note,book,1,[]),true);
-  assert.equal(note.anchor.line,'The window seat was still warm.');
+  const {sampleBook, sampleBookNote} = await import('../client/lib/sample-book.js');
+  const {book, notes: [note]} = readBookPacket(bookPacket(sampleBook, [sampleBookNote]));
+  assert.equal(readScene(note, book, 0, []), false);
+  assert.equal(readScene(note, book, 1, []), true);
+  assert.equal(note.anchor.line, 'The window seat was still warm.');
 });
 
-
-test('backup packets preserve an imported cover and reject external or active content',()=>{
-  const thumbnail='data:image/jpeg;base64,/9j/2Q==';
-  const {book:restored}=readBookPacket(bookPacket({...book,thumbnail,sourceFormat:'PDF'},[]));
-  assert.equal(restored.thumbnail,thumbnail);
-  assert.equal(restored.sourceFormat,'PDF');
-  for(const invalid of ['https://example.com/art.jpg','data:image/svg+xml;base64,AAAA']){
-    assert.throws(()=>bookPacket({...book,thumbnail:invalid},[]));
+test('backup packets preserve an imported cover and reject external or active content', () => {
+  const thumbnail = 'data:image/jpeg;base64,/9j/2Q==';
+  const {book: restored} = readBookPacket(bookPacket({...book, thumbnail, sourceFormat: 'PDF'}, []));
+  assert.equal(restored.thumbnail, thumbnail);
+  assert.equal(restored.sourceFormat, 'PDF');
+  for (const invalid of ['https://example.com/art.jpg', 'data:image/svg+xml;base64,AAAA']) {
+    assert.throws(() => bookPacket({...book, thumbnail: invalid}, []));
   }
 });
 
@@ -72,17 +71,17 @@ test('paginateBook keeps every scene with separators inside the 1250-char AI lim
 });
 
 test('extractPdfPageText de-hyphenates wrapped prose and groups spaced paragraphs', async () => {
-  const {extractPdfPageText} = await import('../src/pdf-book.js');
+  const {extractPdfPageText} = await import('../client/lib/pdf-book.js');
   const text = extractPdfPageText([
-    {str:'The quiet morn-', hasEOL:true, transform:[1,0,0,12,72,700], width:100, height:12},
-    {str:'ing train arrived.', hasEOL:true, transform:[1,0,0,12,72,686], width:110, height:12},
-    {str:'A second paragraph.', hasEOL:true, transform:[1,0,0,12,72,658], width:110, height:12}
+    {str: 'The quiet morn-', hasEOL: true, transform: [1, 0, 0, 12, 72, 700], width: 100, height: 12},
+    {str: 'ing train arrived.', hasEOL: true, transform: [1, 0, 0, 12, 72, 686], width: 110, height: 12},
+    {str: 'A second paragraph.', hasEOL: true, transform: [1, 0, 0, 12, 72, 658], width: 110, height: 12}
   ]);
   assert.equal(text, 'The quiet morning train arrived.\n\nA second paragraph.');
 });
 
 test('book shares preserve validated sender and receiver IDs and build clean hash links', async () => {
-  const {buildShareHash, parseShareHash} = await import('../src/cloud.js');
+  const {buildShareHash, parseShareHash} = await import('../client/lib/cloud.js');
   const raw = bookPacket(book, [textNote], {
     from: 'sender@example.com',
     fromName: 'Rani',
@@ -122,8 +121,29 @@ test('book shares preserve validated sender and receiver IDs and build clean has
   assert.equal(parseShareHash('#share=kind=dropbox&url=https://evil.example/file'), null);
 });
 
-test('Markdown uses readable headings, emphasis, links, and code without active markup',async()=>{
-  const {markdownText}=await import('../src/markdown.js');
-  assert.equal(markdownText('# Heading\n\n**Bold** [text](https://example.org)\n\n```js\nconst x = 1;\n```'),
-    'Heading\n\nBold text\n\nconst x = 1;');
+test('Markdown parses rich blocks, inline marks, and code while stripping unsafe HTML/links', async () => {
+  const {markdownText, parseMarkdownBlocks, paginateMarkdownBlocks} = await import('../shared/markdown.js');
+  const source = '# Chapter One\n\n**Bold** [link](https://example.org) and [bad](javascript:alert(1))\n\n<script>alert(1)</script>\n\n```js\nconst x = 1;\n```';
+  assert.equal(
+    markdownText(source),
+    'Chapter One\n\nBold link and bad\n\nconst x = 1;'
+  );
+  const {title, blocks} = parseMarkdownBlocks(source);
+  assert.equal(title, 'Chapter One');
+  assert.equal(blocks[0].type, 'h1');
+  assert.equal(blocks[1].marks.some(m => m.kind === 'strong'), true);
+  assert.equal(blocks[1].marks.some(m => m.kind === 'link' && m.href === 'https://example.org/'), true);
+  assert.equal(blocks[1].marks.some(m => m.kind === 'link' && m.href?.includes('javascript:')), false);
+  assert.equal(blocks[2].type, 'code');
+  assert.equal(blocks[2].lang, 'js');
+
+  const {scenes, styles} = paginateMarkdownBlocks(blocks);
+  const mdBook = {id: id(), title, scenes, styles, sourceFormat: 'MARKDOWN'};
+  const roundTrip = readBookPacket(bookPacket(mdBook, []));
+  assert.deepEqual(roundTrip.book.styles, styles);
+
+  // Reject unsafe style link protocols inside exchange packets.
+  const tampered = JSON.parse(bookPacket(mdBook, []));
+  tampered.book.styles[0][1].marks.push({start: 0, end: 4, kind: 'link', href: 'javascript:alert(1)'});
+  assert.throws(() => readBookPacket(JSON.stringify(tampered)));
 });

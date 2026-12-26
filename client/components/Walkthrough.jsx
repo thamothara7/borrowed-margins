@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle,
   getCloudSettings, prepareGoogle
-} from './cloud.js';
+} from '../lib/cloud.js';
 
 export function Walkthrough({onFinish, onImportBook, onSignedIn}) {
   const [step, setStep] = useState(0);

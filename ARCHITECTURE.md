@@ -113,6 +113,47 @@ EPUB follows the package spine and checks the `cover-image` property and EPUB 2 
 
 The backup contract favors independently restorable snapshots over sync conflicts. A user's progress and the original uploaded files stay outside the snapshot. Scheduled backups, indexing a very large library without loading book text, searchable scanned pages and merging concurrent cloud edits would require separate storage and processing changes.
 
-### Server-owned provider configuration and account backups
+### Server-owned provider configuration, database, and caching architecture
 
-The reader asks `/api/cloud-config` for the deployment's public OAuth identifiers. Browser settings cannot override them. The PostgreSQL library endpoint checks the signed-in account with its provider before using the provider and immutable account ID to scope every query. The database stores validated book snapshots, with one current copy per book and account. Vercel and the Docker server share the same implementation. Drive and Dropbox can still hold separate backup files.
+```mermaid
+flowchart LR
+  U["Browser Reader (React 19 + IndexedDB + React Bits)"]
+  CDN["Vercel Edge / Static Site (site/)"]
+  API["Backend API (backend/server.mjs or api/*.mjs)"]
+  CACHE["Cache Layer (Redis + LRU memory fallback)"]
+  DB["PostgreSQL (bm_users, bm_library, bm_shares)"]
+  RELAY["Rust/Axum Relay (relay/)"]
+  OAUTH["Google Drive / Dropbox OAuth"]
+  AI["Sarvam AI (Saaras v4, Sarvam 105B)"]
+
+  U --> CDN
+  U --> API
+  U --> OAUTH
+  API --> CACHE
+  API --> DB
+  API --> RELAY
+  RELAY --> CACHE
+  API --> AI
+```
+
+| Layer | Directory | Responsibility |
+| --- | --- | --- |
+| Static assets & styles | `public/` | HTML entrypoints, brand SVG favicon, editorial CSS, React Bits styles, fonts |
+| Isomorphic domain | `shared/` | Core capsule/theme validation, `.marginbook` codec, Markdown AST parser & paginator |
+| Frontend client | `client/` | React 19 views, React Bits UI components, PDF/EPUB/DOCX/MD importers, IndexedDB v2 store |
+| Backend services | `backend/` | HTTP server, PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), rate limiter, Sarvam adapter |
+| Serverless adapters | `api/` | Thin Vercel routes delegating directly to `backend/` |
+| Expiring share relay | `relay/` | Rust/Axum service backed by Redis (`SET book:<uuid> NX EX 86400`) |
+| Build output | `dist/` | Pure generated artifacts (gitignored) built by `npm run build` |
+
+#### Cache-aside TTL & invalidation policy
+
+| Cache key | Store | TTL | Invalidation |
+| --- | --- | --- | --- |
+| `bm:auth:<provider>:<sha256>` | Redis / LRU | 120 s | Expires naturally; reduces repeated OAuth userinfo calls |
+| `bm:lib:list:<provider>:<owner>` | Redis / LRU | 60 s | Invalidated on `PUT` or `DELETE /api/library` |
+| `bm:lib:book:<provider>:<owner>:<id>` | Redis / LRU | 300 s | Invalidated on `PUT` or `DELETE /api/library?id=<id>` |
+| `bm:rl:<scope>:<ip>` | Redis / LRU | 60 s | Fixed-window counter for AI rate limiting |
+| `book:<uuid>` (relay) | Redis | 24 h | Atomic `SET NX EX 86400`; read-only until expiry |
+
+All provider credentials and feature flags are owned exclusively by the backend environment (`/api/cloud-config` and `/api/health`). Browser settings cannot override OAuth client IDs or database connections. PostgreSQL enforces per-account isolation via `(provider, owner, book_id)` primary keys derived from verified provider tokens.

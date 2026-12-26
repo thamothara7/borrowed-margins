@@ -1,182 +1,225 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {originals,themes} from '../dist/stories.js';
-import {seed,id,packet,readPacket,receive,segment,validTheme,readScene,verifiedEvidence,due,dayMs} from '../dist/core.js';
-import {sarvam,createApp} from '../server.mjs';
-const note={id:id(),from:'Rani',body:'நினைவிருக்கா? Remember the seat?',theme:'included',box:'outgoing'};
-test('each theme is reachable and every scene is tagged consistently',()=>{
-  const seen=new Set();
-  for(const b of originals){
-    assert.equal(b.scenes.length,b.tags.length);
-    for(const tags of b.tags) for(const t of tags){assert(validTheme(t));seen.add(t)}
-    assert.equal(b.quiz.length,3);
+import {originals, themes} from '../shared/stories.js';
+import {seed, id, packet, readPacket, receive, segment, validTheme, readScene, verifiedEvidence, due, dayMs} from '../shared/core.js';
+import {sarvam, createApp} from '../backend/server.mjs';
+import {cacheGet, cacheSet, cacheDel, cacheGetJson, cacheStatus, closeCache} from '../backend/cache.mjs';
+
+const note = {id: id(), from: 'Rani', body: 'நினைவிருக்கா? Remember the seat?', theme: 'included', box: 'outgoing'};
+
+test('each theme is reachable and every scene is tagged consistently', () => {
+  const seen = new Set();
+  for (const b of originals) {
+    assert.equal(b.scenes.length, b.tags.length);
+    for (const tags of b.tags) for (const t of tags) { assert(validTheme(t)); seen.add(t); }
+    assert.equal(b.quiz.length, 3);
   }
-  assert.deepEqual(seen,new Set(Object.keys(themes)));
+  assert.deepEqual(seen, new Set(Object.keys(themes)));
 });
-test('same hidden note opens at three different locations without matching earlier words',()=>{
-  assert.deepEqual(seed().notes,[]);
-  assert.deepEqual(seed().books,[]);
-  const n={box:'waiting',theme:'quiet'};
-  assert.deepEqual(originals.map(b=>b.tags.findIndex((tags,i)=>readScene(n,b,i,tags))+1),[3,3,2]);
-  for(const b of originals) for(const [i,t] of b.tags.entries()) {
-    assert.equal(readScene({...n,box:'open'},b,i,t),false);
-    assert.equal(readScene(note,b,i,t),false);
-  }
-});
-test('every pin opens only on its own scene, including across story boundaries',()=>{
-  let checked=0;
-  for(const b of originals)for(const [i,lines] of b.scenes.entries())for(const line of lines){
-    const n=readPacket(packet({...note,theme:undefined,anchor:{book:b.id,page:i,line}}));
-    for(const other of originals)for(const [j,t]of other.tags.entries()){
-      assert.equal(readScene(n,other,j,t),other.id===b.id&&i===j);checked++;
-    }
-  }
-  assert(checked>400);
-});
-test('reading progress supports a next-day recall prompt',()=>{
-  assert(!due({},dayMs*5));assert(!due({finished:1},dayMs));assert(due({finished:1},dayMs+1));
-  assert(!due({finished:1,reviewed:dayMs},dayMs+1));
-});
-test('pasted text respects paragraph boundaries and the model input limit',()=>{
-  const s='பள்ளிக்கூடம். Chennai! '.repeat(190);
-  const out=segment(s+'\n\n'+s);
-  assert(out.length>2);assert(out.every(a=>a.join('\n\n').length<1250));
-  assert.deepEqual(segment('A\n\nB\r\n\r\nC'),[['A','B','C']]);
-  assert.throws(()=>segment('x'.repeat(1000)));
-});
-test('packet round-trip omits progress and playback state, preserves supplied bytes',()=>{
-  // Opaque bytes for transport tests only. No speech or media is generated.
-  const n={...note,audio:'data:audio/webm;base64,YWJj',where:'Secret',foundOn:3,rev:1};
-  const raw=packet(n),m=readPacket(raw);
-  assert(!raw.includes('Secret'));assert.equal(m.box,'waiting');assert.equal(m.audio,n.audio);assert.equal(m.body,n.body);
-  assert.throws(()=>receive([m],m));assert.equal(receive([note],m).length,2);
-});
-test('replies require the corresponding original on this device',()=>{
-  const reply=readPacket(packet({...note,id:id(),replyTo:note.id}));
-  assert.equal(reply.box,'open');assert.throws(()=>receive([],reply));assert.equal(receive([note],reply).length,2);
-});
-test('malformed capsules and unsupported media are rejected',()=>{
-  for(const extra of [{theme:'constructor'},{theme:'__proto__'},{from:1},{audio:'https://example.com/a.mp3'},{id:'123'}, {body:'a'.repeat(651)}, {audio:'data:text/html;base64,YWJj'},{anchor:{book:'tea',page:1,line:'made up'}}]){
-    assert.throws(()=>readPacket(JSON.stringify({format:'bm1',...note,...extra})));
-  }
-  for(const bad of ['{}','null','[1','x'.repeat(2200001)])assert.throws(()=>readPacket(bad));
-});
-test('evidence must include a real excerpt and a supported category',()=>{
-  const line='He slipped the ticket under my book.';
-  assert.equal(verifiedEvidence({theme:'none',quote:line},line),null);
-  assert.equal(verifiedEvidence({theme:'quiet',quote:'paid quietly'},line),null);
-  assert.equal(verifiedEvidence({theme:'quiet',quote:'    '},line),null);
-  assert.equal(verifiedEvidence({theme:'quiet',quote:'the ticket'},line).theme,'quiet');
-});
-test('Saaras adapter builds expected form and reads a mixed-language transcript',async()=>{
-  const result=await sarvam('/api/transcribe',Buffer.from('test-only'),'audio/webm','test-key',async(url,options)=>{
-    assert.equal(url,'https://api.sarvam.ai/speech-to-text');
-    assert.equal(options.headers['api-subscription-key'],'test-key');
-    assert.equal(options.body.get('mode'),'codemix');assert.equal(options.body.get('model'),'saaras:v4');
-    assert.equal(options.body.get('file').type,'audio/webm');
-    assert.equal(options.body.get('language_code'),'unknown');
-    return Response.json({transcript:note.body});
-  });
-  assert.equal(result.transcript,note.body);
-});
-test('105B adapter limits outbound content, checks literal evidence and ignores unexpected fields',async()=>{
-  const text='Rani quietly kept a seat for me.';
-  const payload=Buffer.from(JSON.stringify({kind:'scene',text,notes:[note],future:'forbidden'}));
-  for(const quote of ['kept a seat','imagined content']){
-    const result=await sarvam('/api/theme',payload,'application/json','test-key',async(url,options)=>{
-      assert(!options.body.includes('forbidden'));assert(!options.body.includes('நினைவிருக்கா'));
-      assert.equal(url,'https://api.sarvam.ai/v2/chat/completions');
-      const body=JSON.parse(options.body);assert.equal(body.model,'sarvam-105b');assert.equal(body.reasoning_effort,'none');assert.equal(body.response_format.type,'json_schema');
-      return Response.json({choices:[{message:{content:JSON.stringify({theme:'included',quote,extra:'hidden'})}}]});
-    });
-    assert.deepEqual(result.match,quote==='kept a seat'?{theme:'included',quote}:null);
-  }
-});
-test('adapter errors cannot echo the key or upstream body',async()=>{
-  await assert.rejects(sarvam('/api/transcribe',Buffer.from('stub'),'audio/mp4','test-key',async()=>new Response('test-key',{status:429})),e=>!e.message.includes('test-key')&&e.status===502);
-  await assert.rejects(sarvam('/api/transcribe',Buffer.from('stub'),'audio/mp4','test-key',async()=>new Response('test-key',{status:403})),e=>!e.message.includes('test-key')&&e.message.includes('Check the key'));
-  await assert.rejects(sarvam('/api/theme',Buffer.from('{}'),'application/json','test-key'),e=>e.status===400);
-});
-async function withApp(key,fn,extra={}){
-  const app=createApp({apiKey:key,transport:async()=>Response.json({transcript:'file received'}),oauth:{},...extra});
-  await new Promise(ok=>app.listen(0,'127.0.0.1',ok));
-  try{await fn('http://127.0.0.1:'+app.address().port)}
-  finally{app.close()}
-}
-test('client files work without a key, server data stays outside the static root',async()=>{
-  await withApp('',async root=>{
-    assert.deepEqual(await (await fetch(root+'/api/status')).json(),{available:false});
-    for(const file of ['/', '/ui.js','/app.js','/core.js','/stories.js','/style.css','/art/stories.webp','/pdf/pdf.min.mjs','/pdf/pdf.worker.min.mjs'])assert.equal((await fetch(root+file)).status,200);
-    for(const file of ['/.env','/server.mjs','/package.json','/art/../.env'])assert.equal((await fetch(root+file)).status,404);
-    assert.equal((await fetch(root+'/api/theme',{method:'POST',headers:{Origin:root,'x-bm-request':'1'}})).status,503);
-  });
-});
-test('only local same-origin posts reach configured adapter',async()=>{
-  await withApp('unit-test-only',async root=>{
-    const headers={'x-bm-request':'1','content-type':'audio/webm'};
-    const call=origin=>fetch(root+'/api/transcribe',{method:'POST',headers:{...headers,origin},body:'stub'});
-    assert.equal((await call('https://example.org')).status,403);
-    assert.equal((await call(root)).status,200);
-    assert.equal((await fetch(root+'/api/transcribe',{method:'POST',headers:{...headers,origin:root},body:Buffer.alloc(1500001)})).status,413);
-  });
-});
-test('no credential value is required in the browser source',async()=>{
-  for(const file of ['app.js','index.html','core.js','stories.js']){
-    const s=await readFile('dist/'+file,'utf8');
-    assert(!s.includes('SARVAM_API_KEY'));assert(!s.includes('api-subscription-key'));
+
+test('same hidden note opens at three different locations without matching earlier words', () => {
+  assert.deepEqual(seed().notes, []);
+  assert.deepEqual(seed().books, []);
+  const n = {box: 'waiting', theme: 'quiet'};
+  assert.deepEqual(originals.map(b => b.tags.findIndex((tags, i) => readScene(n, b, i, tags)) + 1), [3, 3, 2]);
+  for (const b of originals) for (const [i, t] of b.tags.entries()) {
+    assert.equal(readScene({...n, box: 'open'}, b, i, t), false);
+    assert.equal(readScene(note, b, i, t), false);
   }
 });
 
-test('author connection checks send only built-in samples and report independent model access',async()=>{
-  const sent=[];
-  const app=createApp({apiKey:'test-key',oauth:{},transport:async(url,{body})=>{
-    sent.push(url);
-    if(body instanceof FormData){
-      const file=body.get('file');
-      assert.equal(file.type,'audio/mpeg');
-      assert(file.size>1000);
-      return Response.json({transcript:'There is room on the bus.'});
+test('every pin opens only on its own scene, including across story boundaries', () => {
+  let checked = 0;
+  for (const b of originals) for (const [i, lines] of b.scenes.entries()) for (const line of lines) {
+    const n = readPacket(packet({...note, theme: undefined, anchor: {book: b.id, page: i, line}}));
+    for (const other of originals) for (const [j, t] of other.tags.entries()) {
+      assert.equal(readScene(n, other, j, t), other.id === b.id && i === j);
+      checked++;
     }
-    const request=JSON.parse(body);
-    const {text}=JSON.parse(request.messages.at(-1).content);
-    assert(text.includes('made room for me'));
-    return Response.json({choices:[{message:{content:JSON.stringify({theme:'included',quote:'made room for me'})}}]});
-  }});
-  await new Promise(ok=>app.listen(0,'127.0.0.1',ok));
-  const root='http://127.0.0.1:'+app.address().port;
-  const check=(model,origin=root,body)=>fetch(root+'/api/sarvam/check/'+model,{
-    method:'POST',headers:{Origin:origin,'X-BM-Request':'1'},body
+  }
+  assert(checked > 400);
+});
+
+test('reading progress supports a next-day recall prompt', () => {
+  assert(!due({}, dayMs * 5));
+  assert(!due({finished: 1}, dayMs));
+  assert(due({finished: 1}, dayMs + 1));
+  assert(!due({finished: 1, reviewed: dayMs}, dayMs + 1));
+});
+
+test('pasted text respects paragraph boundaries and the model input limit', () => {
+  const s = 'பள்ளிக்கூடம். Chennai! '.repeat(190);
+  const out = segment(s + '\n\n' + s);
+  assert(out.length > 2);
+  assert(out.every(a => a.join('\n\n').length < 1250));
+  assert.deepEqual(segment('A\n\nB\r\n\r\nC'), [['A', 'B', 'C']]);
+  assert.throws(() => segment('x'.repeat(1000)));
+});
+
+test('packet round-trip omits progress and playback state, preserves supplied bytes', () => {
+  const n = {...note, audio: 'data:audio/webm;base64,YWJj', where: 'Secret', foundOn: 3, rev: 1};
+  const raw = packet(n), m = readPacket(raw);
+  assert(!raw.includes('Secret'));
+  assert.equal(m.box, 'waiting');
+  assert.equal(m.audio, n.audio);
+  assert.equal(m.body, n.body);
+  assert.throws(() => receive([m], m));
+  assert.equal(receive([note], m).length, 2);
+});
+
+test('replies require the corresponding original on this device', () => {
+  const reply = readPacket(packet({...note, id: id(), replyTo: note.id}));
+  assert.equal(reply.box, 'open');
+  assert.throws(() => receive([], reply));
+  assert.equal(receive([note], reply).length, 2);
+});
+
+test('malformed capsules and unsupported media are rejected', () => {
+  for (const extra of [{theme: 'constructor'}, {theme: '__proto__'}, {from: 1}, {audio: 'https://example.com/a.mp3'}, {id: '123'}, {body: 'a'.repeat(651)}, {audio: 'data:text/html;base64,YWJj'}, {anchor: {book: 'tea', page: 1, line: 'made up'}}]) {
+    assert.throws(() => readPacket(JSON.stringify({format: 'bm1', ...note, ...extra})));
+  }
+  for (const bad of ['{}', 'null', '[1', 'x'.repeat(2200001)]) assert.throws(() => readPacket(bad));
+});
+
+test('evidence must include a real excerpt and a supported category', () => {
+  const line = 'He slipped the ticket under my book.';
+  assert.equal(verifiedEvidence({theme: 'none', quote: line}, line), null);
+  assert.equal(verifiedEvidence({theme: 'quiet', quote: 'paid quietly'}, line), null);
+  assert.equal(verifiedEvidence({theme: 'quiet', quote: '    '}, line), null);
+  assert.equal(verifiedEvidence({theme: 'quiet', quote: 'the ticket'}, line).theme, 'quiet');
+});
+
+test('Saaras adapter builds expected form and reads a mixed-language transcript', async () => {
+  const result = await sarvam('/api/transcribe', Buffer.from('test-only'), 'audio/webm', 'test-key', async (url, options) => {
+    assert.equal(url, 'https://api.sarvam.ai/speech-to-text');
+    assert.equal(options.headers['api-subscription-key'], 'test-key');
+    assert.equal(options.body.get('mode'), 'codemix');
+    assert.equal(options.body.get('model'), 'saaras:v4');
+    assert.equal(options.body.get('file').type, 'audio/webm');
+    assert.equal(options.body.get('language_code'), 'unknown');
+    return Response.json({transcript: note.body});
+  });
+  assert.equal(result.transcript, note.body);
+  assert.equal(result.costing, undefined);
+});
+
+test('105B adapter limits outbound content, checks literal evidence and ignores unexpected fields', async () => {
+  const text = 'Rani quietly kept a seat for me.';
+  const payload = Buffer.from(JSON.stringify({kind: 'scene', text, notes: [note], future: 'forbidden'}));
+  for (const quote of ['kept a seat', 'imagined content']) {
+    const result = await sarvam('/api/theme', payload, 'application/json', 'test-key', async (url, options) => {
+      assert(!options.body.includes('forbidden'));
+      assert(!options.body.includes('நினைவிருக்கா'));
+      assert.equal(url, 'https://api.sarvam.ai/v2/chat/completions');
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, 'sarvam-105b');
+      assert.equal(body.reasoning_effort, 'none');
+      assert.equal(body.response_format.type, 'json_schema');
+      return Response.json({choices: [{message: {content: JSON.stringify({theme: 'included', quote, extra: 'hidden'})}}]});
+    });
+    assert.deepEqual(result.match, quote === 'kept a seat' ? {theme: 'included', quote} : null);
+    assert.equal(result.costing, undefined);
+  }
+});
+
+test('adapter errors cannot echo the key or upstream body', async () => {
+  await assert.rejects(sarvam('/api/transcribe', Buffer.from('stub'), 'audio/mp4', 'test-key', async () => new Response('test-key', {status: 429})), e => !e.message.includes('test-key') && e.status === 502);
+  await assert.rejects(sarvam('/api/transcribe', Buffer.from('stub'), 'audio/mp4', 'test-key', async () => new Response('test-key', {status: 403})), e => !e.message.includes('test-key') && e.message.includes('Check the key'));
+  await assert.rejects(sarvam('/api/theme', Buffer.from('{}'), 'application/json', 'test-key'), e => e.status === 400);
+});
+
+async function withApp(key, fn, extra = {}) {
+  const app = createApp({apiKey: key, transport: async () => Response.json({transcript: 'file received'}), oauth: {}, ...extra});
+  await new Promise(ok => app.listen(0, '127.0.0.1', ok));
+  try { await fn('http://127.0.0.1:' + app.address().port); }
+  finally { app.close(); }
+}
+
+test('client files, favicon, and /api/health work without a key; server code stays outside static root', async () => {
+  await withApp('', async root => {
+    assert.deepEqual(await (await fetch(root + '/api/status')).json(), {available: false});
+    const health = await (await fetch(root + '/api/health')).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.services.cache.connected, true);
+    for (const file of ['/', '/ui.js', '/favicon.svg', '/favicon.ico', '/style.css', '/art/stories.webp', '/pdf/pdf.min.mjs', '/pdf/pdf.worker.min.mjs']) {
+      assert.equal((await fetch(root + file)).status, 200, file);
+    }
+    const ico = await fetch(root + '/favicon.ico');
+    assert.equal(ico.headers.get('content-type'), 'image/svg+xml');
+    for (const file of ['/.env', '/backend/server.mjs', '/package.json', '/art/../.env']) {
+      assert.equal((await fetch(root + file)).status, 404);
+    }
+    assert.equal((await fetch(root + '/api/theme', {method: 'POST', headers: {Origin: root, 'x-bm-request': '1'}})).status, 503);
+  });
+});
+
+test('only local same-origin posts reach configured adapter', async () => {
+  await withApp('unit-test-only', async root => {
+    const headers = {'x-bm-request': '1', 'content-type': 'audio/webm'};
+    const call = origin => fetch(root + '/api/transcribe', {method: 'POST', headers: {...headers, origin}, body: 'stub'});
+    assert.equal((await call('https://example.org')).status, 403);
+    assert.equal((await call(root)).status, 200);
+    assert.equal((await fetch(root + '/api/transcribe', {method: 'POST', headers: {...headers, origin: root}, body: Buffer.alloc(1500001)})).status, 413);
+  });
+});
+
+test('no credential value is required in browser source files', async () => {
+  for (const file of ['client/app.js', 'public/index.html', 'shared/core.js', 'shared/stories.js']) {
+    const s = await readFile(file, 'utf8');
+    assert(!s.includes('SARVAM_API_KEY'));
+    assert(!s.includes('api-subscription-key'));
+  }
+});
+
+test('author connection checks send only built-in samples and report independent model access', async () => {
+  const sent = [];
+  const app = createApp({
+    apiKey: 'test-key',
+    oauth: {},
+    transport: async (url, {body}) => {
+      sent.push(url);
+      if (body instanceof FormData) {
+        const file = body.get('file');
+        assert.equal(file.type, 'audio/mpeg');
+        assert(file.size > 1000);
+        return Response.json({transcript: 'There is room on the bus.'});
+      }
+      const request = JSON.parse(body);
+      const {text} = JSON.parse(request.messages.at(-1).content);
+      assert(text.includes('made room for me'));
+      return Response.json({choices: [{message: {content: JSON.stringify({theme: 'included', quote: 'made room for me'})}}]});
+    }
+  });
+  await new Promise(ok => app.listen(0, '127.0.0.1', ok));
+  const root = 'http://127.0.0.1:' + app.address().port;
+  const check = (model, origin = root, body) => fetch(root + '/api/sarvam/check/' + model, {
+    method: 'POST', headers: {Origin: origin, 'X-BM-Request': '1'}, body
   });
   try {
-    assert.equal((await check('saaras','https://example.test')).status,403);
-    assert.equal((await check('saaras',root,'private text')).status,413);
-    assert.equal(sent.length,0);
-    const saarasRes=await check('saaras');
-    assert.equal(saarasRes.status,200);
-    const saaras=await saarasRes.json();
-    assert.equal(saaras.transcript,'There is room on the bus.');
-    assert.equal(saaras.costing.model,'saaras:v4');
-    assert.equal(saaras.costing.durationSec,4);
-    const llm=await (await check('105b')).json();
-    assert.deepEqual(llm.match,{theme:'included',quote:'made room for me'});
-    assert.equal(llm.costing.model,'sarvam-105b');
-    assert(llm.costing.estimatedInr>0);
-    assert.equal(sent.length,2);
-  }finally{app.close()}
+    assert.equal((await check('saaras', 'https://example.test')).status, 403);
+    assert.equal((await check('saaras', root, 'private text')).status, 413);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(await (await check('saaras')).json(), {transcript: 'There is room on the bus.'});
+    assert.deepEqual(await (await check('105b')).json(), {match: {theme: 'included', quote: 'made room for me'}});
+    assert.equal(sent.length, 2);
+  } finally { app.close(); }
 });
 
-test('server exposes configured public OAuth IDs in /api/status and costing calculates INR accurately', async () => {
+test('server exposes backend-configured OAuth IDs in /api/cloud-config and cache layer handles hit/miss/del', async () => {
   await withApp('', async root => {
-    const status = await (await fetch(root + '/api/status')).json();
-    assert.deepEqual(status.oauth, {google: '123-abc.apps.googleusercontent.com', dropbox: 'dbxkey123'});
+    const config = await (await fetch(root + '/api/cloud-config')).json();
+    assert.equal(config.oauth.google, '123-abc.apps.googleusercontent.com');
+    assert.equal(config.oauth.dropbox, 'dbxkey123');
   }, {oauth: {google: '123-abc.apps.googleusercontent.com', dropbox: 'dbxkey123'}});
 
-  const {calculateSaarasCost, calculateLlmCost, estimateBookBatchCost, formatInr} = await import('../src/costing.js');
-  assert.equal(Math.round(calculateSaarasCost(60) * 100) / 100, 0.49);
-  assert.equal(Math.round(calculateLlmCost(1_000_000, 1_000_000) * 100) / 100, 35);
-  const batch = estimateBookBatchCost({scenesCount: 10, totalChars: 7000, voiceNotesCount: 4, avgClipSeconds: 15});
-  assert.equal(batch.audioSeconds, 60);
-  assert(batch.totalInr > 0.49);
-  assert.equal(formatInr(0.0042), '₹0.0042');
+  await cacheSet('unit:test', {ok: true}, 30);
+  assert.deepEqual(await cacheGetJson('unit:test'), {ok: true});
+  await cacheDel('unit:test');
+  assert.equal(await cacheGet('unit:test'), null);
+  const st = await cacheStatus();
+  assert.equal(st.connected, true);
+  assert(st.hits >= 1);
+  assert(st.misses >= 1);
+  await closeCache();
 });

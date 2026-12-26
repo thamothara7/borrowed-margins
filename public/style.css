@@ -238,4 +238,37 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 }
 .privacy-page p{margin:.8rem 0 1.35rem}
 .privacy-page h2{margin-top:1.6rem}
-.privacy-page a,.cloud-panel a,.share-result a{color:var(--green);text-underline-offset:3px}
+.privacy-page a,.cloud-panel a,.share-result a,.md-link{color:var(--green);text-underline-offset:3px}
+
+/* Rich safe Markdown reader typography */
+.md-h1{font-family:var(--serif);font-size:1.5em;line-height:1.25;margin:1.1em 0 .4em!important;color:var(--ink)}
+.md-h2{font-family:var(--serif);font-size:1.28em;line-height:1.3;margin:1em 0 .35em!important;color:var(--green)}
+.md-h3{font-family:DM,system-ui,sans-serif;font-weight:700;font-size:1.05em;letter-spacing:.01em;margin:.9em 0 .3em!important;color:var(--ink)}
+.md-quote{border-left:3px solid var(--accent);padding:.2em 0 .2em 1em;color:var(--muted);font-style:italic}
+.md-code{background:var(--sage);border:1px solid var(--line);border-radius:10px;padding:.85em 1em;overflow-x:auto;font:0.84em/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;white-space:pre}
+.md-code code{background:none;padding:0;font-size:inherit}
+.md-inline-code{font:0.88em/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sage);padding:.1em .35em;border-radius:5px}
+.md-list{white-space:pre-line;padding-left:.25em}
+.md-table{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82em;line-height:1.65;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:.65em .85em;overflow-x:auto;white-space:pre}
+.md-link{text-decoration:underline;text-decoration-thickness:1px}
+.dark .md-code,.dark .md-inline-code{background:#2d3d37}
+.dark .md-table{background:#1f2825}
+
+/* React Bits components (https://reactbits.dev/) — plain CSS, reduced-motion safe */
+.rb-blur-text{display:inline}
+.rb-blur-word{display:inline-block;filter:blur(7px);opacity:0;transform:translateY(8px);transition:filter .42s ease,opacity .42s ease,transform .42s ease;will-change:filter,opacity,transform}
+.rb-blur-word.is-visible{filter:blur(0);opacity:1;transform:translateY(0)}
+.rb-spotlight-card{position:relative;overflow:hidden;border-radius:14px}
+.rb-spotlight-card::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .28s ease;background:radial-gradient(280px circle at var(--rb-mx,50%) var(--rb-my,50%),var(--rb-spotlight,rgba(18,76,64,.09)),transparent 68%);z-index:0}
+.rb-spotlight-card:hover::before{opacity:1}
+.rb-spotlight-card>*{position:relative;z-index:1}
+.rb-shiny-text{background:linear-gradient(120deg,var(--green) 35%,var(--accent) 50%,var(--green) 65%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rb-shine 3.8s linear infinite}
+@keyframes rb-shine{0%{background-position:120% 0}100%{background-position:-120% 0}}
+.rb-fade-content{opacity:0;transform:translateY(6px);transition:opacity .26s ease,transform .26s ease,filter .26s ease}
+.rb-fade-content.with-blur{filter:blur(3px)}
+.rb-fade-content.is-visible{opacity:1;transform:translateY(0);filter:blur(0)}
+@media(prefers-reduced-motion:reduce){
+  .rb-blur-word,.rb-fade-content{opacity:1!important;filter:none!important;transform:none!important;transition:none!important}
+  .rb-shiny-text{animation:none!important;color:var(--green)!important;background:none!important}
+  .rb-spotlight-card::before{display:none!important}
+}

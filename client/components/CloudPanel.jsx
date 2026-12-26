@@ -1,9 +1,9 @@
 import React, {useEffect, useState} from 'react';
-import {bookPacket,readBookPacket} from '../dist/exchange.js';
+import {bookPacket,readBookPacket} from '../../shared/exchange.js';
 import {
   getCloudSettings,libraryEnabled,accountBackup,prepareGoogle,connectGoogle,connectDropbox,isConnected,
   getAccount,disconnect,listBackups,saveBackup,restoreBackup
-} from './cloud.js';
+} from '../lib/cloud.js';
 
 const providers={google:'Google Drive',dropbox:'Dropbox'};
 const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -11,7 +11,9 @@ const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle
 export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
   const settings=getCloudSettings();
   const [accountFiles,setAccountFiles]=useState(null);
-  const [provider,setProvider]=useState(isConnected('dropbox')?'dropbox':'google');
+  const [provider,setProvider]=useState(()=>(
+    isConnected('dropbox') || (!settings.google && settings.dropbox) ? 'dropbox' : 'google'
+  ));
   const [connected,setConnected]=useState(()=>isConnected(provider));
   const [googleReady,setGoogleReady]=useState(false);
   const [files,setFiles]=useState([]);
@@ -122,9 +124,19 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
           if(result.truncated)setStatus('Showing the 100 most recent backups.');
         })}>Find account backups</button>
         {accountFiles && (accountFiles.length ? <ul className="backup-list">{accountFiles.map(file=>
-          <li key={file.id}><span>{file.name}</span><button type="button" className="link" onClick={()=>operation(async()=>{
-            onRestore(readBookPacket(await accountBackup(provider,{id:file.id})));
-          })}>Restore</button></li>)}</ul> : <p>No account backups yet.</p>)}
+          <li key={file.id}>
+            <span><b>{file.name}</b>{file.modifiedTime && <small>{dateFormat.format(new Date(file.modifiedTime))}</small>}</span>
+            <span className="row">
+              <button type="button" className="link" onClick={()=>operation(async()=>{
+                onRestore(readBookPacket(await accountBackup(provider,{id:file.id})));
+              })}>Restore</button>
+              <button type="button" className="textbtn" onClick={()=>operation(async()=>{
+                await accountBackup(provider,{id:file.id,method:'DELETE'});
+                setAccountFiles(current=>current?.filter(item=>item.id!==file.id)||[]);
+                setStatus('Backup removed from your account.');
+              })}>Delete</button>
+            </span>
+          </li>)}</ul> : <p>No account backups yet.</p>)}
       </fieldset>}
     </>}
     {busy && <p role="status">Working with {name}…</p>}

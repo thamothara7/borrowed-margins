@@ -1,9 +1,13 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
-import {countWords} from '../dist/exchange.js';
-import {due} from '../dist/core.js';
-import {paths} from './icons.js';
+import {countWords} from '../../shared/exchange.js';
+import {due} from '../../shared/core.js';
+import {paths} from '../lib/icons.js';
+import {BlurText} from './reactbits/BlurText.jsx';
+import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
+import {ShinyText} from './reactbits/ShinyText.jsx';
+import {FadeContent} from './reactbits/FadeContent.jsx';
 
 function Icon({name, size = 19}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -62,12 +66,12 @@ function Stamp({locked = true}) {
 }
 
 function BookCover({book}) {
-  const color=[...book.title].reduce((sum,char)=>sum+char.codePointAt(0),0)%4;
+  const color = [...book.title].reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
   return <span className="cover library-cover" data-color={color} aria-hidden="true">
     {book.thumbnail ? <img src={book.thumbnail} alt="" loading="lazy" decoding="async"/> :
       <span className="cover-type">
         <span>{book.title}</span>
-        {book.author&&<small>{book.author}</small>}
+        {book.author && <small>{book.author}</small>}
       </span>}
   </span>;
 }
@@ -75,7 +79,7 @@ function BookCover({book}) {
 function BookCard({book, progress = {}}) {
   const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
   const words = book.words ?? countWords(book.scenes);
-  return <article className="card">
+  return <SpotlightCard className="card">
     <Button action="read" value={book.id} label={`Read ${book.title}`} className="pick">
       <BookCover book={book}/>
     </Button>
@@ -94,74 +98,88 @@ function BookCard({book, progress = {}}) {
       </div>
       <Button action="share" value={book.id} icon="upload" className="textbtn">Share book</Button>
     </div>
-  </article>;
+  </SpotlightCard>;
 }
 
 function Shelf({books, state, waiting, cloudEnabled, account}) {
-  const [search,setSearch]=useState('');
-  const [sort,setSort]=useState('recent');
-  const [limit,setLimit]=useState(24);
-  const query=search.trim().toLocaleLowerCase();
-  const filtered=books.filter(book=>[book.title,book.author].some(value=>value?.toLocaleLowerCase().includes(query)));
-  if(sort==='title')filtered.sort((a,b)=>a.title.localeCompare(b.title));
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('recent');
+  const [limit, setLimit] = useState(24);
+  const query = search.trim().toLocaleLowerCase();
+  const filtered = books.filter(book => [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query)));
+  if (sort === 'title') filtered.sort((a, b) => a.title.localeCompare(b.title));
+
   return <main className="shell library">
     <div className="page-head">
-      <div><h1>Your <em>library</em></h1>{books.length>0 && <p className="library-count">{books.length} {books.length===1?'book':'books'}</p>}</div>
+      <div>
+        <h1><BlurText text="Your"/> <em><BlurText text="library" delay={90}/></em></h1>
+        {books.length > 0 && <p className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</p>}
+      </div>
       <div className="row actions">
-        {cloudEnabled&&<Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
+        {cloudEnabled && <Button action="cloud" icon="upload">{account ? 'Cloud backups' : 'Cloud storage'}</Button>}
         <Button action="add" icon="plus" className="primary">Import book</Button>
       </div>
     </div>
-    {waiting.length>0&&<section className="notice">
+    {waiting.length > 0 && <section className="notice">
       <Stamp/>
-      <div><b>{waiting.length} {waiting.length===1?'capsule is':'capsules are'} waiting.</b><small>Finish a matching scene to open a note.</small></div>
+      <div>
+        <b><ShinyText>{waiting.length} {waiting.length === 1 ? 'capsule is' : 'capsules are'} waiting.</ShinyText></b>
+        <small>Finish a matching scene to open a note.</small>
+      </div>
       <Button action="hint" className="link">See hint</Button>
     </section>}
-    {books.length>0 ? <>
+    {books.length > 0 ? <FadeContent resetKey="shelf-list">
       <div className="library-filter">
         <div><label htmlFor="find-book">Find a book</label>
           <input id="find-book" type="search" placeholder="Search title or author" value={search}
-            onChange={event=>{setSearch(event.target.value);setLimit(24);}}/>
+            onChange={event => { setSearch(event.target.value); setLimit(24); }}/>
         </div>
         <div><label htmlFor="sort-books">Sort by</label>
-          <select id="sort-books" value={sort} onChange={event=>{setSort(event.target.value);setLimit(24);}}>
+          <select id="sort-books" value={sort} onChange={event => { setSort(event.target.value); setLimit(24); }}>
             <option value="recent">Recently added</option><option value="title">Title</option>
           </select>
         </div>
       </div>
-      {filtered.length ? <div className="grid library-grid">{filtered.slice(0,limit).map(book=>
+      {filtered.length ? <div className="grid library-grid">{filtered.slice(0, limit).map(book =>
         <BookCard key={book.id} book={book} progress={state.reading[book.id]}/>)}</div>
         : <div className="library-empty"><h2>No matching books</h2>
-          <Button className="outline" onClick={()=>setSearch('')}>Clear search</Button></div>}
-      {filtered.length>limit&&<Button className="outline more-books" onClick={()=>setLimit(limit+24)}>Show more books</Button>}
-    </> : <section className="library-empty">
+          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
+      {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}
+    </FadeContent> : <SpotlightCard className="library-empty" spotlightColor="rgba(172, 69, 40, 0.08)">
       <span className="library-empty-icon"><Icon name="book" size={38}/></span>
       <h2>Start your library</h2>
       <p>Import a book from this device, sign in for cloud backups and link sharing, or take the walkthrough.</p>
-      <small>PDF, EPUB, DOCX, TXT, Markdown and .marginbook</small>
+      <small>PDF, EPUB, DOCX, TXT, Markdown (.md) and .marginbook</small>
       <div className="row empty-actions">
         <Button action="add" icon="plus" className="primary">Choose a book</Button>
         <Button action="walkthrough" className="outline">Walkthrough</Button>
       </div>
-    </section>}
+    </SpotlightCard>}
   </main>;
 }
 
-const capsuleTabs = [['waiting','Sealed','No sealed capsules yet.'],['open','Discovered','Notes you find while reading will appear here.'],['outgoing','Created','Your own notes and replies will appear here.']];
+const capsuleTabs = [
+  ['waiting', 'Sealed', 'No sealed capsules yet.'],
+  ['open', 'Discovered', 'Notes you find while reading will appear here.'],
+  ['outgoing', 'Created', 'Your own notes and replies will appear here.']
+];
 
 function CapsuleList({state, filter}) {
-  const tabs = capsuleTabs.map(([key,label,empty]) => ({
-    key, label, empty, entries:state.notes.map((note,index)=>({note,index})).filter(({note})=>note.box===key)
+  const tabs = capsuleTabs.map(([key, label, empty]) => ({
+    key, label, empty, entries: state.notes.map((note, index) => ({note, index})).filter(({note}) => note.box === key)
   }));
   const selected = tabs.find(tab => tab.key === filter);
   return <main className="shell narrow">
-    <div className="page-head"><h1>Your <em>capsules</em></h1><Button action="import" icon="download">Import capsule</Button></div>
+    <div className="page-head">
+      <h1><BlurText text="Your"/> <em><BlurText text="capsules" delay={90}/></em></h1>
+      <Button action="import" icon="download">Import capsule</Button>
+    </div>
     <div className="tabs">{tabs.map(tab =>
       <Button key={tab.key} action="tab" value={tab.key} className={`tab ${tab === selected ? 'selected' : ''}`}>
         {tab.label} {tab.entries.length}
       </Button>)}</div>
-    <div className="list">
-      {selected.entries.length ? selected.entries.toReversed().map(({note,index}) => <article className="item" key={note.id}>
+    <FadeContent resetKey={filter} className="list">
+      {selected.entries.length ? selected.entries.toReversed().map(({note, index}) => <article className="item" key={note.id}>
         <Stamp locked={note.box === 'waiting'}/>
         <div className="fill">
           <b>{note.replyTo ? 'Reply' : 'Note'} from {note.from}</b>
@@ -177,7 +195,7 @@ function CapsuleList({state, filter}) {
         <Icon name="inbox" size={32}/><p>{selected.empty}</p>
         <Button action={filter === 'open' ? 'shelf' : 'compose'} className="primary">{filter === 'open' ? 'Choose a story' : 'Leave a note'}</Button>
       </div>}
-    </div>
+    </FadeContent>
     <p className="muted">Capsules stay in this browser. Export a capsule from Created to share it privately.</p>
   </main>;
 }
@@ -197,18 +215,49 @@ function selectedPassage(prose, book, page) {
   const line = original.trim();
   if (!line) return null;
   const start = before.toString().length + original.length - original.trimStart().length;
-  return {book:book.id, page, paragraph, start, end:start + line.length, line};
+  return {book: book.id, page, paragraph, start, end: start + line.length, line};
 }
 
-function HighlightedText({text, pins}) {
+function StyledText({text, pins, marks = []}) {
   const ranges = pins.map(({note}) => [note.anchor.start ?? 0, note.anchor.end ?? text.length]);
-  if (!ranges.length) return text;
-  const edges = [...new Set([0,text.length,...ranges.flat()])].sort((a,b)=>a-b);
-  return edges.slice(0,-1).map((start,i) => {
-    const part = text.slice(start,edges[i+1]);
-    return ranges.some(([from,to])=>start>=from && start<to)
-      ? <mark key={start}>{part}</mark> : <React.Fragment key={start}>{part}</React.Fragment>;
+  if (!ranges.length && !marks.length) return text;
+  const points = [0, text.length, ...ranges.flat(), ...marks.flatMap(m => [m.start, m.end])];
+  const edges = [...new Set(points.filter(n => n >= 0 && n <= text.length))].sort((a, b) => a - b);
+
+  return edges.slice(0, -1).map((start, i) => {
+    const end = edges[i + 1];
+    const part = text.slice(start, end);
+    let node = part;
+    const activeMarks = marks.filter(m => start >= m.start && start < m.end);
+    for (const mark of activeMarks) {
+      if (mark.kind === 'code') node = <code className="md-inline-code">{node}</code>;
+      else if (mark.kind === 'strong') node = <strong>{node}</strong>;
+      else if (mark.kind === 'em') node = <em>{node}</em>;
+      else if (mark.kind === 'del') node = <del>{node}</del>;
+      else if (mark.kind === 'link' && mark.href) {
+        node = <a className="md-link" href={mark.href} target="_blank" rel="noreferrer noopener">{node}</a>;
+      }
+    }
+    const highlighted = ranges.some(([from, to]) => start >= from && start < to);
+    return highlighted
+      ? <mark key={start}>{node}</mark>
+      : <React.Fragment key={start}>{node}</React.Fragment>;
   });
+}
+
+function ParagraphBlock({text, style, pins, index}) {
+  const type = style?.type || 'p';
+  const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks}/></span>;
+  if (type === 'code') {
+    return <pre className="md-code" data-lang={style?.lang || undefined}><code>{content}</code></pre>;
+  }
+  if (type === 'h1') return <p className="md-h1">{content}</p>;
+  if (type === 'h2') return <p className="md-h2">{content}</p>;
+  if (type === 'h3') return <p className="md-h3">{content}</p>;
+  if (type === 'quote') return <p className="md-quote">{content}</p>;
+  if (type === 'list') return <p className="md-list">{content}</p>;
+  if (type === 'table') return <p className="md-table">{content}</p>;
+  return <p>{content}</p>;
 }
 
 function Reader({book, page, state, waiting, onSelection}) {
@@ -226,9 +275,10 @@ function Reader({book, page, state, waiting, onSelection}) {
     return () => document.removeEventListener('selectionchange', update);
   }, [book, page]);
 
-  const entries = state.notes.map((note,index)=>({note,index}));
-  const hits = entries.filter(({note})=>note.box==='open' && note.foundIn===book.id && note.foundOn===page);
-  const pinned = entries.filter(({note})=>note.box!=='waiting' && note.anchor?.book===book.id && note.anchor.page===page);
+  const entries = state.notes.map((note, index) => ({note, index}));
+  const hits = entries.filter(({note}) => note.box === 'open' && note.foundIn === book.id && note.foundOn === page);
+  const pinned = entries.filter(({note}) => note.box !== 'waiting' && note.anchor?.book === book.id && note.anchor.page === page);
+  const sceneStyles = book.styles?.[page] || [];
   const margin = state.prefs.margin || 'medium';
   const eyebrow = page === 0
     ? `${book.author || book.sourceFormat || 'Opening'} · Scene 1 of ${book.scenes.length}`
@@ -245,36 +295,38 @@ function Reader({book, page, state, waiting, onSelection}) {
           <Button action="compose" icon="mic" className="icon" label="Leave a note"/>
         </div>
       </div>
-      <div className="meter"><div style={{width:`${(page + 1) / book.scenes.length * 100}%`}}/></div>
+      <div className="meter"><div style={{width: `${(page + 1) / book.scenes.length * 100}%`}}/></div>
     </header>
     <main className={`paper margin-${margin}`}>
-      <div className="over">{eyebrow}</div>
-      <h1>{page === 0 ? book.title : book.location || `Scene ${page + 1}`}</h1>
-      {page === 0 && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
-      <div ref={prose} className="prose" style={{fontSize:`${[1.06,1.24,1.44,1.68][state.prefs.size]}rem`}}>
-        {book.scenes[page].map((text,i) => {
-          const pins = pinned.filter(({note})=>(note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line))===i);
-          return <div key={i} className="passage">
-            <div className="passage-row">
-              <p><span data-passage={i}><HighlightedText text={text} pins={pins}/></span></p>
-              <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
-            </div>
-            {pins.length > 0 && <div className="passage-notes">{pins.map(({note,index})=>
-              <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
-                {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
-              </Button>)}</div>}
-          </div>;
-        })}
-      </div>
+      <FadeContent resetKey={`${book.id}/${page}`} blur duration={240}>
+        <div className="over">{eyebrow}</div>
+        <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
+        {page === 0 && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
+        <div ref={prose} className="prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+          {book.scenes[page].map((text, i) => {
+            const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
+            return <div key={i} className="passage">
+              <div className="passage-row">
+                <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i}/>
+                <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
+              </div>
+              {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
+                <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
+                  {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
+                </Button>)}</div>}
+            </div>;
+          })}
+        </div>
+      </FadeContent>
       {hasSelection && <Button className="primary selection-note" icon="edit"
-        onPointerDown={event=>event.preventDefault()}
-        onClick={()=>{
+        onPointerDown={event => event.preventDefault()}
+        onClick={() => {
           if (!selectionRef.current) return;
           const anchor = selectionRef.current;
           window.getSelection()?.removeAllRanges();
           onSelection(anchor);
         }}>Add note to selection</Button>}
-      {hits.filter(({note})=>!note.anchor).map(({note,index})=>
+      {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}
       <div className="pager">
         {page > 0 ? <Button action="prev" icon="left" className="textbtn">Previous</Button> : <span/>}
@@ -294,18 +346,18 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
   }
   return <div className="prefs-panel">
     <label htmlFor="pref-size">Text size</label>
-    <select id="pref-size" value={prefs.size} onChange={e=>update({size:Number(e.target.value)})}>
-      {['Small','Regular','Large','Extra large'].map((label,i)=><option key={label} value={i}>{label}</option>)}
+    <select id="pref-size" value={prefs.size} onChange={e => update({size: Number(e.target.value)})}>
+      {['Small', 'Regular', 'Large', 'Extra large'].map((label, i) => <option key={label} value={i}>{label}</option>)}
     </select>
     <label>Page margins</label>
     <div className="provider-tabs" role="group" aria-label="Page margins">
-      {[['narrow','Narrow page'],['medium','Balanced'],['wide','Wide page']].map(([value,label])=><button key={value} type="button"
-        className={(prefs.margin||'medium')===value ? 'primary' : 'outline'}
-        aria-pressed={(prefs.margin||'medium')===value}
-        onClick={()=>update({margin:value})}>{label}</button>)}
+      {[['narrow', 'Narrow page'], ['medium', 'Balanced'], ['wide', 'Wide page']].map(([value, label]) => <button key={value} type="button"
+        className={(prefs.margin || 'medium') === value ? 'primary' : 'outline'}
+        aria-pressed={(prefs.margin || 'medium') === value}
+        onClick={() => update({margin: value})}>{label}</button>)}
     </div>
-    <button type="button" className="outline full" onClick={()=>update({night:!prefs.night})}>
-      <Icon name={prefs.night?'sun':'moon'}/>
+    <button type="button" className="outline full" onClick={() => update({night: !prefs.night})}>
+      <Icon name={prefs.night ? 'sun' : 'moon'}/>
       {prefs.night ? 'Light page' : 'Dark page'}
     </button>
     <button type="button" className="primary full" onClick={onClose}>Done</button>
@@ -313,7 +365,7 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
 }
 
 function App(props) {
-  const waiting = props.state.notes.filter(note=>note.box==='waiting');
+  const waiting = props.state.notes.filter(note => note.box === 'waiting');
   return <>
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
@@ -331,5 +383,5 @@ function App(props) {
 
 export function createReaderView(container) {
   const root = createRoot(container);
-  return props => flushSync(()=>root.render(<App {...props}/>));
+  return props => flushSync(() => root.render(<App {...props}/>));
 }

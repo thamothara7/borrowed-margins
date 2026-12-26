@@ -1,11 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {bookPacket, readBookPacket} from '../dist/exchange.js';
+import {bookPacket, readBookPacket} from '../../shared/exchange.js';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle, downloadDropboxShare,
   downloadGoogleShare, getAccount, getCloudSettings, pickGoogleSharedFile, prepareGoogle,
   shareViaDropbox, shareViaGoogle
-} from './cloud.js';
+} from '../lib/cloud.js';
 
 export function mountShare(container, component, props) {
   const root = createRoot(container);

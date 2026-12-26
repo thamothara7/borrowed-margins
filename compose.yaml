@@ -6,6 +6,7 @@ services:
       - "${READER_BIND_IP:-127.0.0.1}:4181:4181"
     environment:
       DATABASE_URL: postgres://borrowed:local-borrowed-margins@postgres:5432/borrowed
+      REDIS_URL: redis://redis:6379/
       APP_PORT: 4180
       APP_BIND: 0.0.0.0
       READER_PORT: 4181
@@ -17,12 +18,14 @@ services:
       BM_GOOGLE_API_KEY: ${BM_GOOGLE_API_KEY:-}
       BM_GOOGLE_APP_ID: ${BM_GOOGLE_APP_ID:-}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:4180/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4180/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 3s
       timeout: 3s
       retries: 10
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       relay:
         condition: service_started
@@ -44,16 +47,16 @@ services:
       POSTGRES_DB: borrowed
     volumes: [library-db:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD","pg_isready","-U","borrowed","-d","borrowed"]
+      test: ["CMD", "pg_isready", "-U", "borrowed", "-d", "borrowed"]
       interval: 3s
       timeout: 3s
       retries: 15
     networks: [storage]
   redis:
     image: redis:7.4-alpine
-    command: ["redis-server","--save","","--appendonly","no","--maxmemory","256mb","--maxmemory-policy","noeviction"]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     healthcheck:
-      test: ["CMD","redis-cli","ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       timeout: 2s
       retries: 10

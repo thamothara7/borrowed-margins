@@ -11,6 +11,39 @@ const validThumbnail=value=>typeof value==='string' && value.length<=280_000 &&
 const invalid = () => { throw Error('This is not a valid Borrowed Margins book file.'); };
 
 const shareProviders=new Set(['google','dropbox','relay']);
+const blockTypes=new Set(['p','h1','h2','h3','quote','code','list','table']);
+const markKinds=new Set(['strong','em','del','code','link']);
+function validStyleHref(href){
+  if(typeof href!=='string')return false;
+  try{return ['https:','http:'].includes(new URL(href).protocol);}catch{return false;}
+}
+function cleanStyles(styles,scenes){
+  if(styles===undefined)return undefined;
+  if(!Array.isArray(styles)||styles.length!==scenes.length)invalid();
+  return styles.map((sceneStyles,pIdx)=>{
+    if(!Array.isArray(sceneStyles)||sceneStyles.length!==scenes[pIdx].length)invalid();
+    return sceneStyles.map((entry,idx)=>{
+      if(!entry||typeof entry!=='object'||!blockTypes.has(entry.type))invalid();
+      const textLen=scenes[pIdx][idx].length;
+      const out={type:entry.type};
+      if(typeof entry.lang==='string'&&entry.lang.length<=24)out.lang=entry.lang;
+      if(entry.marks!==undefined){
+        if(!Array.isArray(entry.marks)||entry.marks.length>120)invalid();
+        out.marks=entry.marks.map(m=>{
+          if(!m||!markKinds.has(m.kind)||!Number.isInteger(m.start)||!Number.isInteger(m.end)||
+            m.start<0||m.end<=m.start||m.end>textLen)invalid();
+          const mark={start:m.start,end:m.end,kind:m.kind};
+          if(m.kind==='link'){
+            if(!validStyleHref(m.href))invalid();
+            mark.href=m.href;
+          }
+          return mark;
+        });
+      }
+      return out;
+    });
+  });
+}
 function cleanShare(share){
   if(share===undefined)return undefined;
   if(!share||typeof share!=='object'||Array.isArray(share))invalid();
@@ -34,7 +67,8 @@ export function bookPacket(book, notes, share) {
   if (notes.length > maxSharedNotes) throw Error('Choose up to 100 notes to share at a time.');
   const original = originals.find(item => item.id === book.id);
   const reference = original ? {id: original.id} : {
-    id: book.id, title: book.title, author: book.author, scenes: book.scenes, thumbnail:book.thumbnail, sourceFormat:book.sourceFormat
+    id: book.id, title: book.title, author: book.author, scenes: book.scenes, thumbnail:book.thumbnail, sourceFormat:book.sourceFormat,
+    ...(book.styles ? {styles: cleanStyles(book.styles, book.scenes)} : {})
   };
   const capsules = notes.map(note => JSON.parse(packet(note, [book])));
   const validatedShare = cleanShare(share);
@@ -70,10 +104,11 @@ export function readBookPacket(raw) {
         if (size > maxBookText) invalid();
       }
     }
-    const {id, title, author, scenes, thumbnail, sourceFormat} = source;
+    const {id, title, author, scenes, thumbnail, sourceFormat, styles} = source;
     if(thumbnail!==undefined && !validThumbnail(thumbnail))invalid();
     if(sourceFormat!==undefined && !formats.has(sourceFormat))invalid();
-    book = {id, title, author, scenes, thumbnail, sourceFormat, genre:'Imported book', intro:bookIntro(scenes)};
+    const cleanedStyles = cleanStyles(styles, scenes);
+    book = {id, title, author, scenes, thumbnail, sourceFormat, ...(cleanedStyles?{styles:cleanedStyles}:{}), genre:'Imported book', intro:bookIntro(scenes)};
     book.words=countWords(scenes);
   }
 
