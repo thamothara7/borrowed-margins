@@ -14,7 +14,7 @@ function NavIcon({name, size = 18}) {
  * Clean single-row translucent app Navbar combining brand mark,
  * pill-segmented primary navigation, help action, and user profile pill.
  */
-export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null, streakDays = 0}) {
+export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null, streakDays = 0, night = false}) {
   const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
     ? account.name.split(' ')[0]
     : (account?.email ? account.email.split('@')[0] : account ? (account.provider === 'google' ? 'Google' : 'Dropbox') : 'Sign in');
@@ -57,6 +57,12 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
           title={streakDays > 0 ? `${streakDays} day reading streak` : 'Reader profile'}>
           <StreakIcon active={streakDays > 0} size={15}/>
           {streakDays > 0 && <span className="bm-streak-count">{streakDays}</span>}
+        </button>
+        <button type="button" data-a="theme" className="icon bm-nav-theme"
+          aria-label={night ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-pressed={night}
+          title={night ? 'Light mode' : 'Dark mode'}>
+          <NavIcon name={night ? 'sun' : 'moon'} size={17}/>
         </button>
         <button type="button" data-a="help" className="icon bm-nav-help" aria-label="How it works" title="How it works">
           <NavIcon name="help" size={18}/>

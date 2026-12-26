@@ -51,6 +51,13 @@ function hydrateState(loaded){
     bio:typeof loaded?.bio==='string'?loaded.bio.slice(0,120):'',
     activity:normalizeActivity(loaded?.activity)
   };
+  if(loaded?.prefs?.night===undefined){
+    try{
+      const savedTheme=localStorage.getItem('bm-theme');
+      if(savedTheme==='dark'||savedTheme==='light')next.prefs.night=savedTheme==='dark';
+      else if(window.matchMedia?.('(prefers-color-scheme: dark)').matches)next.prefs.night=true;
+    }catch{}
+  }
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!note.sample);
@@ -208,7 +215,9 @@ function save(){
 const renderView = createReaderView(mount);
 function render(){
   const reading=screen==='reader';
-  document.documentElement.classList.toggle('dark',reading&&state.prefs.night);
+  const dark=Boolean(state.prefs.night);
+  document.documentElement.classList.toggle('dark',dark);
+  try{localStorage.setItem('bm-theme',dark?'dark':'light');}catch{}
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
   renderView({
     state, screen, book, page, filter, inMemory, books:allBooks(),
@@ -596,6 +605,7 @@ function openCommandPalette(){
     books:allBooks(),
     reading:state.reading,
     screen,
+    night:Boolean(state.prefs.night),
     cloudEnabled:cloudSupported(),
     aiEnabled:ai,
     onClose:close,
@@ -768,6 +778,7 @@ async function action(a,v,el){
     case 'walkthrough':openWalkthrough();break;
     case 'privacy':privacy();break;
     case 'type':prefs();break;
+    case 'theme':state.prefs={...state.prefs,night:!state.prefs.night};save();render();break;
     case 'sarvam':openSarvam();break;
     case 'record':await record();break;
     case 'stop':if(recorder?.state==='recording')recorder.stop();break;

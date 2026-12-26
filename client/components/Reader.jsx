@@ -563,6 +563,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         <span className="current">{book.title}</span>
         <div className="row">
           <Button action="share" value={book.id} icon="upload" className="icon" label="Share book"/>
+          <Button action="theme" icon={state.prefs.night ? 'sun' : 'moon'} className="icon" label={state.prefs.night ? 'Light mode' : 'Dark mode'}/>
           <Button action="type" className="icon" label="Reading settings">Aa</Button>
           <Button action="compose" icon="mic" className="icon" label="Leave a note"/>
         </div>
@@ -770,7 +771,7 @@ function App(props) {
   return <>
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
-      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account} streakDays={streak.current}/>
+      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account} streakDays={streak.current} night={Boolean(props.state.prefs.night)}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <Footer aiEnabled={props.aiEnabled}/>
     </>}

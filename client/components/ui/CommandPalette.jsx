@@ -14,7 +14,7 @@ const cleanTitle = (title = '') => String(title).replace(/[_]+/g, ' ').replace(/
  * shadcn Command-style quick launcher & library search palette (Cmd+K / Ctrl+K).
  * Inspired by https://awesomeshadcn.dev/ — pure React, zero dependencies, full keyboard navigation.
  */
-export function CommandPalette({books = [], reading = {}, screen, cloudEnabled, aiEnabled, onSelect, onClose}) {
+export function CommandPalette({books = [], reading = {}, screen, night = false, cloudEnabled, aiEnabled, onSelect, onClose}) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
@@ -48,6 +48,7 @@ export function CommandPalette({books = [], reading = {}, screen, cloudEnabled, 
       {id: 'act:add', group: 'Actions', label: 'Import book', meta: 'PDF, EPUB, DOCX, TXT, MD', icon: 'plus', keywords: 'import upload add book file', run: () => onSelect({type: 'action', name: 'add'})},
       {id: 'act:shelf', group: 'Navigation', label: 'Go to Bookshelf', meta: `${books.length} ${books.length === 1 ? 'book' : 'books'}`, icon: 'book', keywords: 'library home bookshelf', run: () => onSelect({type: 'action', name: 'shelf'})},
       {id: 'act:notes', group: 'Navigation', label: 'Open Capsules', meta: 'Sealed, discovered & created', icon: 'inbox', keywords: 'capsules notes inbox', run: () => onSelect({type: 'action', name: 'notes'})},
+      {id: 'act:theme', group: 'Actions', label: night ? 'Switch to light mode' : 'Switch to dark mode', meta: 'Appearance', icon: night ? 'sun' : 'moon', keywords: 'dark light theme night mode appearance', run: () => onSelect({type: 'action', name: 'theme'})},
       {id: 'act:profile', group: 'Actions', label: 'Reader profile & streaks', meta: 'Goals, stats & bio', icon: 'flame', keywords: 'profile streak stats goal bio name', run: () => onSelect({type: 'action', name: 'profile'})},
       ...(screen === 'reader' ? [
         {id: 'act:type', group: 'Reader', label: 'Reading settings', meta: 'Text size, margins, dark page', icon: 'sliders', keywords: 'font size dark mode margins settings', run: () => onSelect({type: 'action', name: 'type'})}
@@ -63,7 +64,7 @@ export function CommandPalette({books = [], reading = {}, screen, cloudEnabled, 
     const all = [...bookItems, ...actions];
     if (!q) return all;
     return all.filter(item => item.label.toLowerCase().includes(q) || item.keywords.includes(q) || item.meta.toLowerCase().includes(q));
-  }, [books, reading, screen, cloudEnabled, aiEnabled, query, onSelect]);
+  }, [books, reading, screen, night, cloudEnabled, aiEnabled, query, onSelect]);
 
   useEffect(() => {
     setActiveIndex(0);
