@@ -6,6 +6,9 @@ import {
 } from '../lib/cloud.js';
 import {ProfileCard} from './ui/ProfileCard.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
+import {Select} from './ui/Select.jsx';
+
+const formatTitle = (title = '') => String(title).replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || title;
 
 const providers={google:'Google Drive',dropbox:'Dropbox'};
 const dateFormat=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -90,9 +93,14 @@ export function CloudPanel({books, notes, initialBook, onRestore, onSignedIn}){
       />
       {book && <fieldset disabled={busy}><legend>Back up a book</legend>
         <label htmlFor="cloud-book">Book</label>
-        <select id="cloud-book" value={bookId} onChange={e=>{setBook(e.target.value);setIncludeNotes(false);}}>
-          {books.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
-        </select>
+        <Select
+          id="cloud-book"
+          label="Book to back up"
+          value={bookId}
+          disabled={busy}
+          onChange={val => { setBook(val); setIncludeNotes(false); }}
+          options={books.map(item => ({value: item.id, label: formatTitle(item.title)}))}
+        />
         {attachments.length>0 && <label className="share-choice"><input type="checkbox" checked={includeNotes}
           onChange={e=>setIncludeNotes(e.target.checked)}/> Include {attachments.length} text or voice notes</label>}
         <small>The backup includes the readable copy and its cover. Reading progress stays on this device.</small>

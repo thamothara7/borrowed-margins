@@ -270,9 +270,30 @@ async function googleRequest(url, options={}){
   });
   if(response.status===401)disconnect('google');
   if(!response.ok){
-    const err=Error(response.status===401?'Your Google session expired. Connect again.':
-      response.status===403?'Google Drive denied access for this account or file.':
-      response.status===404?'This Google Drive file could not be opened directly by this account.':'Google Drive could not complete the request.');
+    let message='';
+    if(response.status===401){
+      message='Your Google session expired. Sign in again.';
+    } else if(response.status===403){
+      const payload=await response.json().catch(()=>null);
+      const reason=payload?.error?.errors?.[0]?.reason||'';
+      const detail=typeof payload?.error?.message==='string'?payload.error.message:'';
+      if(reason==='accessNotConfigured'||/has not been used in project|API is disabled/i.test(detail)){
+        message='Google Drive API is disabled in your Google Cloud project. Enable it in APIs & Services → Library, wait a minute, and try again.';
+      } else if(reason==='insufficientPermissions'||/insufficient.*permission|insufficient.*scope/i.test(detail)){
+        message='Google Drive permission was not granted. Sign out, sign in again, and allow Google Drive access.';
+      } else if(reason==='storageQuotaExceeded'){
+        message='Your Google Drive storage is full.';
+      } else if(reason==='rateLimitExceeded'||reason==='userRateLimitExceeded'){
+        message='Google Drive rate limit reached. Wait a moment and try again.';
+      } else {
+        message=detail ? `Google Drive error: ${detail.slice(0,180)}` : 'Google Drive denied access for this account or file.';
+      }
+    } else if(response.status===404){
+      message='This Google Drive file could not be opened directly by this account.';
+    } else {
+      message='Google Drive could not complete the request.';
+    }
+    const err=Error(message);
     err.status=response.status;
     throw err;
   }

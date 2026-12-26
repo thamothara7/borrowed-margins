@@ -10,6 +10,7 @@ import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {Avatar} from './ui/Avatar.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
+import {Select} from './ui/Select.jsx';
 
 function Icon({name, size = 19}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -147,9 +148,16 @@ function Shelf({books, state, waiting, cloudEnabled, account}) {
             onChange={event => { setSearch(event.target.value); setLimit(24); }}/>
         </div>
         <div><label htmlFor="sort-books">Sort by</label>
-          <select id="sort-books" value={sort} onChange={event => { setSort(event.target.value); setLimit(24); }}>
-            <option value="recent">Recently added</option><option value="title">Title</option>
-          </select>
+          <Select
+            id="sort-books"
+            label="Sort books"
+            value={sort}
+            onChange={val => { setSort(val); setLimit(24); }}
+            options={[
+              {value: 'recent', label: 'Recently added'},
+              {value: 'title', label: 'Title'}
+            ]}
+          />
         </div>
       </div>
       {filtered.length ? <div className="grid library-grid">{filtered.slice(0, limit).map(book =>
@@ -358,9 +366,13 @@ export function ReadingPrefs({initialPrefs, onUpdate, onClose}) {
   }
   return <div className="prefs-panel">
     <label htmlFor="pref-size">Text size</label>
-    <select id="pref-size" value={prefs.size} onChange={e => update({size: Number(e.target.value)})}>
-      {['Small', 'Regular', 'Large', 'Extra large'].map((label, i) => <option key={label} value={i}>{label}</option>)}
-    </select>
+    <Select
+      id="pref-size"
+      label="Text size"
+      value={prefs.size}
+      onChange={size => update({size: Number(size)})}
+      options={['Small', 'Regular', 'Large', 'Extra large'].map((label, i) => ({value: i, label}))}
+    />
     <label>Page margins</label>
     <SegmentedControl
       label="Page margins"
