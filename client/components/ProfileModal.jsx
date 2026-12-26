@@ -4,9 +4,8 @@ import {paths} from '../lib/icons.js';
 import {Avatar} from './ui/Avatar.jsx';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
-import {Progress} from './ui/Progress.jsx';
+import {ReadingStreak} from './ui/ReadingStreak.jsx';
 import {CountUp} from './reactbits/CountUp.jsx';
-import {StreakIcon} from './ui/StreakIcon.jsx';
 
 const GOALS = [1, 2, 3, 5, 10];
 
@@ -72,37 +71,7 @@ export function ProfileModal({
       </span>
     </div>
 
-    <div className="profile-streak-card">
-      <div className="profile-streak-head">
-        <div>
-          <span className="profile-eyebrow">Reading streak</span>
-          <div className="profile-streak-big">
-            <span className={`profile-flame ${streak.current > 0 ? 'is-live' : ''}`} aria-hidden="true">
-              <StreakIcon active={streak.current > 0} size={22}/>
-            </span>
-            <strong className="profile-streak-num"><CountUp to={streak.current}/></strong>
-            <span className="profile-streak-unit">{streak.current === 1 ? 'day' : 'days'}</span>
-          </div>
-          <small>Best: {streak.best} {streak.best === 1 ? 'day' : 'days'} · {streak.totalScenes} scenes read</small>
-        </div>
-        <div className="profile-goal-box">
-          <span className="profile-goal-label">
-            {streak.goalMet ? 'Goal met today' : `${streak.todayScenes} / ${streak.dailyGoal} today`}
-          </span>
-          <Progress value={streak.todayScenes} max={streak.dailyGoal} label="Daily reading goal" className="profile-goal-progress"/>
-        </div>
-      </div>
-
-      <div className="profile-week" aria-label="Last 7 days reading activity">
-        {streak.last7Days.map(day => (
-          <div key={day.key} className={`profile-day ${day.count > 0 ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
-            title={`${day.key}: ${day.count} ${day.count === 1 ? 'scene' : 'scenes'}`}>
-            <span className="profile-day-dot">{day.count > 0 ? day.count : ''}</span>
-            <span className="profile-day-lbl">{day.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+    <ReadingStreak streak={streak} detailed/>
 
     <div className="profile-stats-grid">
       <div className="profile-stat"><strong><CountUp to={stats.booksCount}/></strong><span className="profile-stat-lbl">Books</span></div>

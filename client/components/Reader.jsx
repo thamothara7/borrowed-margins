@@ -10,12 +10,11 @@ import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
-import {CountUp} from './reactbits/CountUp.jsx';
+import {ReadingStreak} from './ui/ReadingStreak.jsx';
 import {Navbar} from './ui/Navbar.jsx';
 import {Footer} from './ui/Footer.jsx';
 import {AudioPlayer} from './ui/AudioPlayer.jsx';
-import {Progress, ProgressRing} from './ui/Progress.jsx';
-import {StreakIcon} from './ui/StreakIcon.jsx';
+import {Progress} from './ui/Progress.jsx';
 import {LandingHero} from './LandingHero.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
@@ -151,24 +150,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
           <h1><BlurText text="Your library"/></h1>
           <span className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</span>
         </div>
-        <button type="button" className="reading-week" data-a="profile" title="Open reader profile and streaks">
-          <ProgressRing value={streak.todayScenes} max={streak.dailyGoal} size={40} stroke={2.5}
-            label={`${streak.todayScenes} of ${streak.dailyGoal} scenes today`}>
-            <StreakIcon active={streak.current > 0} size={20}/>
-          </ProgressRing>
-          <span>
-            <strong><CountUp to={streak.current}/> day streak</strong>
-            <small>{streak.goalMet ? 'Goal met · ' : ''}{streak.todayScenes}/{streak.dailyGoal} scenes today</small>
-          </span>
-          <span className="strip-week" aria-label="Last 7 days">
-            {streak.last7Days.map(day => (
-              <span key={day.key} className={`strip-dot ${day.count > 0 ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
-                title={`${day.key} · ${day.count} ${day.count === 1 ? 'scene' : 'scenes'}`}>
-                {day.label}
-              </span>
-            ))}
-          </span>
-        </button>
+        <ReadingStreak streak={streak}/>
         {lastBook && !state.reading[lastBook.id]?.finished &&
           <Button action="read" value={lastBook.id} className="resume-link" icon="book">
             Resume <span>{displayTitle(lastBook.title)}</span><Icon name="arrow" size={16}/>
