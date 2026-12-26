@@ -440,11 +440,7 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 
 /* Navbar streak pill */
 .bm-streak-pill{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;min-width:34px;padding:0 10px 0 8px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:.82rem;font-weight:700;font-variant-numeric:tabular-nums;transition:border-color .16s,background .16s,box-shadow .16s}
-.bm-streak-pill:hover{border-color:var(--green);background:color-mix(in srgb,var(--sage) 45%,var(--paper));box-shadow:0 2px 8px -4px rgba(18,76,64,.22)}
-.bm-streak-pill.has-streak{border-color:#e8c7b6;background:linear-gradient(180deg,#fffaf6,#fdf1e9);color:#8f3218;box-shadow:0 1px 4px -1px rgba(172,69,40,.14)}
-.bm-streak-pill.has-streak:hover{border-color:#cf8f71;box-shadow:0 3px 10px -4px rgba(172,69,40,.28)}
 .bm-streak-count{line-height:1;letter-spacing:-.01em}
-.dark .bm-streak-pill.has-streak{border-color:#6f4534;background:linear-gradient(180deg,#37251e,#2c1e18);color:#ffbfa0;box-shadow:none}
 
 .autosave-chip{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:600;color:var(--muted)}
 .autosave-dot{width:7px;height:7px;border-radius:999px;background:#1b8a5a}
@@ -629,9 +625,8 @@ body:has(.bm-navbar) :focus-visible{outline-color:var(--green)}
 .bm-nav-account.account-pill{padding:3px 11px 3px 4px}
 .bm-cmd-trigger{gap:7px;padding:0 8px 0 10px;border:1px solid var(--line);background:var(--paper);color:var(--muted);font-weight:500}
 .bm-cmd-trigger:hover{border-color:var(--green);color:var(--ink)}
-.bm-cmd-trigger .kbd{font-size:.66rem;padding:1px 4px}
 @media(max-width:1080px){
-  .bm-cmd-text,.bm-cmd-trigger .kbd,.bm-nav-account.is-signed-in .account-name{display:none}
+  .bm-nav-account.is-signed-in .account-name{display:none}
   .bm-cmd-trigger,.bm-nav-account.is-signed-in{padding:0;width:34px}
 }
 .bm-nav-pills{border:0;background:none;gap:24px;padding:0}
@@ -643,8 +638,6 @@ body:has(.bm-navbar) :focus-visible{outline-color:var(--green)}
 .bm-streak-pill.has-streak{padding:0 8px}
 .bm-nav-account:not(.is-signed-in){background:var(--ink);color:var(--bg);border:none;padding:0 18px}
 .bm-nav-account:not(.is-signed-in):hover{background:var(--green);color:var(--call)}
-.bm-nav-account.is-signed-in,.bm-navbar .kbd{background:var(--paper);border-color:var(--line);color:var(--ink)}
-.bm-navbar .kbd{background:var(--bg)}
 .bm-navbar .count{background:var(--sage);color:var(--green)}
 body:has(.bm-navbar) #toast{background:var(--ink);color:var(--bg)}
 .library{min-height:calc(100svh - 210px);padding-block:0}
@@ -894,7 +887,6 @@ button.reading-record:hover{border-color:var(--green)}
 .record-goal>span:first-child{color:var(--ink);font-weight:600}
 .profile-modal .reading-record{width:100%}
 .reading-record p{font-size:.9rem;color:var(--muted);margin:0}
-body:has(.bm-navbar) .bm-streak-pill.has-streak{background:var(--sage);border-color:var(--line);color:var(--green);box-shadow:none}
 @media(max-width:720px){.shelf-banner .reading-record{position:relative;z-index:1}}
 
 .capsule-page{width:var(--content);padding-block:clamp(28px,4vw,55px)}
@@ -910,3 +902,13 @@ body:has(.bm-navbar) .bm-streak-pill.has-streak{background:var(--sage);border-co
 .capsule-page :is(.primary,.outline){border-radius:9px}
 .capsule-page .muted{font-size:.85rem}
 @media(max-width:520px){.capsule-page{width:92%}.capsule-page .tab{padding-inline:4px;font-size:.82rem}.capsule-page .page-head .actions{width:auto}.capsule-page .empty{padding-block:30px}}
+
+.bm-nav-actions :is(.bm-cmd-trigger,.bm-streak-pill,.bm-nav-theme,.bm-nav-account.is-signed-in){
+  border:0;background:transparent;box-shadow:none;border-radius:999px;color:var(--muted);
+}
+.bm-nav-actions .bm-cmd-trigger{width:36px;padding:0}
+.bm-nav-actions .bm-streak-pill.has-streak{color:var(--green)}
+.bm-nav-actions .bm-nav-account.is-signed-in{color:var(--ink)}
+.bm-nav-actions :is(.bm-cmd-trigger,.bm-streak-pill,.bm-nav-theme,.bm-nav-account.is-signed-in):is(:hover,:focus-visible){
+  background:var(--sage);color:var(--green);
+}
