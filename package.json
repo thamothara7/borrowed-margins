@@ -20,6 +20,7 @@
   "dependencies": {
     "dropbox": "^10.66.0",
     "fflate": "^0.8.4",
+    "gsap": "^3.15.1",
     "marked": "^18.4.4",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",

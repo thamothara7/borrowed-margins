@@ -3,6 +3,7 @@ import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
 import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
+import {TextLoop} from './reactbits/TextLoop.jsx';
 
 function Icon({name}) {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
@@ -66,6 +67,27 @@ export function LandingHero({aiEnabled}) {
         <small>PDF, EPUB, DOCX, TXT, Markdown &amp; .marginbook</small>
       </div>
       <div className="flight" aria-hidden="true"/>
+    </div>
+    <div className="landing-text-loop">
+      <TextLoop
+        text="Voice capsules · 11 Indian languages · Spoiler-free sharing"
+        shape="wave"
+        speed={64}
+        separator="·"
+        curviness={24}
+        fontSize={28}
+        fontWeight={700}
+        letterSpacing={2.5}
+        uppercase
+        ribbon
+        ribbonColor="var(--green)"
+        ribbonWidth={58}
+        color="var(--call)"
+        edgeFade={0.42}
+        scrollBoost={0.35}
+        draggable
+        pauseOnHover
+      />
     </div>
     <div className="features">
       {features.map(({title, body, drawing}, index) =>

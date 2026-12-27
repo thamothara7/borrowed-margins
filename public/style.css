@@ -1023,6 +1023,13 @@ button.reading-record:hover{border-color:var(--green)}
 .ocr-checkbox input{width:auto;margin:0}
 .rb-glare-hover{position:relative;display:block;overflow:hidden;border-radius:4px 9px 9px 4px}
 .rb-glare-sheen{display:none}
+.text-loop{position:relative;width:100%;overflow:hidden}
+.text-loop--draggable{cursor:grab;touch-action:pan-y}
+.text-loop-svg{display:block;width:100%;height:auto}
+.text-loop-text{user-select:none}
+.text-loop-measure{visibility:hidden;pointer-events:none}
+.landing-text-loop{display:flex;align-items:center;max-height:132px;margin:-6px 0 18px;overflow:hidden}
+@media(max-width:640px){.landing-text-loop{max-height:84px;margin:6px 0 14px}}
 .discover-cover-wrap{align-self:start}
 .ui-segmented{position:relative}
 .ui-segment-thumb{position:absolute;left:0;top:4px;bottom:4px;border-radius:99px;background:var(--paper);box-shadow:0 1px 4px #10201a1a;pointer-events:none;z-index:0}
