@@ -836,13 +836,13 @@ test('createApp supports Render/proxy hosted mode with host, HTTPS origin, and A
     req.end();
   });
   try {
-    const badHost = await call('/api/health', {headers: {Host: 'evil.example'}});
+    const badHost = await call('/api/cloud-config', {headers: {Host: 'evil.example'}});
     assert.equal(badHost.status, 403);
 
     const okHealth = await call('/api/health', {headers: {Host: 'borrowed-margins.onrender.com', 'X-Forwarded-Proto': 'https'}});
     assert.equal(okHealth.status, 200);
 
-    const internalHealth = await call('/api/health', {headers: {Host: `borrowed-margins.onrender.com:${port}`}});
+    const internalHealth = await call('/api/health', {headers: {Host: `10.0.0.1:${port}`}});
     assert.equal(internalHealth.status, 200);
 
     const html = await call('/', {headers: {Host: 'borrowed-margins.onrender.com', 'X-Forwarded-Proto': 'https'}});

@@ -133,6 +133,23 @@ export function createApp({
 
     try {
       const port = req.socket.localPort;
+      const rawPath = new URL(req.url, 'http://localhost').pathname;
+      const clientIp = clientIpFromNode(req);
+
+      // Internal platform health probes (Render/Docker/K8s) may send an internal IP or
+      // hostname:port in Host, so answer read-only /api/health before Host allowlisting.
+      if (rawPath === '/api/health' && req.method === 'GET') {
+        const health = await healthPayload();
+        if (!health.ok) {
+          console.warn('Health check unhealthy:', {
+            host: req.headers.host,
+            db: health.services?.database,
+            cache: health.services?.cache?.connected
+          });
+        }
+        return json(health.ok ? 200 : 503, health);
+      }
+
       const hostHeader = String(req.headers.host || '').toLowerCase();
       const bareHost = hostHeader.replace(/:(80|443)$/, '');
       const portSuffix = ':' + port;
@@ -147,14 +164,7 @@ export function createApp({
 
       const proto = requestProto(req);
       const expectedOrigin = proto + '://' + req.headers.host;
-      const path = new URL(req.url, expectedOrigin).pathname;
-      const clientIp = clientIpFromNode(req);
-
-      if (path === '/api/health' && req.method === 'GET') {
-        if (!await enforceLimit('public-config', clientIp)) return;
-        const health = await healthPayload();
-        return json(health.ok ? 200 : 503, health);
-      }
+      const path = rawPath;
 
       if (path === '/api/cloud-config' && req.method === 'GET') {
         if (!await enforceLimit('public-config', clientIp)) return;
