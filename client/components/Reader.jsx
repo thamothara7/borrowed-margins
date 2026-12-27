@@ -817,7 +817,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     if (!lineTrackingEnabled) return;
     function onKeyDown(event) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]') || document.querySelector('[role="listbox"]')) return;
       const t = event.target;
       if (t instanceof Element && t.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"]')) return;
       const count = sentenceIndexData.items.length;
@@ -829,11 +829,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         event.preventDefault();
         setTrackedIndex(curr => curr === null ? count - 1 : Math.max(0, curr - 1));
       } else if (event.key === 'Escape' && trackedIndex !== null) {
+        event.preventDefault();
+        event.stopPropagation();
         setTrackedIndex(null);
       }
     }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [lineTrackingEnabled, sentenceIndexData.items.length, trackedIndex]);
 
   useEffect(() => {
@@ -863,7 +865,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   return <>
     <header>
       <div className="bar readbar">
-        <Button action="shelf" icon="left" className="textbtn">Bookshelf</Button>
+        <Button action="shelf" icon="left" className="textbtn" title="Back to bookshelf (Esc)">Bookshelf</Button>
         <span className="current">{book.title}</span>
         <div className="row">
           <Button action="share" value={book.id} icon="upload" className="icon" label="Share book"/>

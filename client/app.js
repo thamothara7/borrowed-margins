@@ -261,19 +261,41 @@ function modal(title,html,canClose=true){
   const first=dlg.querySelector('input:not([hidden]):not([type=file]), textarea, select, button:not([data-a=close])');
   if(first)first.focus({preventScroll:true});
 }
-function go(next){
-  close();screen=next;render();
+function go(next,opts={}){
+  close();
+  if(!opts.fromHistory){
+    if(next==='reader'&&book&&opts.pushHistory&&history.state?.bmScreen!=='reader'){
+      if(!history.state?.bmScreen)history.replaceState({bmScreen:opts.fromScreen||'shelf'},'');
+      else if(history.state.bmScreen!==(opts.fromScreen||'shelf'))history.replaceState({bmScreen:opts.fromScreen||'shelf'},'');
+      history.pushState({bmScreen:'reader',bmBook:book.id,bmFrom:opts.fromScreen||'shelf'},'');
+    }else if(next==='reader'&&book&&history.state?.bmScreen==='reader'){
+      history.replaceState({bmScreen:'reader',bmBook:book.id,bmFrom:history.state?.bmFrom||'shelf'},'');
+    }else if(history.state?.bmScreen==='reader'||opts.replaceHistory){
+      history.replaceState({bmScreen:next},'');
+    }
+  }
+  screen=next;render();
   window.scrollTo({top:0,behavior:'instant'});
   const h=document.querySelector('main h1');
   if(h){h.tabIndex=-1;h.focus({preventScroll:true})}
 }
+function leaveReader(){
+  if(screen!=='reader')return;
+  if(history.state?.bmScreen==='reader'){
+    close();
+    history.back();
+  }else{
+    go('shelf',{replaceHistory:true});
+  }
+}
 function startRead(b,p){
+  const from=screen==='notes'?'notes':'shelf';
   book=b;
   page=p??(state.reading[book.id]?.page||0);
   const progress=state.reading[book.id]||={page};
   progress.lastReadAt=Date.now();
   save();
-  go('reader');
+  go('reader',{pushHistory:true,fromScreen:from});
 }
 
 function move(delta){
@@ -867,7 +889,7 @@ async function action(a,v,el){
   const n=state.notes[Number(v)];
   switch(a){
     case 'close':close();break;
-    case 'shelf':go('shelf');break;
+    case 'shelf':if(screen==='reader'&&history.state?.bmScreen==='reader'&&(history.state?.bmFrom||'shelf')==='shelf')leaveReader();else go('shelf');break;
     case 'discover':discover();break;
     case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});break;
     case 'synccapsules':await pullCloudCapsules({quiet:false});break;
@@ -1015,7 +1037,15 @@ document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
   if(isEditableTarget(e.target))return;
   const key=e.key;
-  if(key!=='ArrowLeft'&&key!=='ArrowRight'&&key!=='Enter')return;
+  if(key!=='ArrowLeft'&&key!=='ArrowRight'&&key!=='Enter'&&key!=='Escape')return;
+  if(key==='Escape'){
+    if(dlg.open||document.querySelector('[role="listbox"]'))return;
+    if(screen==='reader'&&book){
+      e.preventDefault();
+      leaveReader();
+    }
+    return;
+  }
   if(dlg.open){
     if(dlg.querySelector('.walkthrough')||dlg.querySelector('.ui-command'))return;
     if(key==='Enter'&&!isInteractiveTarget(e.target)){
@@ -1063,6 +1093,27 @@ document.addEventListener('keydown',e=>{
   if(screen==='shelf'&&key==='Enter'&&!isInteractiveTarget(e.target)){
     const target=document.querySelector('.library-grid [data-a="read"], .library-empty [data-a="add"]');
     if(target){e.preventDefault();target.click();}
+  }
+});
+window.addEventListener('popstate',event=>{
+  if(/^#book=/.test(location.hash)||parseShareHash(location.hash))return;
+  if(event.state?.bmScreen==='reader'){
+    const target=allBooks().find(x=>x.id===event.state.bmBook);
+    if(target){
+      book=target;
+      page=state.reading[target.id]?.page||0;
+      go('reader',{fromHistory:true});
+      return;
+    }
+    go('shelf',{fromHistory:true});
+    return;
+  }
+  if(event.state?.bmScreen==='notes'){
+    go('notes',{fromHistory:true});
+    return;
+  }
+  if(screen==='reader'){
+    go(event.state?.bmScreen||'shelf',{fromHistory:true});
   }
 });
 window.addEventListener('pagehide',()=>{if(dlg.open)close();else stopMedia()});
