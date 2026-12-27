@@ -347,8 +347,28 @@ function help(){
 
 function hint(n){
   if(!n)return;
+  const noteIdx=state.notes.indexOf(n);
   const choices=allBooks().filter(b=>n.anchor?n.anchor.book===b.id:b.tags?.flat().includes(n.theme));
-  modal('A note from '+safe(n.from),`<p>${n.anchor?'This capsule is pinned to a particular passage.':choices.length?'Read one of these stories to find a moment your friend chose.':'Choose a book and look for a moment your friend might have picked.'}</p>${choices.map(b=>btn('hintread',ico('book')+safe(b.title),'outline full',b.id+'|'+state.notes.indexOf(n))).join('')}<p class="muted">If you have passed the moment, choosing the story here restarts it. Finish the matching scene to open your note.</p>`)
+  if(choices.length){
+    modal('A note from '+safe(n.from),
+      `<p>${n.anchor?'This capsule is pinned to a particular passage.':'Read one of these stories to find a moment your friend chose.'}</p>`+
+      choices.map(b=>btn('hintread',ico('book')+safe(b.title),'outline full',b.id+'|'+noteIdx)).join('')+
+      `<p class="muted">If you have passed the moment, choosing the story here restarts it. Finish the matching scene to open your note.</p>`);
+    return;
+  }
+  const isSample=n.anchor?.book===sampleBook.id;
+  if(isSample){
+    modal('A note from '+safe(n.from),
+      `<p>This capsule is pinned to <b>${safe(sampleBook.title)}</b>, which isn’t on your shelf yet.</p>`+
+      `<p class="muted">Add the sample story to start reading and unlock this note when you reach its scene.</p>`+
+      btn('addsample',ico('book')+'Add “'+safe(sampleBook.title)+'” &amp; read','primary full')+
+      btn('discover','Browse Discover books','outline full'));
+    return;
+  }
+  modal('A note from '+safe(n.from),
+    `<p>${n.anchor?'This capsule is pinned to a book that isn’t on your shelf yet.':'Import or discover a book to find a moment your friend might have picked.'}</p>`+
+    btn('discover',ico('book')+'Discover books','primary full')+
+    btn('add',ico('plus')+'Import a book','outline full'));
 }
 
 function langOptions(chosen = 'en-IN') {
@@ -897,6 +917,17 @@ async function action(a,v,el){
     case 'close':close();break;
     case 'shelf':if(screen==='reader'&&history.state?.bmScreen==='reader'&&(history.state?.bmFrom||'shelf')==='shelf')leaveReader();else go('shelf');break;
     case 'discover':discover();break;
+    case 'addsample':{
+      let target=allBooks().find(item=>item.id===sampleBook.id);
+      if(!target){
+        target={...sampleBook,words:countWords(sampleBook.scenes),intro:bookIntro(sampleBook.scenes),sourceFormat:'TXT',genre:'Original story'};
+        state.books.unshift(target);
+        if(!state.notes.some(note=>note.id===sampleBookNote.id))state.notes.push({...sampleBookNote,box:'waiting'});
+        await save();
+      }
+      startRead(target,0);
+      break;
+    }
     case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});break;
     case 'synccapsules':await pullCloudCapsules({quiet:false});break;
     case 'tab':filter=v;render();break;
