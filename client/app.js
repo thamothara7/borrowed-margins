@@ -91,10 +91,14 @@ async function pullCloudCapsules({quiet=false}={}){
     let inboxAdded=0;
     for(const item of inbox){
       const key=`${item.id}:in`;
-      if(known.has(key))continue;
+      if(known.has(key)){
+        const local=state.notes.find(n=>n.id===item.id && n.box!=='outgoing');
+        if(local && item.senderEmail && local.senderEmail!==item.senderEmail){local.senderEmail=item.senderEmail;added++;}
+        continue;
+      }
       try{
         const parsed=readPacket(item.packet,state.books);
-        state.notes.push({...parsed,box:parsed.replyTo?'open':'waiting',synced:true});
+        state.notes.push({...parsed,box:parsed.replyTo?'open':'waiting',synced:true,senderEmail:item.senderEmail});
         known.add(key);
         inboxAdded++;
         added++;
@@ -324,10 +328,12 @@ function compose(anchor=null,replyTo=null){
   const defaultBody=savedDraft?.body||'';
   const user=activeUser();
   const canCloudSend=Boolean(user && libraryEnabled());
-  modal(replyTo?'Reply from memory':'Leave a note',`
-  <p>${replyTo?'With the page hidden, describe the scene and why it made you think of your friend.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
+  const parent=replyTo && state.notes.find(n=>n.id===replyTo && n.box==='open');
+  modal(replyTo?'Reply in the margin':'Leave a note',`
+  <p>${replyTo?'Leave a text or voice reply to '+safe(parent?.from || 'the reader')+'’s note.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
+  ${parent?.anchor?`<blockquote class="pinned-quote">${safe(parent.anchor.line)}</blockquote>`: ''}
   <label for="sender">Your name</label><input id="sender" value="${safe(defaultName)}" maxlength="40" placeholder="First name or nickname" autocomplete="off">
-  ${canCloudSend&&!anchor&&!replyTo?`<label for="capsule-recipient">Send to friend’s email (optional)</label><input id="capsule-recipient" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
+  ${canCloudSend&&!anchor?`<label for="capsule-recipient">${replyTo?'Send reply to (optional)':'Send to friend’s email (optional)'}</label><input id="capsule-recipient" value="${safe(parent?.senderEmail||'')}" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
@@ -475,8 +481,9 @@ function seal(){
   if(!body&&!voice)throw Error('Record something or write a message.');
   if(!draft.replyTo&&!draft.anchor&&!validTheme(theme))throw Error('Choose a moment for your note.');
   const recipientEmail=$('#capsule-recipient')?.value.trim().toLowerCase()||'';
+  if(recipientEmail && !$('#capsule-recipient').validity.valid)throw Error('Enter a valid recipient email.');
   const n={id:id(),box:'outgoing',from,body,audio:voice?.data,theme,...(recipientEmail?{recipientEmail}:{}),...draft};
-  const rawPacket=packet(n,state.books);state.name=from;state.notes.push(n);clearDraft();save();voice=null;
+  const rawPacket=packet(n,state.books);state.name=from;state.notes.push(n);if(!n.replyTo)clearDraft();save();voice=null;
   const user=activeUser();
   const cloudSync=Boolean(user && libraryEnabled());
   if(cloudSync){
@@ -490,7 +497,7 @@ function seal(){
       .catch(err=>tell(err.message));
   }
   const k=state.notes.length-1;draft=null;render();
-  modal(n.replyTo?'Reply saved':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent. Share it privately using a link or exported file.'}</p>
+  modal(n.replyTo?'Reply saved':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${n.replyTo?(recipientEmail?'Saved locally. Delivery to '+safe(recipientEmail)+' will be confirmed after sync.':'Saved under Created. Export the reply and send it to the original reader.') : cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent. Share it privately using a link or exported file.'}</p>
     <p class="muted">Anyone with the file can access its contents. Only share with someone you trust.</p>
     ${btn('export',ico('download')+'Export '+(n.replyTo?'reply':'capsule'),'primary full',k)}
     ${n.anchor?btn('share',ico('upload')+'Share with book','outline full',n.anchor.book):''}
@@ -499,19 +506,21 @@ function seal(){
 
 function openNote(k){
   const n=state.notes[k];if(!n||n.box==='waiting')return;
+  if(n.replyTo && n.box==='open' && !n.replySeen){n.replySeen=true;save();render();}
   const sent=n.box==='outgoing';
-  const original=n.replyTo&&state.notes.find(m=>m.id===n.replyTo&&m.box==='outgoing');
+  const original=n.replyTo&&state.notes.find(m=>m.id===n.replyTo&&m.box===(sent?'open':'outgoing'));
   modal((n.replyTo?'Reply':'Note')+' from '+safe(n.from),`
     <small>${safe(n.where||(sent?'Created on this device':n.replyTo?'In reply to your note':'Discovered'))}</small>
     ${n.anchor?`<details><summary>Pinned passage</summary><blockquote>${safe(n.anchor.line)}</blockquote></details>`:''}
     ${audioHtml(n)}${n.body?`<blockquote>${safe(n.body)}</blockquote>`:''}
     ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div></div>`:''}
-    ${original?`<details><summary>Your original note</summary>${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
+    ${!n.replyTo?state.notes.map((reply,index)=>reply.replyTo===n.id?btn('view',safe(reply.box==='outgoing'?'Your reply':'Reply from '+reply.from),'outline full',index):'').join(''):''}
+    ${original?`<details><summary>Original note</summary>${original.anchor?`<blockquote>${safe(original.anchor.line)}</blockquote>`:''}${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
     ${sent?`<p>${safe(n.anchor?'Pinned to “'+n.anchor.line+'”':themes[n.theme]||'Reply to a friend')}</p><small>Exported files contain the message in clear text and the recording when present.</small>${btn('export',ico('download')+'Export file','primary full',k)}
       ${n.anchor&&allBooks().some(b=>b.id===n.anchor.book)?btn('share','Share with book','outline full',n.anchor.book):''}
       ${n.replyTo||state.notes.some(m=>m.id===n.id&&m.box!=='outgoing')?'':btn('try','Try it here','outline full',k)}`:
-    n.replyTo?'':`<p>What happened in this scene? How does it connect to this note?</p>
-    ${btn('reply',ico('undo')+'Record a reply','primary full',k)}
+    n.replyTo?'':`<p>Leave a reply for the reader who wrote this note.</p>
+    ${btn('reply',ico('undo')+'Reply in the margin','primary full',k)}
     ${screen==='reader'&&n.foundOn===page&&n.foundIn===book.id?btn('advance','Continue','textbtn full'):''}`}`)
 }
 

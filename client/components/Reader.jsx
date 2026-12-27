@@ -129,6 +129,18 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
     filtered.sort((a, b) => (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0));
   }
 
+  const ownNotes = new Map(state.notes.filter(note => note.box === 'outgoing').map(note => [note.id, note]));
+  const replies = state.notes.flatMap((note, index) => {
+    const parent = ownNotes.get(note.replyTo);
+    if (note.box !== 'open' || note.replySeen || !parent) return [];
+    const anchorBook = books.find(book => book.id === parent.anchor?.book);
+    return [<div className="notice" key={note.id}>
+      <Icon name="inbox"/><div><b>{note.from} replied to your note</b>
+      {anchorBook && <small>{displayTitle(anchorBook.title)} · Scene {parent.anchor.page + 1}</small>}</div>
+      <Button action="view" value={index} className="link">Read reply</Button>
+    </div>];
+  });
+
   if (books.length === 0) {
     return <main className="shell library library-landing">
       {waiting.length > 0 && <section className="notice">
@@ -139,11 +151,13 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
         </div>
         <Button action="hint" className="link">See hint</Button>
       </section>}
+      {replies}
       <LandingHero aiEnabled={aiEnabled}/>
     </main>;
   }
 
   return <main className="shell library">
+    {replies}
     <div className="shelf-banner">
       <div>
         <div className="shelf-heading">
@@ -762,9 +776,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                   <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
                 </div>
                 {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
-                  <Button key={index} action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
+                  <React.Fragment key={index}><Button action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
                     {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
-                  </Button>)}</div>}
+                  </Button>
+                  {note.box === 'open' && <Button action="reply" value={index} icon="undo" className="link">Reply</Button>}
+                  {entries.filter(entry => entry.note.replyTo === note.id).map(entry =>
+                    <Button key={entry.index} action="view" value={entry.index} className="link" icon="inbox">
+                      {entry.note.box === 'outgoing' ? 'Your reply' : 'Reply from ' + entry.note.from}
+                    </Button>)}
+                  </React.Fragment>)}</div>}
               </div>;
             })}
           </div>
