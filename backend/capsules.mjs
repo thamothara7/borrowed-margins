@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {isValidAudioDataUrl, validTheme, validateAnchorShape} from '../shared/core.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
 import {cacheDel, cacheGetJson, cacheSet} from './cache.mjs';
-import {deleteCapsule, listCapsulesForAccount, saveCapsule, upsertUser} from './db.mjs';
+import {deleteCapsule, listCapsulesForAccount, saveCapsule, replyRecipient, upsertUser} from './db.mjs';
 import {verifyProviderAccount} from './library.mjs';
 import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
 
@@ -132,6 +132,14 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
         record = validateCapsulePayload(JSON.parse(new TextDecoder().decode(buffer)), id);
       } catch (err) {
         return Response.json({error: err.message || 'Invalid capsule.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+
+      if (record.replyTo) {
+        const recipient = await replyRecipient({capsuleId: record.replyTo, provider, owner, email});
+        record.recipientEmail = recipient || record.recipientEmail;
+        if (!record.recipientEmail) {
+          return json({error: 'Add the original reader’s email to send this imported note’s reply.'}, 400);
+        }
       }
 
       const saved = await saveCapsule({

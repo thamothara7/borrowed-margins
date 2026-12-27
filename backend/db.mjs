@@ -195,6 +195,16 @@ export async function getShareRecord(shareId) {
   return rows[0] || null;
 }
 
+export async function replyRecipient({capsuleId, provider, owner, email}) {
+  const db = await ensureSchema();
+  const {rows} = await db.query(`
+    SELECT sender_email AS email FROM bm_capsules
+    WHERE capsule_id = $1 AND lower(recipient_email) = lower($2)
+      AND NOT (sender_provider = $3 AND sender_owner = $4)
+  `, [capsuleId, email || '', provider, owner]);
+  return rows[0]?.email || null;
+}
+
 export async function saveCapsule({
   capsuleId, senderProvider, senderOwner, senderEmail = null, senderName,
   recipientEmail = null, box = 'outgoing', theme = null, replyTo = null,
@@ -209,6 +219,7 @@ export async function saveCapsule({
     )
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now())
     ON CONFLICT (capsule_id) DO UPDATE SET
+      sender_email = COALESCE(excluded.sender_email, bm_capsules.sender_email),
       recipient_email = COALESCE(excluded.recipient_email, bm_capsules.recipient_email),
       box = excluded.box,
       found_in = excluded.found_in,
