@@ -99,3 +99,17 @@ The file contains a readable copy of the imported text and any selected notes. R
 Tests exercise the logic, exchange format, local HTTP interface, Vercel handler CSRF/validation rules, memory cache byte cap, and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. Sarvam AI tools support Saaras v4 (STT), Mayura v1 (translation across 11 languages), Bulbul v3 (TTS), and Sarvam 105B (explanations & theme matching). OAuth access tokens persist in `localStorage` until expiry or sign-out. Locally the project requires Node.js 22.13+; Docker and CI use Node 24.
 
 The story copy is original fiction. The three cover panels were generated for this project. Served pages load Newsreader and Plus Jakarta Sans from Google Fonts, with bundled Fraunces and DM Sans fonts (and their OFL notices in `dist/art/`) serving as offline fallbacks for the portable HTML edition.
+
+### Cloudflare protection for hosted Sarvam routes
+
+Add your custom hostname to the Vercel project, verify it there, and proxy its DNS record through Cloudflare. Configure the following two rules in that hostname’s Cloudflare zone. Replace `reader.example.com` with your hostname in the header rule.
+
+1. Create a WAF rate limiting rule with the expression below. As an initial burst threshold, count by IP and block for 10 seconds after 5 requests in 10 seconds. The application also enforces its existing limit of 15 requests per minute per client.
+2. Create a **Modify Request Header** transform rule. Match the same paths **and** `http.host eq "reader.example.com"`. Set (overwrite) the static header `X-BM-Edge-Auth` to a randomly generated secret. Store that value only in Cloudflare and in the Vercel production environment as `CLOUDFLARE_ORIGIN_SECRET`.
+3. Redeploy Vercel after the proxy and header rule are ready. A same-origin AI request through the custom hostname should work. The same request through the direct Vercel hostname should receive HTTP 403. Keep the app on the protected hostname for normal use.
+
+```text
+(http.request.uri.path in {"/api/explain" "/api/theme" "/api/transcribe" "/api/translate" "/api/speak"})
+```
+
+The edge rule limits request bursts per IP. A monthly spending ceiling needs separate enforcement across all clients. See [Cloudflare rate limiting configurations](https://developers.cloudflare.com/learning-paths/application-security/rate-limiting/configurations/).

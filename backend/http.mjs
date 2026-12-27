@@ -49,6 +49,12 @@ export function createSarvamHandler(
       if (!isSameOriginRequest(request)) {
         return Response.json({error: 'Open the app from this site to use Sarvam AI.'}, {status: 403, headers: {'Cache-Control': 'no-store'}});
       }
+      const originSecret = process.env.CLOUDFLARE_ORIGIN_SECRET;
+      if (originSecret && request.headers.get('x-bm-edge-auth') !== originSecret) {
+        return Response.json({error: 'Use the protected site to access Sarvam AI.'}, {
+          status: 403, headers: {'Cache-Control': 'no-store'}
+        });
+      }
       const rate = await checkRateLimit('sarvam', clientIpFromRequest(request));
       if (!rate.allowed) return rateLimitResponse(rate);
 
