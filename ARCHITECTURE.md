@@ -37,7 +37,7 @@ flowchart LR
 | Isomorphic domain | `shared/` | Core capsule/streak/stats logic (`core.js`), `.marginbook` codec (`exchange.js`), Markdown AST parser (`markdown.js`), 11-language registry (`languages.js`), story themes (`stories.js`) |
 | Frontend client | `client/` | Shell (`app.js`), React 19 views (`components/`), shadcn-style UI (`components/ui/`), plain-CSS React Bits motion (`components/reactbits/`), PDF/EPUB/DOCX/MD importers, IndexedDB v2 (`lib/library-store.js`), OAuth (`lib/cloud.js`) |
 | Backend services | `backend/` | HTTP server (`server.mjs`), shared CSRF/CSP/body helpers (`http.mjs`), PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), sliding-window limiter (`rate-limit.mjs`), Sarvam adapter (`sarvam.mjs`), library/capsules/shares handlers |
-| Serverless adapters | `api/` | Thin Vercel handlers (`cloud-config`, `health`, `library`, `capsules`, `shares`, `transcribe`, `translate`, `speak`, `translate-and-speak`, `detect-language`, `transliterate`, `explain`, `theme`) delegating directly to `backend/` |
+| Serverless adapters | `api/` | 6 Vercel functions (`cloud-config`, `health`, `library`, `capsules`, `shares`, and consolidated `sarvam` router via `vercel.json` rewrites) delegating directly to `backend/` |
 | Expiring share relay | `relay/` | Rust/Axum microservice storing encrypted-free UUID snapshots in Redis (`SET book:<uuid> NX EX 86400`) |
 | Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 45 Node tests |
 

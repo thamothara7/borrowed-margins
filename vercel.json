@@ -6,7 +6,15 @@
   "buildCommand": "npm run build:preview",
   "outputDirectory": "site",
   "rewrites": [
-    {"source": "/api/shares/:id", "destination": "/api/shares?id=:id"}
+    {"source": "/api/shares/:id", "destination": "/api/shares?id=:id"},
+    {"source": "/api/transcribe", "destination": "/api/sarvam?op=transcribe"},
+    {"source": "/api/translate", "destination": "/api/sarvam?op=translate"},
+    {"source": "/api/speak", "destination": "/api/sarvam?op=speak"},
+    {"source": "/api/translate-and-speak", "destination": "/api/sarvam?op=translate-and-speak"},
+    {"source": "/api/detect-language", "destination": "/api/sarvam?op=detect-language"},
+    {"source": "/api/transliterate", "destination": "/api/sarvam?op=transliterate"},
+    {"source": "/api/explain", "destination": "/api/sarvam?op=explain"},
+    {"source": "/api/theme", "destination": "/api/sarvam?op=theme"}
   ],
   "headers": [
     {

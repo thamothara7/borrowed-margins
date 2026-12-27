@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Personal voice capsules discovered through reading",
   "engines": {
-    "node": ">=22.13"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env backend/server.mjs",

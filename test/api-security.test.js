@@ -10,11 +10,7 @@ import {
   MAX_MEMORY_BYTES, MAX_MEMORY_ENTRY_BYTES, cacheGet, cacheSet, cacheStatus, closeCache
 } from '../backend/cache.mjs';
 import {resetRateLimits} from '../backend/rate-limit.mjs';
-import explainRoute from '../api/explain.mjs';
-import speakRoute from '../api/speak.mjs';
-import themeRoute from '../api/theme.mjs';
-import translateRoute from '../api/translate.mjs';
-import transcribeRoute from '../api/transcribe.mjs';
+import sarvamRoute, {SARVAM_ROUTES} from '../api/sarvam.mjs';
 import healthRoute from '../api/health.mjs';
 
 const origin = 'https://borrowed-margins.example';
@@ -35,34 +31,38 @@ test('isSameOriginRequest enforces both matching Origin and X-BM-Request header'
   assert.equal(isSameOriginRequest(make({Origin: origin, 'X-BM-Request': '1'})), true);
 });
 
-test('all Vercel Sarvam API routes enforce method and same-origin CSRF checks', async () => {
+test('all Vercel Sarvam API routes enforce method, CSRF checks, and vercel.json rewrites', async () => {
   resetRateLimits();
-  const routes = [
-    ['/api/explain', explainRoute],
-    ['/api/speak', speakRoute],
-    ['/api/theme', themeRoute],
-    ['/api/translate', translateRoute],
-    ['/api/transcribe', transcribeRoute]
-  ];
-  for (const [path, handler] of routes) {
-    const getRes = await handler.fetch(new Request(origin + path, {method: 'GET'}));
+  const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const ops = Object.keys(SARVAM_ROUTES);
+  for (const op of ops) {
+    const rewrite = vercel.rewrites.find(r => r.source === `/api/${op}`);
+    assert.equal(rewrite?.destination, `/api/sarvam?op=${op}`, `missing vercel rewrite for ${op}`);
+  }
+  const unknown = await sarvamRoute.fetch(new Request(origin + '/api/sarvam?op=constructor', {method: 'POST'}));
+  assert.equal(unknown.status, 404);
+
+  for (const op of ops) {
+    const path = `/api/${op}`;
+    const rewritten = `${origin}/api/sarvam?op=${op}`;
+    const getRes = await sarvamRoute.fetch(new Request(rewritten, {method: 'GET'}));
     assert.equal(getRes.status, 405, path);
 
-    const noOrigin = await handler.fetch(new Request(origin + path, {
+    const noOrigin = await sarvamRoute.fetch(new Request(rewritten, {
       method: 'POST',
       headers: {'X-BM-Request': '1', 'Content-Type': 'application/json'},
       body: '{}'
     }));
     assert.equal(noOrigin.status, 403, path + ' missing origin');
 
-    const crossOrigin = await handler.fetch(new Request(origin + path, {
+    const crossOrigin = await sarvamRoute.fetch(new Request(rewritten, {
       method: 'POST',
       headers: {Origin: 'https://attacker.example', 'X-BM-Request': '1', 'Content-Type': 'application/json'},
       body: '{}'
     }));
     assert.equal(crossOrigin.status, 403, path + ' cross origin');
 
-    const noHeader = await handler.fetch(new Request(origin + path, {
+    const noHeader = await sarvamRoute.fetch(new Request(rewritten, {
       method: 'POST',
       headers: {Origin: origin, 'Content-Type': 'application/json'},
       body: '{}'
