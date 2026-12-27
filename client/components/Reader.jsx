@@ -12,6 +12,7 @@ import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
+import {PulseHeart} from './reactbits/PulseHeart.jsx';
 import {Skeleton} from './ui/Skeleton.jsx';
 import {ReadingStreak} from './ui/ReadingStreak.jsx';
 import {Navbar} from './ui/Navbar.jsx';
@@ -75,7 +76,7 @@ function resetCover({currentTarget}) {
   currentTarget.style.removeProperty('--tilt-x');
 }
 
-function BookCard({book, progress = {}}) {
+function BookCard({book, progress = {}, onToggleFavorite}) {
   const percent = progress.finished ? 100 : Math.floor((progress.page || 0) * 100 / book.scenes.length);
   const words = book.words ?? countWords(book.scenes);
   const minutes = Math.max(1, Math.ceil(words / 160));
@@ -99,6 +100,19 @@ function BookCard({book, progress = {}}) {
           ? <Button action="review" value={book.id} icon="undo" className="link">{due(progress, Date.now()) ? 'Recall today' : 'Recall story'}</Button>
           : <Button action="read" value={book.id} icon="book" className="link">{progress.lastReadAt || progress.page ? 'Continue' : 'Start reading'}</Button>}
         {percent > 0 && <span className="pct">{percent}%</span>}
+        <PulseHeart
+          liked={Boolean(progress.favorite)}
+          showCount={false}
+          size={17}
+          corner={99}
+          likedColor="#d14b61"
+          idleColor="var(--muted)"
+          pillColor="transparent"
+          textColor="var(--ink)"
+          label={progress.favorite ? `Remove ${title} from favorites` : `Favorite ${title}`}
+          className="book-fav-btn"
+          onChange={next => onToggleFavorite?.(book.id, next)}
+        />
         <Button action="share" value={book.id} icon="upload" className="share-icon" label={`Share book · ${title}`}/>
       </div>
       {percent > 0 && <Progress value={percent} max={100} label={`${title} reading progress`} className="book-progress"/>}
@@ -106,7 +120,7 @@ function BookCard({book, progress = {}}) {
   </SpotlightCard>;
 }
 
-function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false, saveStatus = 'saved', lastSavedAt = null}) {
+function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false, saveStatus = 'saved', lastSavedAt = null, onToggleFavorite}) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recent');
   const [limit, setLimit] = useState(24);
@@ -130,6 +144,13 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   }
   if (sort === 'read') {
     filtered.sort((a, b) => (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0));
+  }
+  if (sort === 'favorites') {
+    filtered.sort((a, b) => {
+      const favDiff = Number(Boolean(state.reading[b.id]?.favorite)) - Number(Boolean(state.reading[a.id]?.favorite));
+      if (favDiff) return favDiff;
+      return (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0);
+    });
   }
 
   const ownNotes = new Map(state.notes.filter(note => note.box === 'outgoing').map(note => [note.id, note]));
@@ -194,6 +215,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
           onChange={val => { setSort(val); setLimit(24); }}
           options={[
             {value: 'recent', label: 'Recently added'},
+            {value: 'favorites', label: 'Favorites'},
             {value: 'title', label: 'Title'},
             {value: 'read', label: 'Last read'}
           ]}/>
@@ -216,7 +238,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
       </div>
       {filtered.length ? <div className={`library-grid layout-${layout}`}>{filtered.slice(0, limit).map((book, idx) =>
         <AnimatedContent key={book.id} delay={idx * 28} distance={10}>
-          <BookCard book={book} progress={state.reading[book.id]}/>
+          <BookCard book={book} progress={state.reading[book.id]} onToggleFavorite={onToggleFavorite}/>
         </AnimatedContent>)}</div>
         : <div className="library-empty"><h2>No matching books</h2>
           <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
@@ -411,7 +433,7 @@ function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   return <p>{content}</p>;
 }
 
-function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
+function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFavorite}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
@@ -932,6 +954,19 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         <Button action="shelf" icon="left" className="textbtn" title="Back to bookshelf (Esc)">Bookshelf</Button>
         <span className="current">{book.title}</span>
         <div className="row">
+          <PulseHeart
+            liked={Boolean(state.reading[book.id]?.favorite)}
+            showCount={false}
+            size={19}
+            corner={99}
+            likedColor="#d14b61"
+            idleColor="var(--muted)"
+            pillColor="transparent"
+            textColor="var(--ink)"
+            label={state.reading[book.id]?.favorite ? 'Remove from favorites' : 'Favorite book'}
+            className="readbar-fav"
+            onChange={next => onToggleFavorite?.(book.id, next)}
+          />
           <Button action="share" value={book.id} icon="upload" className="icon" label="Share book"/>
           <Button action="theme" icon={state.prefs.night ? 'sun' : 'moon'} className="icon" label={state.prefs.night ? 'Light mode' : 'Dark mode'}/>
           <Button action="type" className="icon" label="Reading settings">Aa</Button>

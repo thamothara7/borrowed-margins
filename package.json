@@ -18,6 +18,7 @@
     "build:preview": "npm run portable && node scripts/build-preview.mjs"
   },
   "dependencies": {
+    "@hugeicons/core-free-icons": "^4.5.1",
     "dropbox": "^10.66.0",
     "fflate": "^0.8.4",
     "gsap": "^3.15.1",

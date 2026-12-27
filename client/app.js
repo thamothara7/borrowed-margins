@@ -237,7 +237,12 @@ function render(){
     state, screen, book, page, filter, inMemory, books:allBooks(),
     authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), account:activeUser(),
     saveStatus, lastSavedAt,
-    onSelection:anchor=>compose(anchor)
+    onSelection:anchor=>compose(anchor),
+    onToggleFavorite:(bookId,fav)=>{
+      const entry=state.reading[bookId]||={page:0};
+      entry.favorite=Boolean(fav);
+      save();render();
+    }
   });
   const nextPage=reading?`${screen}:${book.id}:${page}`:screen;
   if(nextPage!==renderedPage){
