@@ -340,6 +340,10 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .share-field label:first-child{margin-top:6px}
 .share-hint{margin:2px 0 8px;font-size:.88rem}
 .share-notes-panel{margin:6px 0}
+.share-notes-panel summary{list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:.9rem;font-weight:600;color:var(--green)}
+.share-notes-panel summary::-webkit-details-marker{display:none}
+.share-notes-panel summary::before{content:"";width:7px;height:7px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:rotate(-45deg);transition:transform .2s ease;margin-right:2px}
+.share-notes-panel[open] summary::before{transform:rotate(45deg)}
 .share-notes-tools{display:flex;gap:12px;margin:2px 0 6px}
 .share-notes-tools .textbtn{min-height:28px;font-size:.84rem;color:var(--green)}
 .share-secondary-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

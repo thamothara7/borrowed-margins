@@ -32,7 +32,22 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
+  const [foldWidth, setFoldWidth] = useState(420);
+  const foldWrapRef = useRef(null);
   const pendingShareRef = useRef(null);
+
+  useEffect(() => {
+    const el = foldWrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0) setFoldWidth(Math.round(el.clientWidth));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [link]);
 
   const settings = getCloudSettings();
   const cloudOk = cloudSupported();
@@ -311,7 +326,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
 
     {!link && <div className="share-actions">
       {primaryProvider === 'relay' && (
-        <div className="share-fold-wrap">
+        <div className="share-fold-wrap" ref={foldWrapRef}>
           <FoldSend
             onSend={createRelayResult}
             onSuccess={revealPendingShare}
@@ -323,16 +338,16 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
             color="var(--call)"
             successColor="var(--call)"
             errorColor="var(--call)"
-            width={240}
-            height={48}
-            radius={10}
+            width={foldWidth}
+            height={46}
+            radius={99}
             resetDelay={700}
             disabled={Boolean(busy) && busy !== 'relay'}
           />
         </div>
       )}
       {primaryProvider === 'google' && cloudOk && settings.google && (
-        <div className="share-fold-wrap">
+        <div className="share-fold-wrap" ref={foldWrapRef}>
           <FoldSend
             onSend={shareGoogleResult}
             onSuccess={revealPendingShare}
@@ -344,9 +359,9 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
             color="var(--call)"
             successColor="var(--call)"
             errorColor="var(--call)"
-            width={240}
-            height={48}
-            radius={10}
+            width={foldWidth}
+            height={46}
+            radius={99}
             resetDelay={700}
             disabled={(Boolean(busy) && busy !== 'google') || (!googleConnected && !googleReady)}
           />
