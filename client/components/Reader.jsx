@@ -1631,8 +1631,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                   <p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p>
                   {aiEnabled && (
                     <div className="passage-controls">
-                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here"
-                        onClick={() => playParagraph(i, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeLang, paragraphs: translatedParagraphs || book.scenes[page]})}>
+                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here in selected language"
+                        onClick={() => targetLang !== activeLang
+                          ? listenInLanguage(targetLang, speaker, i)
+                          : playParagraph(i, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeLang, paragraphs: translatedParagraphs || book.scenes[page]})}>
                         <Icon name="play" size={14}/>
                       </button>
                     </div>
@@ -1651,8 +1653,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                   <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i} activeRange={activeRange}/>
                   <div className="passage-controls">
                     {aiEnabled && (
-                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here"
-                        onClick={() => playParagraph(i, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: bookLang, paragraphs: book.scenes[page]})}>
+                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here in selected language"
+                        onClick={() => listenInLanguage(targetLang, speaker, i)}>
                         <Icon name="play" size={14}/>
                       </button>
                     )}
