@@ -10,6 +10,13 @@ import {isSameOriginRequest} from './http.mjs';
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SHARE_TTL_SECONDS = 7 * 86400; // 7 days for database shares
 const maxDbShareBytes = 4_000_000;
+const shareCacheKey = id => `share:v2:${id}`;
+
+export function shareCacheSeconds(expiresAt, now = Date.now()) {
+  if (expiresAt === null || expiresAt === undefined) return 3600;
+  const remaining = Math.floor((new Date(expiresAt).getTime() - now) / 1000);
+  return Number.isFinite(remaining) ? Math.max(0, Math.min(3600, remaining)) : 0;
+}
 
 export async function sharesRequest(request, {transport = fetch, clientIp} = {}) {
   const url = new URL(request.url);
@@ -69,7 +76,7 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
       packet: canonical,
       expiresAt
     });
-    await cacheSet(`share:${shareId}`, canonical, 3600);
+    await cacheSet(shareCacheKey(shareId), canonical, Math.min(3600, SHARE_TTL_SECONDS));
 
     const origin = url.origin;
     return Response.json(
@@ -83,7 +90,7 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
     const rate = await checkRateLimit('share-read', ip);
     if (!rate.allowed) return rateLimitResponse(rate);
 
-    const cacheKey = `share:${id}`;
+    const cacheKey = shareCacheKey(id);
     const cached = await cacheGet(cacheKey);
     if (cached !== null) {
       return new Response(cached, {
@@ -98,8 +105,11 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
     if (!record?.packet) {
       return Response.json({error: 'This book link has expired or is unavailable.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
     }
-
-    await cacheSet(cacheKey, record.packet, 3600);
+    const cacheSeconds = shareCacheSeconds(record.expiresAt);
+    if (!cacheSeconds) {
+      return Response.json({error: 'This book link has expired or is unavailable.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+    }
+    await cacheSet(cacheKey, record.packet, cacheSeconds);
     return new Response(record.packet, {
       headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rateLimitHeaders(rate)}
     });

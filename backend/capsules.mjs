@@ -136,10 +136,12 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
 
       if (record.replyTo) {
         const recipient = await replyRecipient({capsuleId: record.replyTo, provider, owner, email});
-        if(recipient){record.recipientProvider=recipient.provider;record.recipientOwner=recipient.owner;record.recipientEmail=null;}
-        if (!record.recipientOwner && !record.recipientEmail) {
-          return json({error: 'The original note has no synced sender account yet. Ask its author to sign in and sync their capsules, then try again.'}, 400);
+        if (!recipient) {
+          return json({error: 'The original note is not available in your account inbox.'}, 403);
         }
+        record.recipientProvider=recipient.provider;
+        record.recipientOwner=recipient.owner;
+        record.recipientEmail=null;
       }
 
       const saved = await saveCapsule({
@@ -165,10 +167,11 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
       if (!uuidPattern.test(id)) {
         return Response.json({error: 'Invalid capsule ID.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
       }
-      const {deleted, recipientEmail} = await deleteCapsule({provider, owner, email, capsuleId: id});
+      const {deleted, recipientEmail, recipientProvider, recipientOwner} = await deleteCapsule({provider, owner, email, capsuleId: id});
       const keysToClear = [ownKey];
       if (inboxKey) keysToClear.push(inboxKey);
       if (recipientEmail) keysToClear.push(emailCacheKey(recipientEmail));
+      if (recipientOwner) keysToClear.push(`capsules:account-inbox:${recipientProvider}:${recipientOwner}`);
       await cacheDel(...keysToClear);
       if (!deleted) {
         return Response.json({error: 'Capsule not found.'}, {status: 404, headers: {'Cache-Control': 'no-store', ...rlHeaders}});

@@ -109,6 +109,13 @@ export async function ensureSchema() {
 
       CREATE INDEX IF NOT EXISTS bm_capsules_recipient_idx
         ON bm_capsules (lower(recipient_email), created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS bm_capsule_hidden (
+        capsule_id uuid NOT NULL,
+        recipient_provider text NOT NULL,
+        recipient_owner text NOT NULL,
+        PRIMARY KEY (capsule_id, recipient_provider, recipient_owner)
+      );
     `);
   })().catch(error => {
     schemaPromise = null;
@@ -204,11 +211,14 @@ export async function replyRecipient({capsuleId, provider, owner, email}) {
   const db = await ensureSchema();
   const {rows} = await db.query(`
     SELECT sender_provider AS provider, sender_owner AS owner FROM bm_capsules
-    WHERE capsule_id = $1 AND (
-      recipient_email IS NULL OR lower(recipient_email) = lower($2)
-      OR (recipient_provider = $3 AND recipient_owner = $4)
-      OR (sender_provider = $3 AND sender_owner = $4)
-    )
+    WHERE capsule_id = $1 AND NOT (sender_provider = $3 AND sender_owner = $4)
+      AND (recipient_provider = $3 AND recipient_owner = $4
+        OR ($2 <> '' AND lower(recipient_email) = lower($2)))
+      AND NOT EXISTS (
+        SELECT 1 FROM bm_capsule_hidden hidden
+        WHERE hidden.capsule_id = bm_capsules.capsule_id
+          AND hidden.recipient_provider = $3 AND hidden.recipient_owner = $4
+      )
   `, [capsuleId, email || '', provider, owner]);
   return rows[0] || null;
 }
@@ -269,8 +279,14 @@ export async function listCapsulesForAccount({provider, owner, email = ''}) {
              book_id AS "bookId", NULL AS "foundIn", NULL AS "foundOn",
              NULL AS "where", packet, created_at AS "updatedAt"
       FROM bm_capsules
-      WHERE (($1 <> '' AND lower(recipient_email) = $1)
-        OR (recipient_provider = $2 AND recipient_owner = $3))
+      WHERE ((($1 <> '' AND lower(recipient_email) = $1)
+        OR (recipient_provider = $2 AND recipient_owner = $3)))
+        AND NOT (sender_provider = $2 AND sender_owner = $3)
+        AND NOT EXISTS (
+          SELECT 1 FROM bm_capsule_hidden hidden
+          WHERE hidden.capsule_id = bm_capsules.capsule_id
+            AND hidden.recipient_provider = $2 AND hidden.recipient_owner = $3
+        )
       ORDER BY created_at DESC
       LIMIT 100
     `, [cleanEmail, provider, owner]);
@@ -280,16 +296,23 @@ export async function listCapsulesForAccount({provider, owner, email = ''}) {
 export async function deleteCapsule({provider, owner, email = '', capsuleId}) {
   const db = await ensureSchema();
   const cleanEmail = email ? email.trim().toLowerCase() : '';
+  const hidden = await db.query(`
+    INSERT INTO bm_capsule_hidden (capsule_id, recipient_provider, recipient_owner)
+    SELECT capsule_id, $2, $3 FROM bm_capsules
+    WHERE capsule_id = $1 AND NOT (sender_provider = $2 AND sender_owner = $3)
+      AND (($4 <> '' AND lower(recipient_email) = $4)
+        OR (recipient_provider = $2 AND recipient_owner = $3))
+    ON CONFLICT DO NOTHING RETURNING capsule_id
+  `, [capsuleId, provider, owner, cleanEmail]);
+  if (hidden.rowCount) return {deleted: true, recipientEmail: null};
   const result = await db.query(`
     DELETE FROM bm_capsules
-    WHERE capsule_id = $1
-      AND (
-        (sender_provider = $2 AND sender_owner = $3)
-        OR ($4 <> '' AND lower(recipient_email) = $4)
-      )
-    RETURNING recipient_email AS "recipientEmail"
-  `, [capsuleId, provider, owner, cleanEmail]);
-  return {deleted: result.rowCount > 0, recipientEmail: result.rows[0]?.recipientEmail || null};
+    WHERE capsule_id = $1 AND sender_provider = $2 AND sender_owner = $3
+    RETURNING recipient_email AS "recipientEmail", recipient_provider AS "recipientProvider",
+              recipient_owner AS "recipientOwner"
+  `, [capsuleId, provider, owner]);
+  return {deleted: result.rowCount > 0, recipientEmail: result.rows[0]?.recipientEmail || null,
+    recipientProvider: result.rows[0]?.recipientProvider || null, recipientOwner: result.rows[0]?.recipientOwner || null};
 }
 
 export async function databaseStatus() {
