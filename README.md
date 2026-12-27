@@ -38,7 +38,8 @@ Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`)
 | --- | --- | --- |
 | **Saaras v4** | `POST /api/transcribe` | Transcribes code-mixed voice capsules and translates spoken notes (chains into Mayura v1 for non-English targets). |
 | **Mayura v1** | `POST /api/translate` | Translates scenes, margin notes, highlighted passages, and voice transcripts (`modern-colloquial` or `formal`), cached 24 h. |
-| **Bulbul v3** | `POST /api/speak` | Narrates original or translated scenes aloud as cached MP3 audio (1 h TTL) with 6 curated voices (`shubh`, `ritu`, `priya`, `aditya`, `kavya`, `rahul`) and dot-leader/Markdown cleanup. Clicking **Listen** in a non-English language translates automatically before speaking. |
+| **Bulbul v3** | `POST /api/speak` | Narrates paragraph-by-paragraph with lookahead prefetch as cached **24 kHz MP3** audio (1 h TTL), **10 voices**, **Storyteller / Calm / Dramatic** `temperature` + `pace` presets, and ellipsis-preserving cleanup. |
+| **Story Recap** | `POST /api/recap` | Spoiler-free 2–3 sentence **Catch me up** recap strictly scoped to scenes read so far (cached 24 h) with one-click narration. |
 | **Sarvam 105B** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
 | **Language ID** | `POST /api/detect-language` | Automatically detects an imported book’s language and script (`/text-lid`, cached 24 h) so **Listen** and **Translate** pick accurate defaults. |
 | **Transliteration** | `POST /api/transliterate` | Converts Indian-script scenes into phonetic Roman script (`Native` / `Roman` toggle, per-paragraph alignment, cached 24 h) while keeping native audio narration. |

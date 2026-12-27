@@ -467,7 +467,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const translitTicketRef = useRef(0);
   const lineTrackingEnabled = state.prefs.lineTracking !== false;
 
-  const cleanForTranslate = raw => String(raw || '').replace(/\.{3,}/g, ', ').replace(/[ \t]{2,}/g, ' ').trim();
+  const cleanForTranslate = raw => String(raw || '').replace(/\.{4,}/g, ', ').replace(/\.{3}/g, '…').replace(/[ \t]{2,}/g, ' ').trim();
+  const cleanForSpeechInput = cleanForTranslate;
   const isCustomVoice = id => typeof id === 'string' && id.startsWith('svc-');
   const trimForClone = text => {
     const clean = String(text || '').trim();
@@ -517,12 +518,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         const audKey = `${book.id}:${nextPage}:${nextLang}:${nextSpeaker}`;
         const nextText = cleanForTranslate(book.scenes[nextPage].join('\n\n'));
         if (!nextText) continue;
-        if (withAudio && nextPage === page + 1 && !audioCacheRef.current.has(audKey) && !inFlightRef.current.has(audKey)) {
+          if (withAudio && nextPage === page + 1 && !audioCacheRef.current.has(audKey) && !inFlightRef.current.has(audKey)) {
+          const preset = narrationPreset(narrationStyle);
           const promise = (async () => {
             const endpoint = nextLang !== 'en-IN' && !translations[trKey] ? '/api/translate-and-speak' : '/api/speak';
             const body = endpoint === '/api/translate-and-speak'
-              ? {text: nextText.slice(0, 2000), target: nextLang, speaker: nextSpeaker}
-              : {text: (translations[trKey]?.join('\n\n') || nextText).slice(0, 2500), language: nextLang, speaker: nextSpeaker};
+              ? {text: nextText.slice(0, 2000), target: nextLang, speaker: nextSpeaker, pace: preset.pace, temperature: preset.temperature}
+              : {text: (translations[trKey]?.join('\n\n') || nextText).slice(0, 2500), language: nextLang, speaker: nextSpeaker, pace: preset.pace, temperature: preset.temperature};
             const res = await fetch(endpoint, {
               method: 'POST',
               headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
@@ -706,7 +708,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     for (const offset of [1, 2]) {
       const idx = fromIdx + offset;
       if (idx >= list.length) break;
-      const para = cleanForTranslate(list[idx]);
+      const para = cleanForSpeechInput(list[idx]);
       if (!para) continue;
       const key = paragraphAudioKey(idx, lang, spk, styleId);
       if (!audioCacheRef.current.has(key) && !inFlightRef.current.has(key)) {
@@ -725,7 +727,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       stopSceneAudio();
       return;
     }
-    const paraText = cleanForTranslate(paragraphs[idx]);
+    const paraText = cleanForSpeechInput(paragraphs[idx]);
     if (!paraText) {
       if (idx + 1 < paragraphs.length) playParagraph(idx + 1, {nextSpeaker, nextStyle, nextLang, paragraphs});
       else stopSceneAudio();
@@ -921,7 +923,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   async function listenSelectionHelper() {
     if (!helper?.text || helper.audioLoading) return;
     const ticket = helperTicketRef.current;
-    const cacheKey = `helper:${helper.lang}:${speaker}:${helper.text.slice(0, 120)}`;
+    const preset = narrationPreset(narrationStyle);
+    const cacheKey = `helper:${helper.lang}:${speaker}:${narrationStyle}:${helper.text.slice(0, 120)}`;
     const cached = audioCacheRef.current.get(cacheKey);
     if (cached) {
       setHelper(prev => prev ? {...prev, audio: cached} : null);
@@ -932,7 +935,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       const response = await fetch('/api/speak', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-        body: JSON.stringify({text: helper.text.slice(0, 2500), language: helper.lang, speaker}),
+        body: JSON.stringify({
+          text: cleanForSpeechInput(helper.text).slice(0, 2500),
+          language: helper.lang,
+          speaker,
+          pace: preset.pace,
+          temperature: preset.temperature
+        }),
         signal: AbortSignal.timeout(24000)
       });
       const data = await response.json().catch(() => ({}));

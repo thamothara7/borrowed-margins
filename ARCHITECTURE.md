@@ -52,13 +52,14 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | Route | Limit / Input | Upstream Call | Response / Cache |
 | --- | --- | --- | --- |
 | `POST /api/transcribe` | `1.5 MB` audio | `/speech-to-text` (`saaras:v4`, `codemix` or `translate`) + optional Mayura chaining | `{transcript, originalTranscript?, sourceLanguage?, targetLanguage?}` |
-| `POST /api/translate` | `16 KB` JSON (≤ 2,000 chars) | `/translate` (`mayura:v1`, `modern-colloquial` or `formal`) | `{translatedText, sourceLanguage, targetLanguage}` · 24 h cache |
-| `POST /api/speak` | `16 KB` JSON (≤ 2,500 chars) | `/text-to-speech` (`bulbul:v3`, 16 kHz `mp3`, 6 curated voices, pre-cleaned text) | `{audio, mime, languageCode, speaker}` · 1 h cache (≤ 800 KB) |
-| `POST /api/translate-and-speak` | `16 KB` JSON (≤ 2,000 chars) | `/translate` + `/text-to-speech` in one round trip | `{translatedText, sourceLanguage, targetLanguage, audio, mime, speaker}` |
+| `POST /api/translate` | `16 KB` JSON (≤ 2,000 chars, parallel paragraph batches) | `/translate` (`mayura:v1`, `modern-colloquial` or `formal`) | `{translatedText, paragraphs, sourceLanguage, targetLanguage}` · 24 h cache |
+| `POST /api/speak` | `16 KB` JSON (≤ 2,500 chars) | `/text-to-speech` (`bulbul:v3`, 24 kHz `mp3`, 10 voices, `temperature` + `pace` presets, ellipsis-safe cleanup) | `{audio, mime, languageCode, speaker}` · 1 h cache (≤ 800 KB) |
+| `POST /api/translate-and-speak` | `16 KB` JSON (≤ 2,000 chars) | `/translate` + `/text-to-speech` in one round trip | `{translatedText, paragraphs, sourceLanguage, targetLanguage, audio, mime, speaker}` |
 | `POST /api/detect-language` | `16 KB` JSON (≤ 1,000 char sample) | `/text-lid` | `{languageCode, scriptCode?}` · 24 h cache |
 | `POST /api/transliterate` | `16 KB` JSON (≤ 4,000 chars, parallel per-paragraph chunks) | `/transliterate` | `{transliteratedText, paragraphs, sourceLanguage, targetLanguage}` · 24 h cache |
-| `POST /api/voices/list` · `/create` · `/delete` · `/clone` | `1.5 MB` ref clip / `16 KB` JSON (≤ 1,000 chars) | `/voices`, `/voices/create`, `/voices/delete/:id`, `/voices/clone` | Saved custom voices (Beta) & cached 16 kHz MP3 narration (1 h TTL) |
+| `POST /api/voices/list` · `/create` · `/delete` · `/clone` | `1.5 MB` ref clip / `16 KB` JSON (≤ 1,000 chars) | `/voices`, `/voices/create`, `/voices/delete/:id`, `/voices/clone` | Saved custom voices (Beta) & cached 24 kHz MP3 narration (1 h TTL) |
 | `POST /api/ocr/parse` · `/status` | `4 MB` PDF/PNG/JPEG/WebP / `1 KB` JSON | `/doc-ai/v1/job/parse`, `/status`, `/results` | Async Sarvam Vision OCR → Markdown text for book import |
+| `POST /api/recap` | `16 KB` JSON (≤ 6,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free story recap) | `{recap, languageCode}` · 24 h cache |
 | `POST /api/explain` | `16 KB` JSON (≤ 1,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free 2–3 sentences) | `{explanation, languageCode}` · 24 h cache |
 | `POST /api/theme` | `8 KB` JSON (≤ 650 note / 1,250 scene) | `/v2/chat/completions` (`sarvam-105b`, strict JSON schema) | `{match: {theme, quote} \| null}` — quote verified verbatim on both server & client |
 | `POST /api/sarvam/check/:model` | Empty body (local author server only) | Built-in demo clip/scene for `saaras` or `105b` | Connection health check |
