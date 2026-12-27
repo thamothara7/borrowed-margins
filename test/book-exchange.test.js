@@ -226,3 +226,27 @@ test('formatGutenbergBook skips front-matter, removes nested illustrations, clea
   assert.equal(pandp.includes('“You want to tell me, and I have no objection to hearing it.”'), true);
   assert.equal(pandp.includes('GEORGE ALLEN\nPUBLISHER'), false);
 });
+
+test('encrypted packets support random-key and passphrase AES-256-GCM round-trips and reject tampering', async () => {
+  const {encryptPacket, decryptPacket, isEncryptedPacket} = await import('../shared/crypto.js');
+  const plain = bookPacket({...book, title: 'Secret Note Book'}, []);
+  assert.equal(isEncryptedPacket(plain), false);
+
+  const keyed = await encryptPacket(plain);
+  assert.equal(isEncryptedPacket(keyed.envelope), true);
+  assert.equal(keyed.envelope.includes('Secret Note Book'), false);
+  assert.equal(await decryptPacket(keyed.envelope, {key: keyed.key}), plain);
+  await assert.rejects(() => decryptPacket(keyed.envelope, {key: keyed.key.slice(0, -1) + (keyed.key.endsWith('A') ? 'B' : 'A')}));
+
+  const tampered = JSON.parse(keyed.envelope);
+  tampered.ct = tampered.ct.slice(0, -2) + (tampered.ct.endsWith('AA') ? 'BB' : 'AA');
+  await assert.rejects(() => decryptPacket(JSON.stringify(tampered), {key: keyed.key}));
+
+  const pass = await encryptPacket(plain, {passphrase: 'quiet-evening-bus'});
+  assert.equal(pass.key, undefined);
+  assert.equal(isEncryptedPacket(pass.envelope), true);
+  assert.equal(pass.envelope.includes('Secret Note Book'), false);
+  assert.equal(await decryptPacket(pass.envelope, {passphrase: 'quiet-evening-bus'}), plain);
+  await assert.rejects(() => decryptPacket(pass.envelope, {passphrase: 'wrong-passphrase'}));
+  await assert.rejects(() => encryptPacket(plain, {passphrase: '123'}));
+});

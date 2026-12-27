@@ -31,7 +31,7 @@ const checks = [
   {
     name: 'explain',
     route: '/api/explain',
-    body: JSON.stringify({passage: 'The window seat was still warm.', mode: 'explain', target: 'en-IN'}),
+    body: JSON.stringify({text: 'The window seat was still warm.', language: 'en-IN', bookTitle: 'The Window Seat'}),
     verify: data => typeof data?.explanation === 'string' && data.explanation.trim().length > 0
   }
 ];
