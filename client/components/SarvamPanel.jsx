@@ -4,6 +4,8 @@ import {SARVAM_LANGUAGES, languageLabel} from '../../shared/languages.js';
 import {maxAudio} from '../../shared/core.js';
 import {Badge} from './ui/Badge.jsx';
 import {Select} from './ui/Select.jsx';
+import {Skeleton} from './ui/Skeleton.jsx';
+import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
 
 const models = [
   {
@@ -175,6 +177,7 @@ function CustomVoicesManager({configured}) {
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
+      {loading && !loaded && <Skeleton lines={2} label="Loading saved voices…"/>}
       {loaded && !voices.length && <p className="muted">No saved custom voices yet.</p>}
       {voices.length > 0 && <ul className="voice-list">
         {voices.map(voice => <li key={voice.id} className="voice-item">
@@ -213,9 +216,10 @@ export function SarvamPanel({configured, localCheck = false}) {
       <Badge variant={configured ? 'ok' : 'soft'}>{configured ? 'Active' : 'Not configured'}</Badge>
     </div>
     <div className="sarvam-models">
-      {models.map(({id, label, model, where}) => {
+      {models.map(({id, label, model, where}, idx) => {
         const state = results[id];
-        return <section key={id}>
+        return <AnimatedContent key={id} delay={idx * 32} distance={8}>
+        <section>
           <h3>{label}</h3><span className="model-name">{model}</span>
           <small>{where}</small>
           {localCheck && (id === 'saaras' || id === '105b') && (
@@ -226,7 +230,8 @@ export function SarvamPanel({configured, localCheck = false}) {
           {state?.error && <p className="error" role="alert">{state.error}</p>}
           {state?.transcript && <p role="status"><b>Connected.</b> {state.transcript}</p>}
           {state?.match && <p role="status"><b>Connected.</b> {themes[state.match.theme]}<br/>“{state.match.quote}”</p>}
-        </section>;
+        </section>
+        </AnimatedContent>;
       })}
     </div>
     {configured && <CustomVoicesManager configured={configured}/>}

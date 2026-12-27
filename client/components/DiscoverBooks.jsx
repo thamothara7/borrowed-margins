@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
 import {discoverBooks} from '../lib/discover-books.js';
 import {paths} from '../lib/icons.js';
+import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
+import {GlareHover} from './reactbits/GlareHover.jsx';
 
 function DiscoverIcon({name, size = 15}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -52,13 +54,16 @@ export function DiscoverBooks({books = [], onAdd, onRead}) {
     {error && <p className="error" role="alert">{error}</p>}
 
     <div className="discover-grid">
-      {matches.map(book => {
+      {matches.map((book, idx) => {
         const inLibrary = books.some(item => item.id === book.id) || added.includes(book.id);
-        return <article className="discover-book" key={book.id}>
-          <div className="discover-cover" style={{background: book.color}} aria-hidden="true">
-            <span className="discover-cover-title">{book.title}</span>
-            <small className="discover-cover-author">{book.author}</small>
-          </div>
+        return <AnimatedContent key={book.id} delay={idx * 45} distance={10}>
+        <article className="discover-book">
+          <GlareHover className="discover-cover-wrap">
+            <div className="discover-cover" style={{background: book.color}} aria-hidden="true">
+              <span className="discover-cover-title">{book.title}</span>
+              <small className="discover-cover-author">{book.author}</small>
+            </div>
+          </GlareHover>
           <div className="discover-description">
             <span className="discover-cat">{book.category}</span>
             <h3>{book.title}</h3>
@@ -82,7 +87,8 @@ export function DiscoverBooks({books = [], onAdd, onRead}) {
               {pending === book.id ? 'Adding…' : inLibrary ? 'Read book' : 'Add to library'}
             </button>
           </div>
-        </article>;
+        </article>
+        </AnimatedContent>;
       })}
     </div>
 

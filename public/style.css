@@ -1021,6 +1021,16 @@ button.reading-record:hover{border-color:var(--green)}
 .voice-item small{color:var(--muted);font-size:.8rem}
 .ocr-checkbox{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--ink);cursor:pointer}
 .ocr-checkbox input{width:auto;margin:0}
+.rb-glare-hover{position:relative;display:block;overflow:hidden;border-radius:4px 9px 9px 4px}
+.rb-glare-sheen{display:none}
+.discover-cover-wrap{align-self:start}
+.ui-segmented{position:relative}
+.ui-segment-thumb{position:absolute;left:0;top:4px;bottom:4px;border-radius:99px;background:var(--paper);box-shadow:0 1px 4px #10201a1a;pointer-events:none;z-index:0}
+.ui-segmented.has-thumb .ui-segment{position:relative;z-index:1;background:transparent;box-shadow:none}
+.ui-skeleton-group{display:grid;gap:8px;margin:8px 0 12px}
+.ui-skeleton{display:block;height:12px;border-radius:6px;background:color-mix(in srgb,var(--line) 72%,transparent)}
+.reader-skeleton{margin:4px 0 18px}
+.prose.is-busy{opacity:.58}
 @media(max-width:560px){
   .voice-form-row,.ocr-options{grid-template-columns:1fr}
   .paper .reader-translate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding:6px}
@@ -1052,6 +1062,17 @@ button.reading-record:hover{border-color:var(--green)}
   .capsule-page .item:nth-child(n+5){animation-delay:140ms}
   .ui-progress-indicator{animation:progress-arrive .6s var(--motion-ease) both;transform-origin:left}
   .error:not(:empty){animation:feedback-arrive .2s var(--motion-ease) both}
+  .scene-audio-bar,.selection-helper{animation:feedback-arrive .26s var(--motion-ease) both}
+  .meter>div{transition:width .48s var(--motion-ease)}
+  .prose{transition:opacity .2s ease}
+  .rb-split-mask{display:inline-block;overflow:hidden;vertical-align:bottom}
+  .rb-split-word{display:inline-block;opacity:0;transform:translateY(100%);transition:opacity .48s var(--motion-ease),transform .52s var(--motion-ease)}
+  .rb-split-text.is-visible .rb-split-word{opacity:1;transform:translateY(0)}
+  .rb-glare-sheen{display:block;position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 28%,rgba(255,255,255,.16) 48%,transparent 68%);transform:translateX(-115%);transition:transform .68s var(--motion-ease)}
+  .pick:hover .rb-glare-sheen,.discover-book:hover .rb-glare-sheen{transform:translateX(115%)}
+  .ui-segment-thumb{transition:transform .28s var(--motion-ease),width .28s var(--motion-ease)}
+  .ui-skeleton{background:linear-gradient(90deg,color-mix(in srgb,var(--line) 65%,transparent) 25%,color-mix(in srgb,var(--paper) 82%,var(--line)) 50%,color-mix(in srgb,var(--line) 65%,transparent) 75%);background-size:200% 100%;animation:skeleton-shimmer 1.35s ease-in-out infinite}
+  @keyframes skeleton-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
   @keyframes feedback-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
   @keyframes centered-arrive{from{opacity:0;transform:translate(-50%,7px)}to{opacity:1;transform:translate(-50%,0)}}
   @keyframes backdrop-arrive{from{opacity:0}to{opacity:1}}

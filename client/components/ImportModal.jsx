@@ -7,6 +7,7 @@ import {paths} from '../lib/icons.js';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
 import {Select} from './ui/Select.jsx';
+import {Skeleton} from './ui/Skeleton.jsx';
 
 const formats = ['PDF', 'EPUB', 'DOCX', 'TXT', 'MD', 'Scan / OCR', '.marginbook'];
 const ocrAccept = `${bookFileTypes},.png,.jpg,.jpeg,.webp`;
@@ -311,6 +312,7 @@ export function ImportModal({onImportBook, onImportPacket, aiEnabled = false}) {
       )}
 
       {status && <p role="status" className="muted">{status}</p>}
+      {busy && showOcrControls && <Skeleton lines={2} label="Scanning document pages…"/>}
       {error && <p role="alert" className="error">{error}</p>}
       <button type="button" className="primary full" disabled={busy} onClick={submitFile}>
         {busy ? (showOcrControls ? 'Scanning with Sarvam Vision…' : 'Importing book…')

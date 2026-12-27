@@ -6,10 +6,13 @@ import {computeReadingStats, due} from '../../shared/core.js';
 import {SARVAM_LANGUAGES, SARVAM_VOICES} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {BlurText} from './reactbits/BlurText.jsx';
+import {SplitText} from './reactbits/SplitText.jsx';
+import {GlareHover} from './reactbits/GlareHover.jsx';
 import {SpotlightCard} from './reactbits/SpotlightCard.jsx';
 import {ShinyText} from './reactbits/ShinyText.jsx';
 import {FadeContent} from './reactbits/FadeContent.jsx';
 import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
+import {Skeleton} from './ui/Skeleton.jsx';
 import {ReadingStreak} from './ui/ReadingStreak.jsx';
 import {Navbar} from './ui/Navbar.jsx';
 import {Footer} from './ui/Footer.jsx';
@@ -82,7 +85,7 @@ function BookCard({book, progress = {}}) {
   return <SpotlightCard className="card" spotlightColor="var(--sage)">
     <Button action="read" value={book.id} label={`Read ${title}`} className="pick"
       onPointerMove={tiltCover} onPointerLeave={resetCover} onPointerCancel={resetCover}>
-      <BookCover book={book}/>
+      <GlareHover><BookCover book={book}/></GlareHover>
     </Button>
     <div className="desc">
       <div className="between">
@@ -161,7 +164,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
     <div className="shelf-banner">
       <div>
         <div className="shelf-heading">
-          <h1><BlurText text="Your library"/></h1>
+          <h1><SplitText text="Your library" delay={45}/></h1>
           <span className="library-count">{books.length} {books.length === 1 ? 'book' : 'books'}</span>
         </div>
         <ReadingStreak streak={streak}/>
@@ -1043,15 +1046,19 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
           </div>}
         </>}
         {page === 0 && !translatedParagraphs && !romanParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
+        {(translating || transliterating) && (
+          <Skeleton lines={3} label={transliterating ? 'Converting script…' : 'Translating scene…'} className="reader-skeleton"/>
+        )}
+        <FadeContent resetKey={`${book.id}/${page}/${translatedParagraphs ? targetLang : bookLang}/${romanParagraphs ? 'roman' : 'native'}`} duration={210}>
         {romanParagraphs || translatedParagraphs ? (
-          <div ref={prose} className={`prose translated-prose ${romanParagraphs ? 'roman-prose' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+          <div ref={prose} className={`prose translated-prose ${romanParagraphs ? 'roman-prose' : ''} ${(translating || transliterating) ? 'is-busy' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {(romanParagraphs || translatedParagraphs).map((text, i) => {
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
               return <div key={i} className="passage"><p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p></div>;
             })}
           </div>
         ) : (
-          <div ref={prose} className="prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+          <div ref={prose} className={`prose ${(translating || transliterating) ? 'is-busy' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {book.scenes[page].map((text, i) => {
               const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
@@ -1074,6 +1081,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
             })}
           </div>
         )}
+        </FadeContent>
       </FadeContent>
       {helper && <aside className="selection-helper" aria-label="Sarvam reading companion">
         <div className="between">
