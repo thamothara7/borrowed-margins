@@ -141,7 +141,7 @@ blockquote{font:italic 1.12rem/1.62 var(--serif);padding:4px 0 4px 18px;border-l
 @media(max-width:960px){
   .bar,.shell,.readbar{width:92%}
   .bar:not(.readbar){flex-wrap:wrap;padding-top:12px;gap:6px}
-  nav{order:3;width:100%;height:48px;justify-content:center;gap:28px}
+  nav:not(.bm-nav-pills){order:3;width:100%;height:48px;justify-content:center;gap:28px}
   .tools{gap:6px}.tools .primary{padding:10px 14px}
 }
 @media(max-width:800px){
