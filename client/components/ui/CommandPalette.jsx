@@ -50,7 +50,7 @@ export function CommandPalette({books = [], reading = {}, screen, night = false,
       {id: 'act:shelf', group: 'Navigation', label: 'Go to Bookshelf', meta: `${books.length} ${books.length === 1 ? 'book' : 'books'}`, icon: 'book', keywords: 'library home bookshelf', run: () => onSelect({type: 'action', name: 'shelf'})},
       {id: 'act:notes', group: 'Navigation', label: 'Open Capsules', meta: 'Sealed, discovered & created', icon: 'inbox', keywords: 'capsules notes inbox', run: () => onSelect({type: 'action', name: 'notes'})},
       {id: 'act:theme', group: 'Actions', label: night ? 'Switch to light mode' : 'Switch to dark mode', meta: 'Appearance', icon: night ? 'sun' : 'moon', keywords: 'dark light theme night mode appearance', run: () => onSelect({type: 'action', name: 'theme'})},
-      {id: 'act:profile', group: 'Actions', label: 'Reader profile & streaks', meta: 'Goals, stats & bio', icon: 'flame', keywords: 'profile streak stats goal bio name', run: () => onSelect({type: 'action', name: 'profile'})},
+      {id: 'act:profile', group: 'Actions', label: 'Reader profile & streaks', meta: 'Goals, stats & bio', icon: 'mark', keywords: 'profile streak stats goal bio name', run: () => onSelect({type: 'action', name: 'profile'})},
       ...(screen === 'reader' ? [
         {id: 'act:type', group: 'Reader', label: 'Reading settings', meta: 'Text size, margins, dark page', icon: 'sliders', keywords: 'font size dark mode margins settings', run: () => onSelect({type: 'action', name: 'type'})}
       ] : []),

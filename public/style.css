@@ -873,7 +873,7 @@ body:has(.bm-navbar,.readbar) #toast{background:var(--ink);color:var(--bg)}
 button.reading-record:hover{border-color:var(--green)}
 .record-heading,.record-goal{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .record-heading strong{margin-right:auto;font-size:1.08rem;letter-spacing:-.03em}
-.record-emblem{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--sage);color:var(--green)}
+.record-emblem{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--green)}
 .record-heading>span:last-child,.record-heading small{color:var(--muted)}
 .record-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .record-day{display:grid;justify-items:center;gap:5px;font-size:.72rem;color:var(--muted)}
@@ -997,7 +997,7 @@ button.reading-record:hover{border-color:var(--green)}
 }
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
   .primary:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 5px 14px color-mix(in srgb,var(--green) 20%,transparent)}
-  .reading-record:hover .record-emblem{transform:rotate(-8deg) scale(1.07)}
+  .reading-record:hover .record-emblem{border-color:var(--green)}
   .record-day:hover b{transform:translateY(-2px)}
   .library-grid .pick:hover .cover{box-shadow:0 5px 8px #14152c22,0 20px 26px -12px #191a3548}
 }

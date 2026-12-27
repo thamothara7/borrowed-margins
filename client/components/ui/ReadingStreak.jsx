@@ -12,7 +12,7 @@ export function ReadingStreak({streak, detailed = false}) {
     ? {'aria-label': 'Reading streak'}
     : {type: 'button', 'data-a': 'profile', title: 'View reading activity and adjust your goal'})}>
     <span className="record-heading">
-      <span className="record-emblem"><StreakIcon active={current > 0} size={23}/></span>
+      <span className="record-emblem"><StreakIcon active={current > 0} size={17}/></span>
       <strong>{current ? `${current}-day streak` : 'Start a reading streak'}</strong>
       {detailed ? <small>Best · {best} {best === 1 ? 'day' : 'days'}</small> : <span aria-hidden="true">↗</span>}
     </span>
