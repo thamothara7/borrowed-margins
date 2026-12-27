@@ -333,10 +333,14 @@ function compose(anchor=null,replyTo=null){
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
   <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…">${safe(defaultBody)}</textarea>
   ${defaultBody?`<small class="muted">Draft auto-restored from your last session.</small>`:''}
-  ${ai?`<div class="sarvam-translate-box"><select id="target-lang" aria-label="Target language">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe','outline')}${btn('translatevoice','Translate voice','outline')}${btn('translatetext','Translate text','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):''}</div><small class="muted">Sarvam AI · Saaras v4 voice, Mayura v1 translation (11 languages) &amp; 105B themes.</small></div>`:''}
+  ${ai?`<details class="note-tools"><summary>Transcription and translation</summary><div class="sarvam-translate-box"><select id="target-lang" aria-label="Target language">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe','outline')}${btn('translatevoice','Translate voice','outline')}${btn('translatetext','Translate text','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):''}</div></div></details>`:''}
   ${anchor?`<label>Pinned passage</label><blockquote class="pinned-quote">${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
   <p class="error" id="warning" role="alert"></p>
   <div class="end">${btn('close','Cancel')+btn('seal',replyTo?'Save reply':'Seal capsule','primary')}</div>`);
+  const heading=dlg.querySelector('#dialog-title');
+  heading.tabIndex=-1;
+  heading.focus({preventScroll:true});
+  dlg.scrollTop=0;
   if(!replyTo){
     const sEl=$('#sender'), bEl=$('#body');
     const persistDraft=()=>saveDraft({sender:sEl?.value||'',body:bEl?.value||''});

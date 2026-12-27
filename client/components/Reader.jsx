@@ -743,7 +743,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
             </button>
           </div>}
         </>}
-        {page === 0 && !translatedParagraphs && <p className="passage-help">Select text within a paragraph to add a note, or use the bookmark to note the whole paragraph.</p>}
+        {page === 0 && !translatedParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
         {translatedParagraphs ? (
           <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {translatedParagraphs.map((text, i) => {

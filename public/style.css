@@ -602,18 +602,18 @@ img,svg,video,audio{max-width:100%}
 
 /* Bookshelf and welcome page. Keep the reader's separate type and color settings. */
 @font-face{font-family:Figtree;src:url(art/FigtreeVariable.woff2) format("woff2");font-weight:300 900;font-display:swap}
-body:has(.bm-navbar){
+body:has(.bm-navbar,.readbar){
   --sans:Figtree,DM,system-ui,sans-serif;
   --bg:#faf9f6;--ink:#1c2029;--paper:#fff;--muted:#60646e;--line:#dedfe2;
   --green:#234be6;--accent:#1537b4;--call:white;--sage:#e9efff;
   --content:min(1120px,89%);
   font-family:var(--sans);
 }
-.dark body:has(.bm-navbar){
+.dark body:has(.bm-navbar,.readbar){
   --bg:#101216;--ink:#f2f3f7;--paper:#191c23;--muted:#a6adbc;--line:#30343e;
   --green:#8eacff;--accent:#b3caff;--call:#091535;--sage:#202d4c;
 }
-body:has(.bm-navbar) :focus-visible{outline-color:var(--green)}
+body:has(.bm-navbar,.readbar) :focus-visible{outline-color:var(--green)}
 .bm-navbar,.bm-footer,.shell.library{width:var(--content)}
 .bm-navbar-wrap{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:color-mix(in srgb,var(--bg) 92%,transparent)}
 .bm-navbar{min-height:74px;display:flex;align-items:center;margin-inline:auto;padding:8px 0;gap:clamp(28px,5vw,72px)}
@@ -639,7 +639,7 @@ body:has(.bm-navbar) :focus-visible{outline-color:var(--green)}
 .bm-nav-account:not(.is-signed-in){background:var(--ink);color:var(--bg);border:none;padding:0 18px}
 .bm-nav-account:not(.is-signed-in):hover{background:var(--green);color:var(--call)}
 .bm-navbar .count{background:var(--sage);color:var(--green)}
-body:has(.bm-navbar) #toast{background:var(--ink);color:var(--bg)}
+body:has(.bm-navbar,.readbar) #toast{background:var(--ink);color:var(--bg)}
 .library{min-height:calc(100svh - 210px);padding-block:0}
 .library :is(h1,h2,.titlelink){font-family:var(--sans);font-weight:600}
 .library :is(.primary,.outline),.shelf-actions button{border-radius:10px;font-size:.94rem;font-weight:580;padding-inline:18px;border-color:var(--line)}
@@ -940,4 +940,33 @@ button.reading-record:hover{border-color:var(--green)}
   .library-filter .layout-toggle{grid-area:2/2}
   .library-filter .primary{grid-area:2/3}
   .library-filter:not(:has(.shelf-actions .outline)) .find-book{grid-column:1/-1}
+}
+
+.paper h1,#dialog:has(#sender,.sarvam-panel) h2{font-family:var(--sans);font-weight:600;letter-spacing:-.04em}
+.paper h1{font-size:clamp(1.6rem,3.4vw,2.55rem);margin:8px 0 20px}
+.paper h1 .rb-blur-word{max-width:100%;overflow-wrap:anywhere}
+.paper .over{color:var(--muted);letter-spacing:.045em;text-transform:none}
+.paper .prose :is(.md-h1,.md-h2,.md-h3){line-height:1.3;margin:.15em 0!important;color:var(--ink)}
+.paper .pin{opacity:.65}
+.reader-translate-bar{border-radius:10px;background:var(--paper);box-shadow:none}
+.reader-tool-btn,.reader-translate-select .ui-select-trigger{border-radius:7px}
+.reader-tool-listen,.dark .reader-tool-listen{background:var(--green);color:var(--call)}
+.reader-tool-listen:hover:not(:disabled),.dark .reader-tool-listen:hover:not(:disabled){background:var(--accent);color:var(--call)}
+.reader-toolbar-wrap{margin:0 0 12px}
+#dialog:has(#sender,.sarvam-panel){padding:0 22px 18px;border-radius:16px;max-height:min(88dvh,780px);overscroll-behavior:contain}
+#dialog:has(#sender,.sarvam-panel) .top{position:sticky;top:0;z-index:2;background:var(--paper);padding:14px 0 10px;border-bottom:1px solid var(--line)}
+#dialog:has(#sender,.sarvam-panel) :is(.primary,.outline){border-radius:9px}
+#dialog:has(#sender) .end{position:sticky;bottom:-18px;padding:10px 0;background:var(--paper);border-top:1px solid var(--line)}
+.note-tools summary{font-size:.92rem}
+.note-tools .sarvam-translate-box{background:transparent;border:0;padding:0}
+.sarvam-panel .sarvam-models{gap:0}
+.sarvam-panel .sarvam-models section{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 8px;padding:13px 0;border:0;border-top:1px solid var(--line);border-radius:0}
+.sarvam-models .model-name{font-size:.75rem;color:var(--green)}
+.sarvam-panel .sarvam-models :is(small,button,p){grid-column:1/-1;margin:0}
+.sarvam-models button{justify-self:start}
+@media(max-width:520px){
+  .paper .reader-translate-bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;width:100%}
+  .reader-translate-select{min-width:0}
+  .reader-tool-btn{padding-inline:8px}
+  #dialog:has(#sender,.sarvam-panel){width:calc(100% - 20px);padding-inline:16px}
 }
