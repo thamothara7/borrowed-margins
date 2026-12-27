@@ -161,3 +161,30 @@ test('supports long novels over 2 million characters inside book packets', () =>
   const parsed = readBookPacket(bookPacket(longBook, []));
   assert.equal(parsed.book.scenes.length, 5400);
 });
+
+test('formatGutenbergBook skips front-matter, removes nested illustrations, cleans markup, and keeps license', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {formatGutenbergBook, needsGutenbergCleanup} = await import('../shared/gutenberg.js');
+  const {discoverBooks} = await import('../client/lib/discover-books.js');
+
+  for (const entry of discoverBooks.filter(item => item.file)) {
+    const raw = await readFile(new URL(`../public/books/${entry.file}`, import.meta.url), 'utf8');
+    const cleaned = formatGutenbergBook(raw, entry);
+    assert.equal(/\[Illustration/i.test(cleaned), false, `${entry.file} still contains [Illustration]`);
+    assert.equal(/\[_?Copyright 1894/i.test(cleaned), false, `${entry.file} still contains copyright caption`);
+    assert.equal(/M\^\{r/i.test(cleaned), false, `${entry.file} still contains ^{...} superscript markup`);
+    assert.equal(cleaned.startsWith(entry.startHeading || entry.startMarker.split('\n')[0]), true, `${entry.file} does not start at chapter I`);
+    assert.equal(cleaned.includes('END OF THE PROJECT GUTENBERG EBOOK'), true, `${entry.file} lost footer license`);
+    const scenes = paginateBook(cleaned);
+    assert.equal(needsGutenbergCleanup({scenes}, entry), false, `${entry.file} still flagged for cleanup`);
+    const legacyBody = raw.split(/\*\*\*\s*START OF (?:THE )?PROJECT GUTENBERG EBOOK[^\r\n]*\*\*\*/i)[1] || raw;
+    assert.equal(needsGutenbergCleanup({scenes: paginateBook(legacyBody)}, entry), true, `${entry.file} legacy copy not flagged`);
+  }
+
+  const pandp = formatGutenbergBook(
+    await readFile(new URL('../public/books/pride-and-prejudice.txt', import.meta.url), 'utf8'),
+    discoverBooks.find(item => item.file === 'pride-and-prejudice.txt')
+  );
+  assert.equal(pandp.includes('“You want to tell me, and I have no objection to hearing it.”'), true);
+  assert.equal(pandp.includes('GEORGE ALLEN\nPUBLISHER'), false);
+});

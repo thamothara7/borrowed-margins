@@ -13,6 +13,8 @@ import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
 import {Walkthrough} from './components/Walkthrough.jsx';
 import {DiscoverBooks} from './components/DiscoverBooks.jsx';
+import {discoverBooks} from './lib/discover-books.js';
+import {formatGutenbergBook, needsGutenbergCleanup} from '../shared/gutenberg.js';
 import {sampleBook, sampleBookNote} from './lib/sample-book.js';
 import {ImportModal} from './components/ImportModal.jsx';
 import {paths} from './lib/icons.js';
@@ -230,6 +232,7 @@ async function init(){
     }catch{}
   }
   render();
+  upgradeStarterBooks();
   if(activeUser() && libraryEnabled()){
     syncAccountName();
     pullCloudCapsules({quiet:true});
@@ -728,20 +731,40 @@ function importNote(note){
   else hint(note);
 }
 
-function formatGutenbergBook(raw){
-  const startRe=/\*\*\*\s*START OF (?:THE )?PROJECT GUTENBERG EBOOK[^\r\n]*\*\*\*/i;
-  const endRe=/\*\*\*\s*END OF (?:THE )?PROJECT GUTENBERG EBOOK[^\r\n]*\*\*\*/i;
-  const startMatch=startRe.exec(raw);
-  if(!startMatch)return raw;
-  const endMatch=endRe.exec(raw.slice(startMatch.index+startMatch[0].length));
-  const bodyStart=startMatch.index+startMatch[0].length;
-  const bodyEnd=endMatch?bodyStart+endMatch.index:raw.length;
-  const header=raw.slice(0,startMatch.index).trim();
-  const body=raw.slice(bodyStart,bodyEnd).trim();
-  const footer=endMatch?raw.slice(bodyEnd).trim():'';
-  // Start reading straight at Chapter I while keeping the full Project Gutenberg license at the end.
-  const license=[header,footer].filter(Boolean).join('\n\n');
-  return license?`${body}\n\n${license}`:body;
+async function loadStarterText(file){
+  const bundled=document.getElementById('starter-books');
+  if(bundled){
+    try{const hit=JSON.parse(bundled.textContent)?.[file];if(hit)return hit;}catch{}
+  }
+  const response=await fetch('/books/'+file,{signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error('Could not download this book. Please try again.');
+  return response.text();
+}
+
+async function upgradeStarterBooks(){
+  const outdated=discoverBooks.filter(entry=>
+    entry.file &&
+    state.books.some(item=>item.id===entry.id && needsGutenbergCleanup(item,entry)) &&
+    !state.notes.some(note=>note.anchor?.book===entry.id)
+  );
+  if(!outdated.length)return;
+  let updated=false;
+  for(const entry of outdated){
+    try{
+      const raw=await loadStarterText(entry.file);
+      if(!raw.includes('*** START OF THE PROJECT GUTENBERG EBOOK'))continue;
+      const scenes=paginateBook(formatGutenbergBook(raw,entry));
+      if(!scenes.length)continue;
+      const index=state.books.findIndex(item=>item.id===entry.id);
+      if(index===-1)continue;
+      state.books[index]={...state.books[index],scenes,words:countWords(scenes)};
+      const progress=state.reading[entry.id];
+      if(progress && progress.page>=scenes.length)progress.page=0;
+      if(book?.id===entry.id){book=state.books[index];if(page>=scenes.length)page=0;}
+      updated=true;
+    }catch{}
+  }
+  if(updated){await save({skipCloudPush:true});render();}
 }
 
 function discover(){
@@ -753,18 +776,9 @@ function discover(){
       let scenes;
       if(entry.sample)scenes=sampleBook.scenes;
       else{
-        let text='';
-        const bundled=document.getElementById('starter-books');
-        if(bundled){
-          try{text=JSON.parse(bundled.textContent)?.[entry.file]||'';}catch{text='';}
-        }
-        if(!text){
-          const response=await fetch('/books/'+entry.file,{signal:AbortSignal.timeout(20000)});
-          if(!response.ok)throw Error('Could not download this book. Please try again.');
-          text=await response.text();
-        }
+        const text=await loadStarterText(entry.file);
         if(!text.includes('*** START OF THE PROJECT GUTENBERG EBOOK'))throw Error('This book file is unavailable. Please try again.');
-        scenes=paginateBook(formatGutenbergBook(text));
+        scenes=paginateBook(formatGutenbergBook(text,entry));
       }
       if(!scenes.length)throw Error('This book has no readable text.');
       if(state.books.some(item=>item.id===entry.id))return;
