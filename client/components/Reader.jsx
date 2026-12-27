@@ -204,6 +204,7 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
           })}
         </div>
         <div className="shelf-actions">
+          <Button action="discover" icon="book">Discover books</Button>
           {cloudEnabled && <Button action="cloud" icon="cloud" label={account ? 'Cloud backups' : 'Cloud storage'}>
             <span>{account ? 'Cloud backups' : 'Cloud storage'}</span>
           </Button>}

@@ -60,7 +60,8 @@ export function LandingHero({aiEnabled}) {
         <p>Bring your own books. Leave voice or text notes in the margins for a friend to discover as they read.</p>
         <div className="intro-actions">
           <button type="button" className="primary" data-a="add"><Icon name="plus"/>Import a book</button>
-          <button type="button" className="outline" data-a="walkthrough"><Icon name="play"/>Walkthrough</button>
+          <button type="button" className="outline" data-a="discover"><Icon name="book"/>Discover books</button>
+          <button type="button" className="textbtn" data-a="walkthrough"><Icon name="play"/>Walkthrough</button>
         </div>
         <small>PDF, EPUB, DOCX, TXT, Markdown &amp; .marginbook</small>
       </div>

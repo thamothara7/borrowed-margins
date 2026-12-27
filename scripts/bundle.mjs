@@ -18,10 +18,15 @@ const themeInit = await text('theme-init.js');
 const js = (await text('ui.js')).replace(/<\/script/gi, '<\\/script');
 new Script(js);
 
+const starterBooks = Object.fromEntries(await Promise.all(
+  ['alice.txt', 'pride-and-prejudice.txt', 'sherlock-holmes.txt'].map(async name => [name, await text('books/' + name)])
+));
+const starterJson = JSON.stringify(starterBooks).replaceAll('<', '\\u003c');
+
 const out = html
   .replace('<script src="theme-init.js"></script>', () => '<script>' + themeInit + '</script>')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + css + '</style>\n<!--\n' + licenses.join('\n').replaceAll('--', '—') + '\n-->')
-  .replace('<script type="module" src="ui.js"></script>', () => '<script>' + js + '</script>');
+  .replace('<script type="module" src="ui.js"></script>', () => '<script type="application/json" id="starter-books">' + starterJson + '</script><script>' + js + '</script>');
 
 await mkdir('portable', {recursive: true});
 await writeFile('portable/Borrowed_Margins.html', out);

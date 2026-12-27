@@ -22,3 +22,5 @@ await copyFile(
   new URL('Borrowed_Margins.html', out)
 );
 await cp(new URL('pdf/', dist), new URL('pdf/', out), {recursive: true});
+
+await cp(new URL('books/', dist), new URL('books/', out), {recursive: true});

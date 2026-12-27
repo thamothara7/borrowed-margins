@@ -9,6 +9,8 @@ import {CommandPalette} from './components/ui/CommandPalette.jsx';
 import {SarvamPanel} from './components/SarvamPanel.jsx';
 import {ShareBook, SharedBook, mountShare} from './components/ShareModal.jsx';
 import {Walkthrough} from './components/Walkthrough.jsx';
+import {DiscoverBooks} from './components/DiscoverBooks.jsx';
+import {sampleBook, sampleBookNote} from './lib/sample-book.js';
 import {ImportModal} from './components/ImportModal.jsx';
 import {paths} from './lib/icons.js';
 import {createReaderView, ReadingPrefs} from './components/Reader.jsx';
@@ -580,6 +582,35 @@ function importNote(note){
   else hint(note);
 }
 
+function discover(){
+  shareView('Discover books',DiscoverBooks,{
+    books:state.books,
+    onRead:bookId=>{const target=state.books.find(item=>item.id===bookId);if(target)startRead(target);},
+    onAdd:async entry=>{
+      if(state.books.some(item=>item.id===entry.id))return;
+      let scenes;
+      if(entry.sample)scenes=sampleBook.scenes;
+      else{
+        const bundled=document.getElementById('starter-books');
+        let text;
+        if(bundled)text=JSON.parse(bundled.textContent)[entry.file];
+        else{
+          const response=await fetch('/books/'+entry.file,{signal:AbortSignal.timeout(20000)});
+          if(!response.ok)throw Error('Could not download this book. Please try again.');
+          text=await response.text();
+        }
+        if(!text.includes('*** START OF THE PROJECT GUTENBERG EBOOK'))throw Error('This book file is unavailable. Please try again.');
+        scenes=paginateBook(text);
+      }
+      if(!scenes.length)throw Error('This book has no readable text.');
+      if(state.books.some(item=>item.id===entry.id))return;
+      state.books.unshift({id:entry.id,title:entry.title,author:entry.author,scenes,words:countWords(scenes),intro:entry.description,sourceFormat:'TXT',sourceUrl:entry.source,genre:entry.category});
+      if(entry.sample&&!state.notes.some(note=>note.id===sampleBookNote.id))state.notes.push({...sampleBookNote,box:'waiting'});
+      await save();render();tell('Added '+entry.title+' to your library.');
+    }
+  });
+}
+
 function newBook(){
   shareView('Import book', ImportModal, {
     onImportBook: ({title, text, author, thumbnail, sourceFormat, precomputed}) => {
@@ -796,6 +827,7 @@ async function action(a,v,el){
   switch(a){
     case 'close':close();break;
     case 'shelf':go('shelf');break;
+    case 'discover':discover();break;
     case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});break;
     case 'synccapsules':await pullCloudCapsules({quiet:false});break;
     case 'tab':filter=v;render();break;
