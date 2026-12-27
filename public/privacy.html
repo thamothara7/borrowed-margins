@@ -3,29 +3,150 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#F6F3EC">
-<title>Privacy and storage · Borrowed Margins</title>
+<meta name="theme-color" content="#f9f7f2">
+<title>Privacy &amp; storage · Borrowed Margins</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <script src="theme-init.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="bm-grain" aria-hidden="true"></div>
+<header class="bm-navbar-wrap">
+  <div class="bm-navbar privacy-nav">
+    <a href="./" class="brand bm-nav-brand" aria-label="Borrowed Margins bookshelf">
+      <svg aria-hidden="true" width="28" height="28" viewBox="0 0 36 36" fill="none">
+        <path d="M2 5Q10 4 17 9V32Q11 27 2 27ZM34 5Q26 4 19 9V32Q25 27 34 27Z" fill="#bd4b29"/>
+        <path d="M6.5 14v5m4-8v11m4-6v4m8-4v4m4-9v11m4-8v5" stroke="#fff6da" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>Borrowed Margins</span>
+    </a>
+    <a href="./" class="outline privacy-back">
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      <span>Back to reader</span>
+    </a>
+  </div>
+</header>
+
 <main class="shell narrow privacy-page">
-<h1>Privacy and storage</h1>
-<p><a href="./">Return to Borrowed Margins</a></p>
-<h2>Books and notes</h2>
-<p>On the public reader, imported text, cover thumbnails, reading progress and notes are stored in your browser. The site does not require an account for local reading. A book file you export contains its readable copy and the notes you select. Clearing site data removes the local library.</p>
-<h2>Google Drive and Dropbox</h2>
-<p>Cloud storage is optional. When you sign in with a provider, you authenticate with that provider and grant file and basic profile access. Google Drive access uses <code>drive.file</code> (files created or opened by this app) along with your name and email for sender/recipient link sharing. Dropbox access uses the app folder, account info, and share links when enabled. When you back up or share a book via link, the readable copy, its cover and any selected notes go directly from your browser to the selected provider.</p>
-<p>OAuth access tokens are stored in browser <code>localStorage</code> until they expire or you sign out so sessions persist across reloads. Disconnecting clears the app's local session. To withdraw provider consent, remove Borrowed Margins in your provider's connected-app settings. To remove a cloud copy, delete it in your provider account.</p>
-<h2>Account backups and shared links</h2>
-<p>If you choose to back up a book or sync capsules to your Borrowed Margins account, the server verifies your provider identity and stores the selected snapshot in PostgreSQL. Drive and Dropbox backups are managed separately by the provider you choose. Instant share links created on the local Docker relay expire after 24 hours; share links stored in PostgreSQL expire after 7 days.</p>
-<h2>Sarvam AI tools</h2>
-<p>When Sarvam AI is configured on the server, explicit user actions can send a selected audio clip or passage for speech transcription (Saaras v4), translation (Mayura v1), text-to-voice narration (Bulbul v3), or explanation and theme matching (Sarvam 105B). No notes or books are sent automatically.</p>
+  <div class="privacy-hero">
+    <span class="over">Privacy &amp; storage</span>
+    <h1>Your reading stays <em>yours.</em></h1>
+    <p class="privacy-lead">Borrowed Margins is built local-first. You can import, read, highlight, and export books without creating an account. Cloud storage, sharing links, and Sarvam AI tools run only when you explicitly invoke them.</p>
+    <p class="privacy-updated">Last updated: December 27, 2026</p>
+  </div>
+
+  <div class="privacy-pillars">
+    <article class="privacy-pillar">
+      <h3>Local by default</h3>
+      <p>Books, reading progress, streaks, and notes live in your browser's IndexedDB. Clearing site data removes them immediately.</p>
+    </article>
+    <article class="privacy-pillar">
+      <h3>Explicit AI actions</h3>
+      <p>Audio and passages are sent to Sarvam AI only when you click Transcribe, Translate, Listen, Explain, or Suggest moment.</p>
+    </article>
+    <article class="privacy-pillar">
+      <h3>No ads or tracking</h3>
+      <p>No third-party ad networks, analytics pixels, or background profiling. Rate limits hash IP addresses with SHA-256.</p>
+    </article>
+  </div>
+
+  <section class="privacy-section">
+    <h2>Where your data lives</h2>
+    <div class="privacy-table-wrap">
+      <table class="privacy-table">
+        <thead>
+          <tr>
+            <th>Storage</th>
+            <th>What is stored</th>
+            <th>Retention</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Browser IndexedDB</strong></td>
+            <td>Imported book text, resized covers, reading progress, streaks, profile note, and capsules.</td>
+            <td>Until you delete them or clear site data.</td>
+          </tr>
+          <tr>
+            <td><strong>Browser localStorage</strong></td>
+            <td>Theme preference, in-progress note draft (cleared on seal), and active OAuth access tokens (cleared on sign-out or expiry).</td>
+            <td>Tokens expire per provider (~1 h Google / ~4 h Dropbox).</td>
+          </tr>
+          <tr>
+            <td><strong>PostgreSQL</strong></td>
+            <td>Optional account book snapshots (up to 4 MB per book), synced capsules, direct inbox deliveries, and one-click share links.</td>
+            <td>Backups/capsules until deleted; share links expire after 7 days.</td>
+          </tr>
+          <tr>
+            <td><strong>Redis / memory cache</strong></td>
+            <td>Temporary Sarvam results (translations, explanations, MP3 narration), auth verification cache, and sliding-window rate-limit buckets.</td>
+            <td>Audio 1 h · translations &amp; explanations 24 h · auth 120 s.</td>
+          </tr>
+          <tr>
+            <td><strong>Docker share relay</strong></td>
+            <td>Optional self-hosted <code>.marginbook</code> snapshot for instant links.</td>
+            <td>24 hours (<code>SET NX EX 86400</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="privacy-section">
+    <h2>Books, starter reads, and exported files</h2>
+    <p>Original starter stories and Project Gutenberg classics (<em>Alice’s Adventures in Wonderland</em>, <em>Pride and Prejudice</em>, <em>The Adventures of Sherlock Holmes</em>) are bundled locally with their full licenses retained. Importing your own PDF, EPUB, DOCX, TXT, or Markdown file happens entirely inside your browser.</p>
+    <div class="privacy-callout">
+      <strong>Important note on sealing:</strong> Capsule sealing controls when a message opens inside the reader. Exported <code>.margin</code> and <code>.marginbook</code> files are unencrypted JSON containing readable text and embedded audio when present. Share files and links only with people you trust.
+    </div>
+  </section>
+
+  <section class="privacy-section">
+    <h2>Google Drive and Dropbox</h2>
+    <p>Cloud storage is optional. When you sign in, you authenticate directly with that provider and grant scoped access:</p>
+    <ul class="privacy-list">
+      <li><strong>Google</strong> — requests <code>drive.file</code> (only files created or opened by Borrowed Margins) plus basic profile scopes (<code>openid</code>, <code>email</code>, <code>profile</code>) to display your identity and label sender/recipient shares.</li>
+      <li><strong>Dropbox</strong> — requests app-folder access (<code>files.metadata.read</code>, <code>files.content.read</code>, <code>files.content.write</code>), plus <code>account_info.read</code> and <code>sharing.write</code> when enabled.</li>
+    </ul>
+    <p>Backups and provider share links upload the readable copy, cover thumbnail, and any notes you select directly from your browser to your chosen provider. Reading progress stays on your device. OAuth access tokens remain in browser <code>localStorage</code> so sessions survive reloads, and are removed automatically on expiry, <code>401</code> responses, or sign-out.</p>
+    <p>To revoke provider access at any time, remove Borrowed Margins from your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer noopener">Google account permissions</a> or <a href="https://www.dropbox.com/account/connected_apps" target="_blank" rel="noreferrer noopener">Dropbox connected apps</a>. To remove cloud backups, delete them directly in your Drive, Dropbox, or Borrowed Margins account panel.</p>
+    <p class="privacy-limited-use"><strong>Google API Services User Data Policy:</strong> Borrowed Margins' use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+  </section>
+
+  <section class="privacy-section">
+    <h2>Account backups, capsule sync, and shared links</h2>
+    <p>When PostgreSQL is configured and you sign in, optional <strong>account backups</strong> and <strong>two-way capsule sync</strong> verify your OAuth token server-side before reading or writing records scoped strictly to your provider account ID. Direct capsule deliveries use the recipient email you enter so the capsule appears in their inbox when they sign in.</p>
+    <p>One-click share links stored in PostgreSQL automatically expire after <strong>7 days</strong>. Instant share links created on the self-hosted Docker/Rust relay automatically expire after <strong>24 hours</strong>.</p>
+  </section>
+
+  <section class="privacy-section">
+    <h2>Sarvam AI tools</h2>
+    <p>When <code>SARVAM_API_KEY</code> is configured on the server, explicit actions may send only the selected audio clip or text passage to Sarvam AI:</p>
+    <ul class="privacy-list">
+      <li><strong>Saaras v4</strong> — transcribes or translates a recorded voice capsule (up to 20 seconds / 1.5 MB).</li>
+      <li><strong>Mayura v1</strong> — translates a scene, note, transcript, or selected passage across 11 Indian languages.</li>
+      <li><strong>Bulbul v3</strong> — synthesizes speech narration for a scene or Reading Companion result.</li>
+      <li><strong>Sarvam 105B</strong> — explains a highlighted passage (spoiler-free) or suggests a story theme with a verbatim quote.</li>
+    </ul>
+    <p>No books, progress, or margin notes are ever sent automatically. Your API subscription key lives exclusively on the server and is never exposed to the browser. All Sarvam routes enforce same-origin CSRF checks and sliding-window rate limits.</p>
+  </section>
+
+  <section class="privacy-section">
+    <h2>Your controls &amp; deletion</h2>
+    <ul class="privacy-list">
+      <li>Remove individual books or capsules anytime from the Bookshelf or Capsules view.</li>
+      <li>Delete cloud account snapshots from <strong>Cloud backups</strong> or erase everything locally via <strong>Storage &amp; privacy &rarr; Erase local data</strong>.</li>
+      <li>Clearing browser site data wipes IndexedDB and <code>localStorage</code> immediately.</li>
+    </ul>
+  </section>
 </main>
+
+<footer class="bm-footer-wrap">
+  <div class="bm-footer privacy-footer">
+    <span class="bm-footer-meta">Borrowed Margins · Local-first reading</span>
+    <a href="./" class="bm-footer-link">Return to reader</a>
+  </div>
+</footer>
 </body>
 </html>
