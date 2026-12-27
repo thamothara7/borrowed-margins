@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due} from '../../shared/core.js';
-import {sampleBook, sampleBookNote} from '../lib/sample-book.js';
+import {sampleBook} from '../lib/sample-book.js';
 import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
@@ -262,7 +262,6 @@ function capsuleSubtitle(note, books) {
   const parts = [kind];
   if (note.box === 'waiting') {
     parts.push('Sealed');
-    if (note.id === sampleBookNote.id) parts.push('Sample note for The Window Seat');
   } else {
     const pinnedBook = note.anchor ? books.find(item => item.id === note.anchor.book) : null;
     if (pinnedBook) {

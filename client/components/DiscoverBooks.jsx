@@ -75,7 +75,7 @@ export function DiscoverBooks({books = [], onAdd, onRead}) {
                 <DiscoverIcon name="link" size={12}/>
               </a>
             ) : (
-              <small className="discover-note">Original story · Includes a sample margin note</small>
+              <small className="discover-note">Original short story · Ready to read and listen</small>
             )}
             <button
               type="button"

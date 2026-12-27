@@ -49,10 +49,8 @@ function isPlaceholderName(name){
   return !name || ['Google reader', 'Dropbox reader', 'google-user', 'dropbox-user'].includes(name.trim());
 }
 
-function isOrphanedSampleNote(note, books){
-  if(note.sample)return true;
-  if(note.box!=='waiting' || note.id!==sampleBookNote.id)return false;
-  return !(books||[]).some(item=>item.id===sampleBook.id);
+function isSampleNote(note){
+  return Boolean(note?.sample || note?.id===sampleBookNote.id);
 }
 
 function hydrateState(loaded){
@@ -73,7 +71,7 @@ function hydrateState(loaded){
   }
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
-  next.notes=(next.notes||[]).filter(note=>!isOrphanedSampleNote(note,next.books));
+  next.notes=(next.notes||[]).filter(note=>!isSampleNote(note));
   return next;
 }
 
@@ -130,6 +128,7 @@ async function pullCloudCapsules({quiet=false}={}){
     const remoteOwnIds=new Set(own.map(item=>item.id));
     const known=new Set(state.notes.map(n=>`${n.id}:${n.box==='outgoing'?'out':'in'}`));
     for(const item of own){
+      if(item.id===sampleBookNote.id)continue;
       const key=`${item.id}:out`;
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id&&n.box==='outgoing');
@@ -146,7 +145,7 @@ async function pullCloudCapsules({quiet=false}={}){
     }
     let inboxAdded=0;
     for(const item of inbox){
-      if(item.id===sampleBookNote.id && !state.books.some(b=>b.id===sampleBook.id))continue;
+      if(item.id===sampleBookNote.id)continue;
       const key=`${item.id}:in`;
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id && n.box!=='outgoing');
@@ -783,7 +782,6 @@ function discover(){
       if(!scenes.length)throw Error('This book has no readable text.');
       if(state.books.some(item=>item.id===entry.id))return;
       state.books.unshift({id:entry.id,title:entry.title,author:entry.author,scenes,words:countWords(scenes),intro:entry.description,sourceFormat:'TXT',sourceUrl:entry.source,genre:entry.category});
-      if(entry.sample&&!state.notes.some(note=>note.id===sampleBookNote.id))state.notes.push({...sampleBookNote,box:'waiting'});
       await save();render();tell('Added '+entry.title+' to your library.');
     }
   });
@@ -1035,7 +1033,6 @@ async function action(a,v,el){
       if(!target){
         target={...sampleBook,words:countWords(sampleBook.scenes),intro:bookIntro(sampleBook.scenes),sourceFormat:'TXT',genre:'Original story'};
         state.books.unshift(target);
-        if(!state.notes.some(note=>note.id===sampleBookNote.id))state.notes.push({...sampleBookNote,box:'waiting'});
         await save();
       }
       startRead(target,0);
