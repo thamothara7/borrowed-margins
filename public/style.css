@@ -970,3 +970,40 @@ button.reading-record:hover{border-color:var(--green)}
   .reader-tool-btn{padding-inline:8px}
   #dialog:has(#sender,.sarvam-panel){width:calc(100% - 20px);padding-inline:16px}
 }
+
+/* Interaction motion shares one easing curve across the reading experience. */
+@media (prefers-reduced-motion:no-preference){
+  :root{--motion-ease:cubic-bezier(.22,1,.36,1)}
+  button,.ui-select-trigger{transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .2s var(--motion-ease)}
+  button:not(:disabled):not(.pick):active{transform:scale(.97)}
+  input,textarea{transition:border-color .2s ease,background-color .2s ease,box-shadow .2s ease}
+  dialog[open]::backdrop{animation:backdrop-arrive .24s ease both}
+  #toast:not([hidden]){animation:centered-arrive .3s var(--motion-ease) both}
+  .ui-select-menu{animation:feedback-arrive .18s var(--motion-ease) both}
+  .selection-bar{animation:centered-arrive .18s var(--motion-ease) both}
+  .library-grid .cover{transition:transform .42s var(--motion-ease),box-shadow .42s ease}
+  .record-emblem{transition:transform .4s var(--motion-ease),background-color .25s ease}
+  .record-day b{transition:background-color .25s ease,color .25s ease,transform .25s var(--motion-ease)}
+  .record-day[data-today=true][data-read=true] b{animation:goal-arrive .45s var(--motion-ease) both}
+  .capsule-page .item{animation:feedback-arrive .35s var(--motion-ease) both}
+  .capsule-page .item:nth-child(2){animation-delay:35ms}
+  .capsule-page .item:nth-child(3){animation-delay:70ms}
+  .capsule-page .item:nth-child(4){animation-delay:105ms}
+  .capsule-page .item:nth-child(n+5){animation-delay:140ms}
+  .ui-progress-indicator{animation:progress-arrive .6s var(--motion-ease) both;transform-origin:left}
+  .error:not(:empty){animation:feedback-arrive .2s var(--motion-ease) both}
+  @keyframes feedback-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes centered-arrive{from{opacity:0;transform:translate(-50%,7px)}to{opacity:1;transform:translate(-50%,0)}}
+  @keyframes backdrop-arrive{from{opacity:0}to{opacity:1}}
+  @keyframes goal-arrive{from{transform:scale(.85);opacity:.4}to{transform:scale(1);opacity:1}}
+  @keyframes progress-arrive{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+  .primary:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 5px 14px color-mix(in srgb,var(--green) 20%,transparent)}
+  .reading-record:hover .record-emblem{transform:rotate(-8deg) scale(1.07)}
+  .record-day:hover b{transform:translateY(-2px)}
+  .library-grid .pick:hover .cover{box-shadow:0 5px 8px #14152c22,0 20px 26px -12px #191a3548}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

@@ -215,6 +215,14 @@ function save(){
 }
 
 const renderView = createReaderView(mount);
+let renderedPage = '';
+function animateEntrance(element, distance = 12) {
+  if(!element?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  element.animate([
+    {opacity:0,transform:`translateY(${distance}px)`},
+    {opacity:1,transform:'translateY(0)'}
+  ],{duration:320,easing:'cubic-bezier(.22,1,.36,1)'});
+}
 function render(){
   const reading=screen==='reader';
   const dark=Boolean(state.prefs.night);
@@ -229,6 +237,11 @@ function render(){
     saveStatus, lastSavedAt,
     onSelection:anchor=>compose(anchor)
   });
+  const nextPage=reading?`${screen}:${book.id}:${page}`:screen;
+  if(nextPage!==renderedPage){
+    animateEntrance(mount.querySelector('main'),reading?6:14);
+    renderedPage=nextPage;
+  }
 }
 
 function stopMedia(){
@@ -241,6 +254,7 @@ function modal(title,html,canClose=true){
   clearShare();stopMedia();dlg.querySelectorAll('audio').forEach(a=>a.pause());
   dlg.innerHTML=`<div class="top"><h2 id="dialog-title">${title}</h2>${canClose?tool('close','close','Close'):''}</div>${html}`;
   if(!dlg.open)dlg.showModal();
+  animateEntrance(dlg,10);
   dlg.scrollTop=0;
   const first=dlg.querySelector('input:not([hidden]):not([type=file]), textarea, select, button:not([data-a=close])');
   if(first)first.focus({preventScroll:true});
