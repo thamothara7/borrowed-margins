@@ -486,3 +486,37 @@ test('Sarvam 105B explains passages with caching and cleans dot leaders before T
   );
   await closeCache();
 });
+
+test('Sarvam /api/translate-and-speak chains translation + 16kHz MP3 TTS in one request with caching', async () => {
+  let trCalls = 0;
+  let ttsCalls = 0;
+  const mockTransport = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (url === 'https://api.sarvam.ai/translate') {
+      trCalls++;
+      return Response.json({translated_text: 'நண்பா வணக்கம்.', source_language_code: 'en-IN'});
+    }
+    if (url === 'https://api.sarvam.ai/text-to-speech') {
+      ttsCalls++;
+      assert.equal(body.speech_sample_rate, 16000);
+      assert.equal(body.language_code, 'ta-IN');
+      assert.equal(body.text, 'நண்பா வணக்கம்.');
+      return Response.json({audios: ['SUQzBAAAAAA=']});
+    }
+    throw Error('Unexpected URL ' + url);
+  };
+
+  const payload = Buffer.from(JSON.stringify({text: 'Hello friend.', target: 'ta-IN', speaker: 'shubh'}));
+  const first = await sarvam('/api/translate-and-speak', payload, 'application/json', 'k', mockTransport);
+  assert.equal(first.translatedText, 'நண்பா வணக்கம்.');
+  assert.equal(first.audio, 'data:audio/mpeg;base64,SUQzBAAAAAA=');
+  assert.equal(trCalls, 1);
+  assert.equal(ttsCalls, 1);
+
+  const second = await sarvam('/api/translate-and-speak', payload, 'application/json', 'k', mockTransport);
+  assert.equal(second.translationCached, true);
+  assert.equal(second.audioCached, true);
+  assert.equal(trCalls, 1);
+  assert.equal(ttsCalls, 1);
+  await closeCache();
+});

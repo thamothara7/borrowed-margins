@@ -424,9 +424,63 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const [helper, setHelper] = useState(null);
   const [trackedIndex, setTrackedIndex] = useState(null);
   const audioCacheRef = useRef(new Map());
+  const inFlightRef = useRef(new Map());
+  const prefetchTimerRef = useRef(null);
   const speakTicketRef = useRef(0);
   const helperTicketRef = useRef(0);
   const lineTrackingEnabled = state.prefs.lineTracking !== false;
+
+  const cleanForTranslate = raw => String(raw || '').replace(/\.{3,}/g, ', ').replace(/[ \t]{2,}/g, ' ').trim();
+
+  function schedulePrefetchNext(nextLang, nextSpeaker, withAudio = false) {
+    clearTimeout(prefetchTimerRef.current);
+    const nextPage = page + 1;
+    if (nextPage >= book.scenes.length) return;
+    prefetchTimerRef.current = setTimeout(() => {
+      const trKey = `${book.id}:${nextPage}:${nextLang}`;
+      const audKey = `${book.id}:${nextPage}:${nextLang}:${nextSpeaker}`;
+      const nextText = cleanForTranslate(book.scenes[nextPage].join('\n\n'));
+      if (!nextText) return;
+      if (withAudio && !audioCacheRef.current.has(audKey) && !inFlightRef.current.has(audKey)) {
+        const promise = (async () => {
+          const endpoint = nextLang !== 'en-IN' && !translations[trKey] ? '/api/translate-and-speak' : '/api/speak';
+          const body = endpoint === '/api/translate-and-speak'
+            ? {text: nextText.slice(0, 2000), target: nextLang, speaker: nextSpeaker}
+            : {text: (translations[trKey]?.join('\n\n') || nextText).slice(0, 2500), language: nextLang, speaker: nextSpeaker};
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(25000)
+          });
+          if (!res.ok) return;
+          const data = await res.json().catch(() => ({}));
+          if (data.translatedText) {
+            const parts = String(data.translatedText).split(/\n{2,}/).filter(Boolean);
+            setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts.length ? parts : [data.translatedText]}));
+          }
+          if (typeof data.audio === 'string' && data.audio) audioCacheRef.current.set(audKey, data.audio);
+        })().catch(() => {}).finally(() => inFlightRef.current.delete(audKey));
+        inFlightRef.current.set(audKey, promise);
+      } else if (!withAudio && nextLang !== 'en-IN' && !translations[trKey] && !inFlightRef.current.has(trKey)) {
+        const promise = (async () => {
+          const res = await fetch('/api/translate', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+            body: JSON.stringify({text: nextText.slice(0, 2000), target: nextLang}),
+            signal: AbortSignal.timeout(22000)
+          });
+          if (!res.ok) return;
+          const data = await res.json().catch(() => ({}));
+          if (data.translatedText) {
+            const parts = String(data.translatedText).split(/\n{2,}/).filter(Boolean);
+            setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts.length ? parts : [data.translatedText]}));
+          }
+        })().catch(() => {}).finally(() => inFlightRef.current.delete(trKey));
+        inFlightRef.current.set(trKey, promise);
+      }
+    }, 900);
+  }
 
   const transKey = `${book.id}:${page}:${targetLang}`;
   const translatedParagraphs = showTranslated ? translations[transKey] : null;
@@ -467,6 +521,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
       audioCacheRef.current.set(key, data.audio);
       if (speakTicketRef.current === ticket) {
         setActiveAudio({url: data.audio, lang: nextLang, speaker: nextSpeaker});
+        schedulePrefetchNext(nextLang, nextSpeaker, true);
       }
     } catch (err) {
       if (speakTicketRef.current === ticket) {
@@ -487,11 +542,11 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     }
     setTranslating(true);
     try {
-      const joined = book.scenes[page].join('\n\n');
+      const joined = cleanForTranslate(book.scenes[page].join('\n\n'));
       const response = await fetch('/api/translate', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-        body: JSON.stringify({text: joined, target: nextLang}),
+        body: JSON.stringify({text: joined.slice(0, 2000), target: nextLang}),
         signal: AbortSignal.timeout(22000)
       });
       const data = await response.json().catch(() => ({}));
@@ -500,6 +555,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
       const result = parts.length ? parts : [data.translatedText];
       setTranslations(prev => ({...prev, [key]: result}));
       setShowTranslated(true);
+      schedulePrefetchNext(nextLang, speaker, false);
       return result;
     } catch (err) {
       setTranslateError(err.message || 'Translation failed.');
@@ -512,17 +568,52 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   async function listenInLanguage(nextLang = targetLang, nextSpeaker = speaker) {
     setSpeakError('');
     setTranslateError('');
-    // When reading in a non-English target language, translate first so voice matches the selected language.
     if (nextLang !== 'en-IN') {
-      const key = `${book.id}:${page}:${nextLang}`;
-      let parts = translations[key];
-      if (parts) {
+      const trKey = `${book.id}:${page}:${nextLang}`;
+      const audKey = `${book.id}:${page}:${nextLang}:${nextSpeaker}`;
+      const existingTr = translations[trKey];
+      const existingAud = audioCacheRef.current.get(audKey);
+      if (existingTr && existingAud) {
         setShowTranslated(true);
-      } else {
-        parts = await translateCurrentScene(nextLang, {stopAudio: true});
-        if (!parts) return;
+        setActiveAudio({url: existingAud, lang: nextLang, speaker: nextSpeaker});
+        schedulePrefetchNext(nextLang, nextSpeaker, true);
+        return;
       }
-      await speakCurrentScene(nextSpeaker, nextLang, parts.join('\n\n'));
+      if (existingTr) {
+        setShowTranslated(true);
+        await speakCurrentScene(nextSpeaker, nextLang, existingTr.join('\n\n'));
+        return;
+      }
+      // Single round-trip: translate + synthesize in one warm server invocation.
+      const ticket = ++speakTicketRef.current;
+      setSpeaking(true);
+      try {
+        const joined = cleanForTranslate(book.scenes[page].join('\n\n'));
+        const response = await fetch('/api/translate-and-speak', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+          body: JSON.stringify({text: joined.slice(0, 2000), target: nextLang, speaker: nextSpeaker}),
+          signal: AbortSignal.timeout(28000)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(data.error || 'Could not translate and narrate this scene.');
+        const parts = String(data.translatedText || '').split(/\n{2,}/).filter(Boolean);
+        const result = parts.length ? parts : [data.translatedText];
+        if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this scene.');
+        setTranslations(prev => ({...prev, [trKey]: result}));
+        audioCacheRef.current.set(audKey, data.audio);
+        if (speakTicketRef.current === ticket) {
+          setShowTranslated(true);
+          setActiveAudio({url: data.audio, lang: nextLang, speaker: nextSpeaker});
+          schedulePrefetchNext(nextLang, nextSpeaker, true);
+        }
+      } catch (err) {
+        if (speakTicketRef.current === ticket) {
+          setSpeakError(err.message || 'Translation and audio failed.');
+        }
+      } finally {
+        if (speakTicketRef.current === ticket) setSpeaking(false);
+      }
       return;
     }
     // English selected: return to original English scene text if viewing a different language's translation.
@@ -605,12 +696,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   }
 
   useEffect(() => {
+    clearTimeout(prefetchTimerRef.current);
     helperTicketRef.current++;
     setShowTranslated(false);
     setTranslateError('');
     setHelper(null);
     setTrackedIndex(null);
     stopSceneAudio();
+    return () => clearTimeout(prefetchTimerRef.current);
   }, [book.id, page]);
 
   // Keep narration highlighting separate from the document's text structure.

@@ -147,6 +147,7 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
       model: 'bulbul:v3',
       speaker: cleanSpeaker,
       pace: cleanPace,
+      speech_sample_rate: 16000,
       output_audio_codec: 'mp3'
     }),
     transport
@@ -186,6 +187,40 @@ export async function sarvam(path, content, type, apiKey, transport = fetch, opt
       speaker: data?.speaker,
       pace: data?.pace
     });
+  }
+
+  if (path === '/api/translate-and-speak') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    const target = data?.target || data?.language || 'en-IN';
+    let translated = null;
+    let spokenInput = data?.text;
+    if (target !== 'en-IN') {
+      translated = await translateText(data?.text, target, apiKey, transport, {
+        sourceLanguage: data?.source || 'auto',
+        mode: data?.mode
+      });
+      spokenInput = translated.translatedText;
+    }
+    const speech = await synthesizeSpeech(spokenInput, target, apiKey, transport, {
+      speaker: data?.speaker,
+      pace: data?.pace
+    });
+    return {
+      ...(translated ? {
+        translatedText: translated.translatedText,
+        sourceLanguage: translated.sourceLanguage,
+        targetLanguage: translated.targetLanguage,
+        translationCached: Boolean(translated.cached)
+      } : {
+        targetLanguage: 'en-IN'
+      }),
+      audio: speech.audio,
+      mime: speech.mime,
+      speaker: speech.speaker,
+      audioCached: Boolean(speech.cached)
+    };
   }
 
   if (path === '/api/translate') {
