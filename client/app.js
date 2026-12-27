@@ -64,6 +64,10 @@ function hydrateState(loaded){
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!note.sample);
+  const hasSampleBook=(next.books||[]).some(item=>item.id===sampleBook.id);
+  if(!hasSampleBook){
+    next.notes=next.notes.filter(note=>!(note.id===sampleBookNote.id && note.box==='waiting'));
+  }
   return next;
 }
 
@@ -1059,7 +1063,7 @@ async function action(a,v,el){
     case 'cloud':case 'account':openCloud(b?.id);break;
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
-    case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);delete state.reading[v];deleteBookTranslationCache(v);save();go('shelf')}break;
+    case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);state.notes=state.notes.filter(note=>!(note.box==='waiting'&&note.anchor?.book===v));delete state.reading[v];deleteBookTranslationCache(v);save();go('shelf')}break;
     case 'remove':if(confirm('Delete this copy of the capsule?')){const removed=state.notes.splice(Number(v),1)[0];save();render();const u=activeUser();if(removed&&u&&libraryEnabled())deleteCloudCapsule(u.provider,removed.id).catch(()=>{});}break;
     case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save();book=null;draft=null;voice=null;go('shelf')}break;
   }
