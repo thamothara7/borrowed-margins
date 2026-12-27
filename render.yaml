@@ -15,9 +15,13 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
-      - key: GOOGLE_CLIENT_ID
+      - key: BM_GOOGLE_CLIENT_ID
         sync: false
-      - key: DROPBOX_CLIENT_ID
+      - key: BM_DROPBOX_APP_KEY
+        sync: false
+      - key: BM_GOOGLE_API_KEY
+        sync: false
+      - key: BM_GOOGLE_APP_ID
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
