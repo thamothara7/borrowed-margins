@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due} from '../../shared/core.js';
+import {sampleBook} from '../lib/sample-book.js';
 import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
@@ -566,6 +567,20 @@ function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   return <p>{content}</p>;
 }
 
+// Keep recent narration available when a reader returns from the shelf.
+const recentNarration = new Map();
+let recentNarrationSize = 0;
+function rememberNarration(key, audio) {
+  if (recentNarration.has(key) || audio.length > 4_000_000) return;
+  while (recentNarrationSize + audio.length > 4_000_000) {
+    const oldest = recentNarration.keys().next().value;
+    recentNarrationSize -= recentNarration.get(oldest).length;
+    recentNarration.delete(oldest);
+  }
+  recentNarration.set(key, audio);
+  recentNarrationSize += audio.length;
+}
+
 function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFavorite}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
@@ -575,12 +590,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
   const [transliterations, setTransliterations] = useState({});
+  const [listenLanguage,setListenLanguage]=useState(null);
   const [showTranslated, setShowTranslated] = useState(false);
   const [showRoman, setShowRoman] = useState(false);
   const [transliterating, setTransliterating] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
-  const [speaker, setSpeaker] = useState('shubh');
+  const [speaker, setSpeaker] = useState('simran');
   const [narrationStyle, setNarrationStyle] = useState(() => {
     try { return localStorage.getItem('bm-narration-style') || 'storyteller'; } catch { return 'storyteller'; }
   });
@@ -850,11 +866,20 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   }
 
   async function fetchParagraphAudio(text, lang, spk, styleId, cacheKey) {
-    const cached = audioCacheRef.current.get(cacheKey);
+    if(book.id===sampleBook.id && lang==='en-IN' && spk==='simran' && styleId==='storyteller'){
+      const index=sampleBook.scenes[page]?.indexOf(text) ?? -1;
+      if(index>=0){
+        const filename='window-'+page+'-'+index+'.mp3';
+        const embedded=document.getElementById(filename);
+        return embedded ? 'data:audio/mpeg;base64,'+embedded.textContent : '/books/narration/'+filename;
+      }
+    }
+    const replayKey = JSON.stringify([book.id, text, lang, spk, styleId]);
+    const cached = recentNarration.get(replayKey) || audioCacheRef.current.get(cacheKey);
     if (cached) return cached;
     const inflight = inFlightRef.current.get(cacheKey);
     if (inflight) return inflight;
-    const preset = narrationPreset(styleId);
+    const preset = narrationPreset(styleId, text);
     const custom = isCustomVoice(spk);
     const promise = (async () => {
       const response = await fetch(custom ? '/api/voices/clone' : '/api/speak', {
@@ -868,6 +893,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not generate audio for this paragraph.');
       if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this paragraph.');
+      rememberNarration(replayKey, data.audio);
       audioCacheRef.current.set(cacheKey, data.audio);
       return data.audio;
     })().finally(() => inFlightRef.current.delete(cacheKey));
@@ -1124,21 +1150,18 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     setSpeakError('');
     setTranslateError('');
     if (nextLang !== activeLang) showNativeScript();
-    if (nextLang !== 'en-IN') {
-      const trKey = `${book.id}:${page}:${nextLang}`;
-      const existingTr = translations[trKey];
-      const spoken = existingTr || await translateCurrentScene(nextLang, {stopAudio: false});
-      if (!spoken?.length) return;
-      setShowTranslated(true);
-      await playParagraph(startIdx, {nextSpeaker, nextStyle: narrationStyle, nextLang, paragraphs: spoken});
+    if(nextLang === bookLang){
+      showNativeScript();
+      setShowTranslated(false);
+      await playParagraph(startIdx,{nextSpeaker,nextStyle:narrationStyle,nextLang,paragraphs:book.scenes[page]});
       return;
     }
-    if (showTranslated && !translations[`${book.id}:${page}:en-IN`]) {
-      setShowTranslated(false);
-    }
-    showNativeScript();
-    const enParagraphs = translations[`${book.id}:${page}:en-IN`] || book.scenes[page];
-    await playParagraph(startIdx, {nextSpeaker, nextStyle: narrationStyle, nextLang: 'en-IN', paragraphs: enParagraphs});
+    const trKey = `${book.id}:${page}:${nextLang}`;
+    const existingTr = translations[trKey];
+    const spoken = existingTr || await translateCurrentScene(nextLang, {stopAudio: false});
+    if (!spoken?.length) return;
+    setShowTranslated(true);
+    await playParagraph(startIdx, {nextSpeaker, nextStyle: narrationStyle, nextLang, paragraphs: spoken});
   }
 
   async function runSelectionHelper(kind) {
@@ -1368,6 +1391,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                   onChange={lang => {
                     showNativeScript();
                     setTargetLang(lang);
+                    setListenLanguage(lang);
                     if (activeAudio) {
                       stopSceneAudio();
                       listenInLanguage(lang, speaker);
@@ -1413,9 +1437,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
               )}
               <button
                 type="button"
+                title={`Listen in ${translatedParagraphs ? activeLang : listenLanguage || bookLang}`}
                 className={`reader-tool-btn reader-tool-listen ${activeAudio ? 'is-active' : ''}`}
                 disabled={speaking || translating}
-                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(targetLang, speaker, 0)}
+                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(translatedParagraphs ? activeLang : listenLanguage || bookLang, speaker, 0)}
               >
                 <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
                 <span>{translating && !showTranslated ? 'Translating…' : speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>

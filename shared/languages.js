@@ -41,12 +41,14 @@ export const VALID_SPEAKERS = new Set(SARVAM_VOICES.map(v => v.id));
 
 // Prosody presets mapped to supported Bulbul v3 temperature & pace parameters.
 export const SARVAM_STYLES = [
-  {id: 'storyteller', label: 'Storyteller', temperature: 0.78, pace: 0.96},
+  {id: 'storyteller', label: 'Storyteller', temperature: 0.86, pace: 1.0},
   {id: 'calm', label: 'Calm', temperature: 0.45, pace: 0.93},
   {id: 'dramatic', label: 'Dramatic', temperature: 0.95, pace: 0.92}
 ];
 
-export function narrationPreset(id) {
+export function narrationPreset(id, text = '') {
+  if(id==='storyteller' && /[!?！？]/u.test(text))return {id, pace:1.03, temperature:0.93};
+  if(id==='storyteller' && /…|\.\.\./u.test(text))return {id, pace:0.95, temperature:0.86};
   return SARVAM_STYLES.find(s => s.id === id) || SARVAM_STYLES[0];
 }
 

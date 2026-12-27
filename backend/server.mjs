@@ -25,6 +25,7 @@ const types = {
   webp: 'image/webp',
   ttf: 'font/ttf',
   woff2: 'font/woff2',
+  mp3: 'audio/mpeg',
   txt: 'text/plain; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
   bcmap: 'application/octet-stream',
@@ -241,7 +242,8 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
       if (file === 'favicon.ico') file = 'favicon.svg';
       const bookAsset = /^books\/(alice|pride-and-prejudice|sherlock-holmes)\.txt$/.test(file);
       const pdfAsset = /^pdf\/(?:[a-z_]+\/)?[a-z0-9_.-]+\.(?:mjs|js|bcmap|wasm|pfb|icc|bin|ttf|otf|txt)$/i.test(file);
-      if (req.method !== 'GET' || (!pdfAsset && !bookAsset && !/^(art\/)?[a-z0-9_-]+\.(html|js|css|svg|ttf|woff2|txt|webp)$/i.test(file))) {
+      const narrationAsset = /^books\/narration\/window-[01]-[01]\.mp3$/.test(file);
+      if (req.method !== 'GET' || (!narrationAsset && !pdfAsset && !bookAsset && !/^(art\/)?[a-z0-9_-]+\.(html|js|css|svg|ttf|woff2|txt|webp)$/i.test(file))) {
         bad(404, 'Missing file.');
       }
       const payload = await readFile(root + file);
