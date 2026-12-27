@@ -551,16 +551,26 @@ test('Sarvam /api/detect-language and /api/transliterate chunk text, cache resul
   assert.equal(lid2.cached, true);
   assert.equal(lidCalls, 1);
 
-  // Transliteration splits > 900 chars into parallel chunks + caches result
-  const longText = `${'வணக்கம் '.repeat(110)}\n\n${'நண்பா '.repeat(120)}`.trim();
-  assert(longText.length > 1000);
+  // Transliteration splits oversized paragraphs cleanly while preserving exact paragraph boundaries
+  const longPara = 'வணக்கம் '.repeat(130).trim();
+  const secondPara = 'நண்பா எப்படி இருக்கிறீர்கள்?';
+  const longText = `${longPara}\n\n${secondPara}`;
+  assert(longPara.length > 900);
   const tlPayload = Buffer.from(JSON.stringify({text: longText, source: 'ta-IN', target: 'en-IN'}));
   const tl1 = await sarvam('/api/transliterate', tlPayload, 'application/json', 'k', mockTransport);
-  assert(tlCalls >= 2);
+  assert(tlCalls >= 3);
+  assert.equal(tl1.paragraphs.length, 2, 'oversized paragraph must rejoin into one paragraph');
+  assert.equal(tl1.transliteratedText.split(/\n{2,}/).length, 2);
   assert(tl1.transliteratedText.includes('vanakkam'));
   const prevCalls = tlCalls;
   const tl2 = await sarvam('/api/transliterate', tlPayload, 'application/json', 'k', mockTransport);
   assert.equal(tl2.cached, true);
+  assert.equal(tl2.paragraphs.length, 2);
+  assert.equal(tlCalls, prevCalls);
+
+  // Same source & target language returns immediately with zero upstream calls
+  const same = await sarvam('/api/transliterate', Buffer.from(JSON.stringify({text: 'Hello\n\nWorld', source: 'en-IN', target: 'en-IN'})), 'application/json', 'k', mockTransport);
+  assert.deepEqual(same.paragraphs, ['Hello', 'World']);
   assert.equal(tlCalls, prevCalls);
 
   // Reject invalid language code

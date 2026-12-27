@@ -107,29 +107,55 @@ export async function transliterateText(text, sourceLanguage, targetLanguage, ap
   if (!isValidLanguageCode(sourceLanguage) || !isValidLanguageCode(targetLanguage)) {
     bad(400, 'Choose supported source and target languages.');
   }
+  const sourceParagraphs = text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  if (sourceLanguage === targetLanguage) {
+    return {
+      transliteratedText: sourceParagraphs.join('\n\n'),
+      paragraphs: sourceParagraphs,
+      sourceLanguage,
+      targetLanguage
+    };
+  }
   const cacheKey = `tl:${sourceLanguage}:${targetLanguage}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
   const cached = await cacheGetJson(cacheKey);
-  if (cached?.transliteratedText) return {...cached, cached: true};
+  if (cached?.transliteratedText) {
+    const paragraphs = Array.isArray(cached.paragraphs) && cached.paragraphs.length
+      ? cached.paragraphs
+      : String(cached.transliteratedText).split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    return {...cached, paragraphs, cached: true};
+  }
 
-  const chunks = splitForLimit(text, 900);
-  const parts = await Promise.all(chunks.map(async chunk => {
-    const json = await callSarvam(
-      'transliterate',
-      {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
-      JSON.stringify({
-        input: chunk,
-        source_language_code: sourceLanguage,
-        target_language_code: targetLanguage
-      }),
-      transport
-    );
-    if (typeof json?.transliterated_text !== 'string' || !json.transliterated_text.trim()) {
-      bad(502, 'Sarvam did not return a transliteration. Try again.');
-    }
-    return json.transliterated_text.trim();
-  }));
+  // Build flat work list keyed by paragraph index so long paragraphs rejoin with spaces,
+  // while distinct paragraphs always stay 1:1 aligned.
+  const jobs = sourceParagraphs.flatMap((para, pIdx) =>
+    splitForLimit(para, 900).map((chunk, cIdx) => ({pIdx, cIdx, chunk}))
+  );
+  const outputs = sourceParagraphs.map(() => []);
+  const concurrency = 4;
+  for (let i = 0; i < jobs.length; i += concurrency) {
+    const batch = jobs.slice(i, i + concurrency);
+    await Promise.all(batch.map(async ({pIdx, cIdx, chunk}) => {
+      const json = await callSarvam(
+        'transliterate',
+        {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+        JSON.stringify({
+          input: chunk,
+          source_language_code: sourceLanguage,
+          target_language_code: targetLanguage
+        }),
+        transport
+      );
+      if (typeof json?.transliterated_text !== 'string' || !json.transliterated_text.trim()) {
+        bad(502, 'Sarvam did not return a transliteration. Try again.');
+      }
+      outputs[pIdx][cIdx] = json.transliterated_text.trim();
+    }));
+  }
+  const paragraphs = outputs.map(parts => parts.filter(Boolean).join(' ').trim()).filter(Boolean);
+  if (!paragraphs.length) bad(502, 'Sarvam did not return a transliteration. Try again.');
   const result = {
-    transliteratedText: parts.join('\n\n'),
+    transliteratedText: paragraphs.join('\n\n'),
+    paragraphs,
     sourceLanguage,
     targetLanguage
   };

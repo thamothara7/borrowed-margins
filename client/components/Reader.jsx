@@ -433,6 +433,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const prefetchTimerRef = useRef(null);
   const speakTicketRef = useRef(0);
   const helperTicketRef = useRef(0);
+  const translitTicketRef = useRef(0);
   const lineTrackingEnabled = state.prefs.lineTracking !== false;
 
   const cleanForTranslate = raw => String(raw || '').replace(/\.{3,}/g, ', ').replace(/[ \t]{2,}/g, ' ').trim();
@@ -514,20 +515,37 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     }).then(res => res.ok ? res.json() : null).then(data => {
       if (!active || !data?.languageCode) return;
       setDetectedLang(data.languageCode);
-      if (data.languageCode === 'ta-IN') setTargetLang(curr => curr === 'ta-IN' ? 'en-IN' : curr);
+      if (data.languageCode !== 'en-IN') setTargetLang(curr => curr === data.languageCode ? 'en-IN' : curr);
     }).catch(() => {});
     return () => { active = false; };
   }, [book.id, aiEnabled]);
 
-  async function toggleRomanScript() {
-    if (showRoman) {
-      setShowRoman(false);
-      return;
-    }
+  function showNativeScript() {
+    translitTicketRef.current++;
+    setTransliterating(false);
+    setTranslateError('');
+    setTrackedIndex(null);
+    setShowRoman(false);
+  }
+
+  async function showRomanScript() {
+    if (!canRomanize) return;
     if (transliterations[romanKey]) {
+      translitTicketRef.current++;
+      setTransliterating(false);
+      setTranslateError('');
+      setTrackedIndex(null);
       setShowRoman(true);
       return;
     }
+    const reqKey = romanKey;
+    const reqLang = activeLang;
+    const reqText = cleanForTranslate(activeNativeText);
+    if (!reqText) {
+      setTranslateError('No text available to transliterate.');
+      return;
+    }
+    const ticket = ++translitTicketRef.current;
     setTranslateError('');
     setTransliterating(true);
     try {
@@ -535,21 +553,30 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
         body: JSON.stringify({
-          text: cleanForTranslate(activeNativeText).slice(0, 4000),
-          source: activeLang,
+          text: reqText.slice(0, 4000),
+          source: reqLang,
           target: 'en-IN'
         }),
         signal: AbortSignal.timeout(22000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not transliterate this scene.');
-      const parts = String(data.transliteratedText || '').split(/\n{2,}/).filter(Boolean);
-      setTransliterations(prev => ({...prev, [romanKey]: parts.length ? parts : [data.transliteratedText]}));
-      setShowRoman(true);
+      const fromArray = Array.isArray(data.paragraphs) ? data.paragraphs.map(p => String(p || '').trim()).filter(Boolean) : [];
+      const parts = fromArray.length
+        ? fromArray
+        : String(data.transliteratedText || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+      if (!parts.length) throw Error('No transliterated text returned for this scene.');
+      setTransliterations(prev => ({...prev, [reqKey]: parts}));
+      if (translitTicketRef.current === ticket) {
+        setTrackedIndex(null);
+        setShowRoman(true);
+      }
     } catch (err) {
-      setTranslateError(err.message || 'Transliteration failed.');
+      if (translitTicketRef.current === ticket) {
+        setTranslateError(err.message || 'Transliteration failed.');
+      }
     } finally {
-      setTransliterating(false);
+      if (translitTicketRef.current === ticket) setTransliterating(false);
     }
   }
 
@@ -598,6 +625,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   async function translateCurrentScene(nextLang = targetLang, {stopAudio = true} = {}) {
     const key = `${book.id}:${page}:${nextLang}`;
     setTranslateError('');
+    if (nextLang !== activeLang) showNativeScript();
     if (stopAudio) stopSceneAudio();
     if (translations[key]) {
       setShowTranslated(true);
@@ -631,6 +659,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   async function listenInLanguage(nextLang = targetLang, nextSpeaker = speaker) {
     setSpeakError('');
     setTranslateError('');
+    if (nextLang !== activeLang) showNativeScript();
     if (nextLang !== 'en-IN') {
       const trKey = `${book.id}:${page}:${nextLang}`;
       const audKey = `${book.id}:${page}:${nextLang}:${nextSpeaker}`;
@@ -683,7 +712,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     if (showTranslated && !translations[`${book.id}:${page}:en-IN`]) {
       setShowTranslated(false);
     }
-    setShowRoman(false);
+    showNativeScript();
     const enText = translations[`${book.id}:${page}:en-IN`]?.join('\n\n') || book.scenes[page].join('\n\n');
     await speakCurrentScene(nextSpeaker, 'en-IN', enText);
   }
@@ -762,6 +791,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   useEffect(() => {
     clearTimeout(prefetchTimerRef.current);
     helperTicketRef.current++;
+    translitTicketRef.current++;
+    setTransliterating(false);
     setShowTranslated(false);
     setShowRoman(false);
     setTranslateError('');
@@ -840,7 +871,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
 
   useEffect(() => {
     function update() {
-      if (translatedParagraphs) {
+      if (translatedParagraphs || romanParagraphs) {
         selectionRef.current = null;
         setHasSelection(false);
         return;
@@ -851,7 +882,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     document.addEventListener('selectionchange', update);
     update();
     return () => document.removeEventListener('selectionchange', update);
-  }, [book, page, translatedParagraphs]);
+  }, [book, page, translatedParagraphs, romanParagraphs]);
 
   const entries = state.notes.map((note, index) => ({note, index}));
   const hits = entries.filter(({note}) => note.box === 'open' && note.foundIn === book.id && note.foundOn === page);
@@ -889,6 +920,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                   value={targetLang}
                   disabled={translating || speaking}
                   onChange={lang => {
+                    showNativeScript();
                     setTargetLang(lang);
                     if (activeAudio) {
                       stopSceneAudio();
@@ -902,7 +934,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
               </div>
               <span className="reader-toolbar-divider" aria-hidden="true"/>
               {translatedParagraphs ? (
-                <button type="button" className="reader-tool-btn is-active" onClick={() => { stopSceneAudio(); setShowRoman(false); setShowTranslated(false); }}>
+                <button type="button" className="reader-tool-btn is-active" onClick={() => { stopSceneAudio(); showNativeScript(); setShowTranslated(false); }}>
                   Show original
                 </button>
               ) : (
@@ -911,15 +943,27 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                 </button>
               )}
               {canRomanize && (
-                <button
-                  type="button"
-                  className={`reader-tool-btn ${showRoman ? 'is-active' : ''}`}
-                  disabled={transliterating || translating}
-                  onClick={toggleRomanScript}
-                  title="Toggle phonetic Roman script"
-                >
-                  {transliterating ? 'Converting…' : showRoman ? 'Native' : 'Roman'}
-                </button>
+                <div className="reader-script-toggle" role="group" aria-label="Reading script">
+                  <button
+                    type="button"
+                    className={`reader-script-btn ${!showRoman ? 'is-active' : ''}`}
+                    aria-pressed={!showRoman}
+                    disabled={translating}
+                    onClick={showNativeScript}
+                  >
+                    Native
+                  </button>
+                  <button
+                    type="button"
+                    className={`reader-script-btn ${showRoman ? 'is-active' : ''}`}
+                    aria-pressed={showRoman}
+                    disabled={transliterating || translating}
+                    onClick={() => { if (!showRoman) showRomanScript(); }}
+                    title="Show phonetic Roman script"
+                  >
+                    {transliterating ? 'Converting…' : 'Roman'}
+                  </button>
+                </div>
               )}
               <button
                 type="button"
@@ -965,7 +1009,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
             </button>
           </div>}
         </>}
-        {page === 0 && !translatedParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
+        {page === 0 && !translatedParagraphs && !romanParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
         {romanParagraphs || translatedParagraphs ? (
           <div ref={prose} className={`prose translated-prose ${romanParagraphs ? 'roman-prose' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {(romanParagraphs || translatedParagraphs).map((text, i) => {

@@ -984,6 +984,14 @@ button.reading-record:hover{border-color:var(--green)}
 .paper .pin{opacity:.65}
 .reader-translate-bar{border-radius:10px;background:var(--paper);box-shadow:none}
 .reader-tool-btn,.reader-translate-select .ui-select-trigger{border-radius:7px}
+.reader-script-toggle{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:color-mix(in srgb,var(--line) 55%,transparent);border:1px solid color-mix(in srgb,var(--line) 80%,transparent)}
+.reader-script-btn{height:30px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-family:var(--sans);font-size:.82rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
+.reader-script-btn:hover:not(:disabled):not(.is-active){color:var(--ink)}
+.reader-script-btn.is-active{background:var(--paper);color:var(--green);box-shadow:0 1px 3px rgba(0,0,0,.09)}
+.reader-script-btn:disabled{opacity:.58;cursor:not-allowed}
+.dark .reader-script-toggle{background:rgba(255,255,255,.06);border-color:var(--line)}
+.dark .reader-script-btn.is-active{background:rgba(142,172,255,.16);color:var(--green);box-shadow:none}
+.roman-prose p{font-family:var(--sans);font-style:normal;letter-spacing:.006em}
 .reader-tool-listen,.dark .reader-tool-listen{background:var(--green);color:var(--call)}
 .reader-tool-listen:hover:not(:disabled),.dark .reader-tool-listen:hover:not(:disabled){background:var(--accent);color:var(--call)}
 .reader-toolbar-wrap{margin:0 0 12px}
@@ -998,10 +1006,12 @@ button.reading-record:hover{border-color:var(--green)}
 .sarvam-models .model-name{font-size:.75rem;color:var(--green)}
 .sarvam-panel .sarvam-models :is(small,button,p){grid-column:1/-1;margin:0}
 .sarvam-models button{justify-self:start}
-@media(max-width:520px){
-  .paper .reader-translate-bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;width:100%}
-  .reader-translate-select{min-width:0}
-  .reader-tool-btn{padding-inline:8px}
+@media(max-width:560px){
+  .paper .reader-translate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding:6px}
+  .reader-translate-select{flex:1 1 130px;min-width:0}
+  .reader-toolbar-divider{display:none}
+  .reader-tool-btn{flex:0 0 auto;padding-inline:11px}
+  .reader-script-toggle{flex:0 0 auto}
   #dialog:has(#sender,.sarvam-panel){width:calc(100% - 20px);padding-inline:16px}
 }
 
