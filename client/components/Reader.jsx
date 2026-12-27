@@ -358,6 +358,8 @@ function sentenceAtProgress(indexData, ratio) {
 }
 
 function StyledText({text, pins, marks = [], activeRange = null}) {
+  // Native highlights paint a Range without splitting text or formatting nodes.
+  if(globalThis.CSS?.highlights)activeRange=null;
   const ranges = pins.map(({note}) => [note.anchor.start ?? 0, note.anchor.end ?? text.length]);
   if (!ranges.length && !marks.length && !activeRange) return text;
   const points = [
@@ -610,12 +612,46 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     stopSceneAudio();
   }, [book.id, page]);
 
-  // Smoothly scroll the highlighted sentence into view when tracking advances.
+  // Keep narration highlighting separate from the document's text structure.
   useEffect(() => {
-    if (!activeSentence || !prose.current) return;
-    const mark = prose.current.querySelector('.bm-active-line');
-    mark?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'});
-  }, [activeSentence?.paragraph, activeSentence?.start]);
+    const highlights=globalThis.CSS?.highlights;
+    highlights?.delete('bm-tracking');
+    if(!activeSentence || !prose.current)return;
+    const passage=prose.current.querySelector(`[data-passage="${activeSentence.paragraph}"]`);
+    if(!passage)return;
+    let target=passage;
+    if(highlights && globalThis.Highlight){
+      const walker=document.createTreeWalker(passage,NodeFilter.SHOW_TEXT);
+      const range=document.createRange();
+      let offset=0,startFound=false,node;
+      while((node=walker.nextNode())){
+        const end=offset+node.textContent.length;
+        if(!startFound && activeSentence.start<end){
+          range.setStart(node,activeSentence.start-offset);
+          startFound=true;
+        }
+        if(startFound && activeSentence.end<=end){
+          range.setEnd(node,activeSentence.end-offset);
+          highlights.set('bm-tracking',new Highlight(range));
+          break;
+        }
+        offset=end;
+      }
+      const rect=range.getBoundingClientRect();
+      // Scroll only when the sentence has actually left the reading viewport.
+      if(rect.top<90 || rect.bottom>innerHeight-50){
+        window.scrollBy({top:rect.top<90?rect.top-100:rect.bottom-innerHeight+60,
+          behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      }
+      return ()=>highlights.delete('bm-tracking');
+    }else{
+      target=passage.querySelector('.bm-active-line')||passage;
+      const rect=target.getBoundingClientRect();
+      if(rect.top>=90 && rect.bottom<=innerHeight-50)return;
+    }
+    target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    return ()=>highlights?.delete('bm-tracking');
+  }, [activeSentence, showTranslated, targetLang]);
 
   // Optional keyboard line tracker: ArrowDown / ArrowUp steps sentence-by-sentence when enabled.
   useEffect(() => {
@@ -762,7 +798,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
           <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {translatedParagraphs.map((text, i) => {
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
-              return <div key={i} className="passage"><p><StyledText text={text} pins={[]} activeRange={activeRange}/></p></div>;
+              return <div key={i} className="passage"><p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p></div>;
             })}
           </div>
         ) : (
