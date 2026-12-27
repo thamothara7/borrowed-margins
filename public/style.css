@@ -173,7 +173,9 @@ blockquote{font:italic 1.12rem/1.62 var(--serif);padding:4px 0 4px 18px;border-l
 nav{align-items:stretch}
 #timer{font-variant-numeric:tabular-nums}
 dialog[aria-labelledby]{overscroll-behavior:contain}
-.passage-help{color:var(--muted);font-size:.9rem;margin:-14px 0 22px}
+.passage-help{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin:4px 0 26px;padding:7px 12px;border:1px solid color-mix(in srgb,var(--line) 90%,transparent);border-radius:8px;background:color-mix(in srgb,var(--green) 5%,var(--paper));color:var(--muted);font-family:var(--sans);font-size:.82rem;font-weight:500;line-height:1.4;letter-spacing:-.005em}
+.passage-help svg{flex-shrink:0;color:var(--green);opacity:.85}
+.dark .passage-help{background:rgba(142,172,255,.07);border-color:color-mix(in srgb,var(--green) 20%,var(--line))}
 .passage-notes{display:flex;flex-wrap:wrap;gap:0 1rem;margin:.25rem 0 0}
 .prose mark{background:#f6e2a9;color:inherit;border-radius:3px}
 .prose mark.bm-active-line{background:#f7e4b2;color:inherit;border-radius:4px;padding:0;margin:0;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .22s ease,box-shadow .22s ease;box-shadow:0 0 0 1px rgba(184,68,34,.08)}
@@ -1005,7 +1007,7 @@ button.reading-record:hover{border-color:var(--green)}
 .roman-prose p{font-family:var(--sans);font-style:normal;letter-spacing:.006em}
 .reader-tool-listen,.dark .reader-tool-listen{background:var(--green);color:var(--call)}
 .reader-tool-listen:hover:not(:disabled),.dark .reader-tool-listen:hover:not(:disabled){background:var(--accent);color:var(--call)}
-.reader-toolbar-wrap{margin:0 0 12px}
+.reader-toolbar-wrap{margin:0 0 14px}
 #dialog:has(#sender,.sarvam-panel){padding:0 22px 18px;border-radius:16px;max-height:min(88dvh,780px);overscroll-behavior:contain}
 #dialog:has(#sender,.sarvam-panel) .top{position:sticky;top:0;z-index:2;background:var(--paper);padding:14px 0 10px;border-bottom:1px solid var(--line)}
 #dialog:has(#sender,.sarvam-panel) :is(.primary,.outline){border-radius:9px}

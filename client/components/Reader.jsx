@@ -1613,7 +1613,12 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             </div>
           </div>}
         </>}
-        {page === 0 && !translatedParagraphs && !romanParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
+        {page === 0 && !translatedParagraphs && !romanParagraphs && (
+          <p className="passage-help">
+            <Icon name="mark" size={14}/>
+            <span>Select text to add a note, or bookmark a whole paragraph.</span>
+          </p>
+        )}
         {(translating || transliterating) && (
           <Skeleton lines={3} label={transliterating ? 'Converting script…' : 'Translating scene…'} className="reader-skeleton"/>
         )}
