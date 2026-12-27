@@ -402,7 +402,7 @@ function compose(anchor=null,replyTo=null){
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
-  <label for="body">Message or transcript</label><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…">${safe(defaultBody)}</textarea>
+  <div class="between body-label-row"><label for="body">Message or transcript</label>${ai?`<button type="button" class="textbtn dictate-btn" id="dictate-btn" data-a="dictate">${ico('mic',15)}Dictate</button>`:''}</div><textarea id="body" rows="3" maxlength="650" placeholder="Remember that day when…">${safe(defaultBody)}</textarea>
   ${defaultBody?`<small class="muted">Draft auto-restored from your last session.</small>`:''}
   ${ai?`<details class="note-tools"><summary>Transcription and translation</summary><div class="sarvam-translate-box"><select id="target-lang" aria-label="Target language">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${btn('transcribe',ico('sound',16)+'Transcribe','outline')}${btn('translatevoice','Translate voice','outline')}${btn('translatetext','Translate text','outline')}${!anchor&&!replyTo?btn('suggest','Suggest moment','outline'):''}</div></div></details>`:''}
   ${anchor?`<label>Pinned passage</label><blockquote class="pinned-quote">${safe(anchor.line)}</blockquote>`:replyTo?'':`<label for="moment">When should it open?</label><select id="moment">${themeOptions()}</select><small>Works across stories. To pin one paragraph, tap its bookmark while reading.</small>`}
@@ -450,6 +450,46 @@ async function useClip(file,auto=false,ticket=recSession){
     $('#micinfo').textContent=`${durationSec}s clip ready. Listen before sealing.`;
     $('#warning').textContent='';
   }finally{URL.revokeObjectURL(url)}
+}
+
+let dictateRec=null;
+async function dictateIntoBody(button){
+  if(dictateRec?.state==='recording'){dictateRec.stop();return;}
+  if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){
+    warn('Voice dictation is unavailable in this browser. Type your note instead.');return;
+  }
+  const bodyEl=$('#body');if(!bodyEl)return;
+  const ticket=recSession;
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+  catch{warn('Allow microphone access to dictate into your note.');return;}
+  const chunks=[];
+  const rec=new MediaRecorder(stream);
+  dictateRec=rec;
+  const timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},18000);
+  if(button){button.innerHTML=ico('stop',14)+'Stop dictating';button.classList.add('is-recording');}
+  rec.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
+  rec.onstop=async()=>{
+    clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());dictateRec=null;
+    if(button){button.classList.remove('is-recording');button.disabled=true;button.textContent='Transcribing…';}
+    try{
+      const type=(rec.mimeType||'audio/webm').split(';')[0].toLowerCase();
+      const blob=new Blob(chunks,{type});
+      if(!blob.size||ticket!==recSession)return;
+      const res=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':type,'X-BM-Request':'1','X-BM-Mode':'codemix'},body:blob,signal:AbortSignal.timeout(22000)});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok)throw Error(data.error||'Could not transcribe dictation.');
+      const text=String(data.transcript||'').trim();
+      if(text&&$('#body')){
+        const cur=$('#body').value.trim();
+        $('#body').value=(cur?cur+' ':'')+text;
+        $('#body').value=$('#body').value.slice(0,650);
+        $('#body').dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }catch(err){if(ticket===recSession)warn(err.message||'Dictation failed.');}
+    finally{if(button&&document.body.contains(button)){button.disabled=false;button.innerHTML=ico('mic',15)+'Dictate';}}
+  };
+  rec.start();
 }
 
 async function record(){
@@ -963,6 +1003,7 @@ async function action(a,v,el){
     case 'theme':state.prefs={...state.prefs,night:!state.prefs.night};save();render();break;
     case 'sarvam':openSarvam();break;
     case 'record':await record();break;
+    case 'dictate':await dictateIntoBody(el);break;
     case 'stop':if(recorder?.state==='recording')recorder.stop();break;
     case 'upload':$('#audiofile').click();break;
     case 'discard':resetClip();break;

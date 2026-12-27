@@ -741,5 +741,30 @@ test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache 
     sarvam('/api/align-words', Buffer.from('bad'), 'text/plain', 'k', mockTransport),
     e => e.status === 415
   );
+
+  // Spoiler-free Ask the book (/api/ask) with caching + validation
+  let askCalls = 0;
+  const askPayload = Buffer.from(JSON.stringify({
+    question: 'Why did Rani move her bag?',
+    excerpt: 'When I had nowhere to sit, Rani moved her bag and made room for me on the bench.',
+    language: 'en-IN',
+    bookTitle: 'The Window Seat'
+  }));
+  const a1 = await sarvam('/api/ask', askPayload, 'application/json', 'k', async (url, options) => {
+    askCalls++;
+    assert.equal(url, 'https://api.sarvam.ai/v2/chat/completions');
+    const body = JSON.parse(options.body);
+    assert(body.messages[0].content.includes('ONLY the provided story excerpt'));
+    return Response.json({choices: [{message: {content: 'Rani moved her bag so you would have somewhere to sit on the bench.'}}]});
+  });
+  assert(a1.answer.includes('Rani'));
+  assert.equal(askCalls, 1);
+  const a2 = await sarvam('/api/ask', askPayload, 'application/json', 'k', async () => { askCalls++; return Response.json({}); });
+  assert.equal(a2.cached, true);
+  assert.equal(askCalls, 1);
+  await assert.rejects(
+    sarvam('/api/ask', Buffer.from(JSON.stringify({question: '', excerpt: 'text'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
   await closeCache();
 });

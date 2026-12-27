@@ -591,6 +591,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [narrateIdx, setNarrateIdx] = useState(null);
   const [recap, setRecap] = useState(null);
   const [recapLoading, setRecapLoading] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [askInput, setAskInput] = useState('');
+  const [askResult, setAskResult] = useState(null);
+  const [askLoading, setAskLoading] = useState(false);
+  const [askRecording, setAskRecording] = useState(false);
+  const [askError, setAskError] = useState('');
+  const askRecorderRef = useRef(null);
   const [helper, setHelper] = useState(null);
   const [trackedIndex, setTrackedIndex] = useState(null);
   const [trackedWord, setTrackedWord] = useState(null);
@@ -932,6 +939,95 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     await playParagraph(0, {nextSpeaker, nextStyle, nextLang, paragraphs});
   }
 
+  async function submitAskQuestion(questionText) {
+    const q = String(questionText || askInput).trim();
+    if (!q || askLoading) return;
+    setAskError('');
+    setAskLoading(true);
+    try {
+      const excerpt = book.scenes.slice(0, page + 1).flat().join('\n\n').slice(-5500).trim();
+      const response = await fetch('/api/ask', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({question: q.slice(0, 400), excerpt, language: activeLang, bookTitle: book.title}),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not answer that question.');
+      setAskResult({question: q, answer: data.answer, lang: data.languageCode || activeLang, audio: null, audioLoading: false});
+      setAskInput('');
+    } catch (err) {
+      setAskError(err.message || 'Could not answer that question.');
+    } finally {
+      setAskLoading(false);
+    }
+  }
+
+  async function toggleAskVoice() {
+    if (askRecording) {
+      askRecorderRef.current?.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setAskError('Voice dictation is unavailable in this browser. Type your question instead.');
+      return;
+    }
+    setAskError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      const chunks = [];
+      const rec = new MediaRecorder(stream);
+      askRecorderRef.current = rec;
+      const timer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 15000);
+      rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+      rec.onstop = async () => {
+        clearTimeout(timer);
+        stream.getTracks().forEach(t => t.stop());
+        askRecorderRef.current = null;
+        setAskRecording(false);
+        const type = (rec.mimeType || 'audio/webm').split(';')[0].toLowerCase();
+        const blob = new Blob(chunks, {type});
+        if (!blob.size) return;
+        setAskLoading(true);
+        try {
+          const res = await fetch('/api/transcribe', {
+            method: 'POST',
+            headers: {'Content-Type': type, 'X-BM-Request': '1', 'X-BM-Mode': 'codemix'},
+            body: blob,
+            signal: AbortSignal.timeout(22000)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw Error(data.error || 'Could not transcribe your question.');
+          const spokenQ = String(data.transcript || '').trim();
+          if (!spokenQ) throw Error('No clear speech detected. Try again or type your question.');
+          setAskInput(spokenQ);
+          setAskLoading(false);
+          await submitAskQuestion(spokenQ);
+        } catch (err) {
+          setAskError(err.message || 'Voice dictation failed.');
+          setAskLoading(false);
+        }
+      };
+      rec.start();
+      setAskRecording(true);
+    } catch {
+      setAskError('Allow microphone access to ask by voice, or type your question.');
+    }
+  }
+
+  async function listenAskAnswer() {
+    if (!askResult?.answer || askResult.audioLoading) return;
+    setAskResult(curr => curr ? {...curr, audioLoading: true} : curr);
+    try {
+      const key = `ask:${book.id}:${page}:${askResult.lang}:${speaker}:${narrationStyle}:${askResult.question.slice(0, 60)}`;
+      const url = await fetchParagraphAudio(askResult.answer, askResult.lang, speaker, narrationStyle, key);
+      setAskResult(curr => curr ? {...curr, audio: url, audioLoading: false} : curr);
+    } catch (err) {
+      setAskError(err.message || 'Could not play answer audio.');
+      setAskResult(curr => curr ? {...curr, audioLoading: false} : curr);
+    }
+  }
+
   async function openStoryRecap() {
     if (recapLoading || page < 1) return;
     setRecapLoading(true);
@@ -1133,6 +1229,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     setTranslateError('');
     setHelper(null);
     setRecap(null);
+    setAskError('');
+    if (askRecorderRef.current?.state === 'recording') askRecorderRef.current.stop();
     setTrackedIndex(null);
     stopSceneAudio();
     return () => clearTimeout(prefetchTimerRef.current);
@@ -1333,11 +1431,62 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                   {recapLoading ? 'Recapping…' : 'Catch me up'}
                 </button>
               )}
+              <button
+                type="button"
+                className={`reader-tool-btn ${askOpen ? 'is-active' : ''}`}
+                onClick={() => { setAskOpen(o => !o); setAskError(''); }}
+                title="Ask a spoiler-free question by voice or text"
+              >
+                Ask
+              </button>
             </div>
             {(translateError || speakError) && (
               <small className="error reader-toolbar-error" role="alert">{translateError || speakError}</small>
             )}
           </div>
+          {askOpen && <div className="ask-card" role="region" aria-label="Ask the book">
+            <div className="between">
+              <span className="selection-helper-eyebrow">Spoiler-free · Scenes 1–{page + 1}</span>
+              <button type="button" className="icon selection-helper-close" aria-label="Close Ask the book"
+                onClick={() => { if (askRecorderRef.current?.state === 'recording') askRecorderRef.current.stop(); setAskOpen(false); }}>
+                <Icon name="close" size={16}/>
+              </button>
+            </div>
+            <form className="ask-form" onSubmit={e => { e.preventDefault(); submitAskQuestion(); }}>
+              <input
+                type="text"
+                maxLength={400}
+                placeholder="Ask about a character or line so far…"
+                value={askInput}
+                disabled={askLoading || askRecording}
+                onChange={e => setAskInput(e.target.value)}
+              />
+              <button
+                type="button"
+                className={`outline ask-mic ${askRecording ? 'is-recording' : ''}`}
+                disabled={askLoading}
+                onClick={toggleAskVoice}
+                aria-label={askRecording ? 'Stop dictating question' : 'Ask by voice'}
+                title={askRecording ? 'Stop & send' : 'Dictate question'}
+              >
+                <Icon name={askRecording ? 'stop' : 'mic'} size={16}/>
+              </button>
+              <button type="submit" className="primary" disabled={askLoading || askRecording || !askInput.trim()}>
+                {askLoading ? 'Thinking…' : 'Ask'}
+              </button>
+            </form>
+            {askRecording && <small className="muted" role="status">Listening… tap Stop when finished speaking.</small>}
+            {askError && <small className="error" role="alert">{askError}</small>}
+            {askResult && <div className="ask-answer">
+              <small className="ask-question">“{askResult.question}”</small>
+              <p>{askResult.answer}</p>
+              {askResult.audio
+                ? <AudioPlayer src={askResult.audio} autoPlay label="Answer audio"/>
+                : <button type="button" className="outline" disabled={askResult.audioLoading} onClick={listenAskAnswer}>
+                  <Icon name="sound" size={14}/>{askResult.audioLoading ? 'Loading voice…' : 'Listen to answer'}
+                </button>}
+            </div>}
+          </div>}
           {recap && <div className="recap-card" role="status" aria-label="Story recap">
             <div className="between">
               <span className="selection-helper-eyebrow">Story so far · Scenes 1–{page + 1}</span>

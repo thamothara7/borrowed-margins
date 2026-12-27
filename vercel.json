@@ -22,7 +22,8 @@
     {"source": "/api/ocr/parse", "destination": "/api/sarvam?op=ocr-parse"},
     {"source": "/api/ocr/status", "destination": "/api/sarvam?op=ocr-status"},
     {"source": "/api/recap", "destination": "/api/sarvam?op=recap"},
-    {"source": "/api/align-words", "destination": "/api/sarvam?op=align-words"}
+    {"source": "/api/align-words", "destination": "/api/sarvam?op=align-words"},
+    {"source": "/api/ask", "destination": "/api/sarvam?op=ask"}
   ],
   "headers": [
     {

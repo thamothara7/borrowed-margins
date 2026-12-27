@@ -60,6 +60,8 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `POST /api/voices/list` · `/create` · `/delete` · `/clone` | `1.5 MB` ref clip / `16 KB` JSON (≤ 1,000 chars) | `/voices`, `/voices/create`, `/voices/delete/:id`, `/voices/clone` | Saved custom voices (Beta) & cached 24 kHz MP3 narration (1 h TTL) |
 | `POST /api/ocr/parse` · `/status` | `4 MB` PDF/PNG/JPEG/WebP / `1 KB` JSON | `/doc-ai/v1/job/parse`, `/status`, `/results` | Async Sarvam Vision OCR → Markdown text for book import |
 | `POST /api/recap` | `16 KB` JSON (≤ 6,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free story recap) | `{recap, languageCode}` · 24 h cache |
+| `POST /api/ask` | `16 KB` JSON (≤ 400 q / 6,000 excerpt) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free book Q&A) | `{answer, languageCode}` · 24 h cache |
+| `POST /api/align-words` | `1.5 MB` audio | `/speech-to-text` (`saaras:v4`, `verbatim`, `timestamp_granularity="word"`) | `{words: [{text, start, end}], languageCode}` · 1 h cache |
 | `POST /api/explain` | `16 KB` JSON (≤ 1,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free 2–3 sentences) | `{explanation, languageCode}` · 24 h cache |
 | `POST /api/theme` | `8 KB` JSON (≤ 650 note / 1,250 scene) | `/v2/chat/completions` (`sarvam-105b`, strict JSON schema) | `{match: {theme, quote} \| null}` — quote verified verbatim on both server & client |
 | `POST /api/sarvam/check/:model` | Empty body (local author server only) | Built-in demo clip/scene for `saaras` or `105b` | Connection health check |
@@ -105,7 +107,7 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 
 | Scope | Endpoints | Limit | Key |
 | --- | --- | --- | --- |
-| `sarvam` | `/api/transcribe`, `/api/translate`, `/api/speak`, `/api/translate-and-speak`, `/api/detect-language`, `/api/transliterate`, `/api/voices/*`, `/api/ocr/*`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
+| `sarvam` | `/api/transcribe`, `/api/align-words`, `/api/translate`, `/api/speak`, `/api/translate-and-speak`, `/api/detect-language`, `/api/transliterate`, `/api/voices/*`, `/api/ocr/*`, `/api/ask`, `/api/recap`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
 | `sarvam-check` | `/api/sarvam/check/*` | 6 / 60 s | Client IP |
 | `share-create` | `POST /api/shares` | 10 / 60 s | Client IP |
 | `share-read` | `GET /api/shares/:id` | 60 / 60 s | Client IP |

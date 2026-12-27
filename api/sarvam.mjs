@@ -93,6 +93,11 @@ export const SARVAM_ROUTES = {
     tooLargeMessage: 'Excerpt is too large to recap.',
     fallbackError: 'Story recap is unavailable right now.'
   }),
+  ask: createSarvamHandler('/api/ask', {
+    maxBytes: 16384,
+    tooLargeMessage: 'Question or excerpt is too large.',
+    fallbackError: 'Could not answer that question right now.'
+  }),
   'align-words': createSarvamHandler('/api/align-words', {
     maxBytes: maxAudio,
     tooLargeMessage: 'Audio clip is too large for word alignment.',

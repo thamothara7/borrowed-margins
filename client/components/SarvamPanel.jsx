@@ -10,16 +10,16 @@ import {AnimatedContent} from './reactbits/AnimatedContent.jsx';
 const models = [
   {
     id: 'saaras',
-    label: 'Transcribe a recording', model: 'Saaras v4',
-    where: 'Turn a voice capsule into text or translate its audio.'
+    label: 'Transcribe, dictate & align words', model: 'Saaras v4',
+    where: 'Transcribe voice capsules, dictate notes and questions, and power exact word-by-word highlight timestamps.'
   },
   {
     id: 'mayura', label: 'Translate a passage', model: 'Mayura v1',
-    where: 'Translate scenes, notes and transcripts across 11 Indian languages.'
+    where: 'Parallel paragraph translation across 11 Indian languages with IndexedDB caching.'
   },
   {
     id: 'bulbul', label: 'Listen to a scene', model: 'Bulbul v3',
-    where: 'Hear the original passage or its translation read aloud.'
+    where: '24 kHz paragraph-by-paragraph narration with 10 voices and Storyteller, Calm, and Dramatic presets.'
   },
   {
     id: 'lid', label: 'Detect book language', model: 'Language ID',
@@ -38,8 +38,8 @@ const models = [
     where: 'Turn photographed pages and scanned PDFs into readable Markdown books during import.'
   },
   {
-    id: '105b', label: 'Understand a passage', model: 'Sarvam 105B',
-    where: 'Explain selected lines or match a memory to a story theme.'
+    id: '105b', label: 'Ask, recap & understand', model: 'Sarvam 105B',
+    where: 'Spoiler-free Ask the book (voice or text), Catch me up recaps, passage explanations, and theme matching.'
   }
 ];
 
