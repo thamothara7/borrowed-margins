@@ -580,3 +580,102 @@ test('Sarvam /api/detect-language and /api/transliterate chunk text, cache resul
   );
   await closeCache();
 });
+
+test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache audio, and parse job results', async () => {
+  let cloneCalls = 0;
+  let ocrStatusCalls = 0;
+  const voiceId = 'svc-12345678-1234-1234-1234-1234567890ab';
+  const fakeMp3 = Buffer.from('fake-mp3-audio').toString('base64');
+
+  const mockTransport = async (url, options = {}) => {
+    if (url === 'https://api.sarvam.ai/voices' && options.method === 'GET') {
+      return Response.json({data: [{id: voiceId, name: 'Amma', language: 'ta-IN', status: 'active'}]});
+    }
+    if (url === 'https://api.sarvam.ai/voices/create' && options.method === 'POST') {
+      assert(options.body instanceof FormData);
+      assert.equal(options.body.get('name'), 'Amma');
+      assert.equal(options.body.get('language'), 'ta-IN');
+      return Response.json({status: 'success', data: {id: voiceId, name: 'Amma', language: 'ta-IN', status: 'active'}});
+    }
+    if (url === 'https://api.sarvam.ai/voices/clone' && options.method === 'POST') {
+      cloneCalls++;
+      const body = JSON.parse(options.body);
+      assert.equal(body.voice_id, voiceId);
+      assert.equal(body.output_audio_codec, 'mp3');
+      assert.equal(body.speech_sample_rate, 16000);
+      return Response.json({audios: [fakeMp3]});
+    }
+    if (url === `https://api.sarvam.ai/voices/delete/${voiceId}` && options.method === 'DELETE') {
+      return new Response(null, {status: 204});
+    }
+    if (url === 'https://api.sarvam.ai/doc-ai/v1/job/parse' && options.method === 'POST') {
+      assert(options.body instanceof FormData);
+      assert.equal(options.body.get('output_format'), 'md');
+      assert.equal(options.body.get('content_type'), 'handwritten');
+      return Response.json({job_id: 'job_abc12345', status: 'pending'});
+    }
+    if (url === 'https://api.sarvam.ai/doc-ai/v1/job/job_abc12345/status' && options.method === 'GET') {
+      ocrStatusCalls++;
+      return Response.json({job_id: 'job_abc12345', status: ocrStatusCalls === 1 ? 'running' : 'completed', usage: {pages_total: 2, pages_processed: ocrStatusCalls}});
+    }
+    if (url === 'https://api.sarvam.ai/doc-ai/v1/job/job_abc12345/results' && options.method === 'GET') {
+      return Response.json({pages: [{blocks: [{text: '# Chapter One'}, {text: 'Scanned Tamil prose.'}]}]});
+    }
+    throw Error('Unexpected URL ' + url);
+  };
+
+  // Voice list, create, clone (cached), delete
+  const listed = await sarvam('/api/voices/list', Buffer.from('{}'), 'application/json', 'k', mockTransport);
+  assert.equal(listed.voices.length, 1);
+  assert.equal(listed.voices[0].id, voiceId);
+
+  const created = await sarvam('/api/voices/create', Buffer.from('wav-bytes'), 'audio/wav', 'k', mockTransport, {name: 'Amma', language: 'ta-IN'});
+  assert.equal(created.voice.name, 'Amma');
+
+  const clonePayload = Buffer.from(JSON.stringify({text: 'Hello from a custom voice.', voiceId, language: 'ta-IN'}));
+  const c1 = await sarvam('/api/voices/clone', clonePayload, 'application/json', 'k', mockTransport);
+  assert.equal(c1.mime, 'audio/mpeg');
+  assert(c1.audio.startsWith('data:audio/mpeg;base64,'));
+  assert.equal(cloneCalls, 1);
+  const c2 = await sarvam('/api/voices/clone', clonePayload, 'application/json', 'k', mockTransport);
+  assert.equal(c2.cached, true);
+  assert.equal(cloneCalls, 1);
+
+  const deleted = await sarvam('/api/voices/delete', Buffer.from(JSON.stringify({voiceId})), 'application/json', 'k', mockTransport);
+  assert.equal(deleted.deleted, true);
+
+  await assert.rejects(
+    sarvam('/api/voices/delete', Buffer.from(JSON.stringify({voiceId: '../bad'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+
+  // Vision OCR start, poll running, poll completed -> auto fetch results
+  const started = await sarvam('/api/ocr/parse', Buffer.from('png-bytes'), 'image/png', 'k', mockTransport, {
+    filename: 'page1.png', language: 'ta-IN', contentType: 'handwritten'
+  });
+  assert.equal(started.jobId, 'job_abc12345');
+
+  const running = await sarvam('/api/ocr/status', Buffer.from(JSON.stringify({jobId: 'job_abc12345'})), 'application/json', 'k', mockTransport);
+  assert.equal(running.status, 'running');
+  assert.equal(running.text, '');
+
+  const done = await sarvam('/api/ocr/status', Buffer.from(JSON.stringify({jobId: 'job_abc12345'})), 'application/json', 'k', mockTransport);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.text, '# Chapter One\n\nScanned Tamil prose.');
+
+  await assert.rejects(
+    sarvam('/api/ocr/parse', Buffer.from('bad'), 'text/plain', 'k', mockTransport),
+    e => e.status === 415
+  );
+  await assert.rejects(
+    sarvam('/api/ocr/status', Buffer.from(JSON.stringify({jobId: '../evil'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+
+  // Beta access 403 surfaces clean message without leaking key
+  await assert.rejects(
+    sarvam('/api/voices/list', Buffer.from('{}'), 'application/json', 'secret-key', async () => new Response('secret-key', {status: 403})),
+    e => e.status === 403 && /beta access/i.test(e.message) && !e.message.includes('secret-key')
+  );
+  await closeCache();
+});

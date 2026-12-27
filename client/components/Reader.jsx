@@ -423,6 +423,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
   const [speaker, setSpeaker] = useState('shubh');
+  const [customVoices, setCustomVoices] = useState([]);
   const [speaking, setSpeaking] = useState(false);
   const [speakError, setSpeakError] = useState('');
   const [activeAudio, setActiveAudio] = useState(null);
@@ -437,6 +438,30 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const lineTrackingEnabled = state.prefs.lineTracking !== false;
 
   const cleanForTranslate = raw => String(raw || '').replace(/\.{3,}/g, ', ').replace(/[ \t]{2,}/g, ' ').trim();
+  const isCustomVoice = id => typeof id === 'string' && id.startsWith('svc-');
+  const trimForClone = text => {
+    const clean = String(text || '').trim();
+    if (clean.length <= 980) return clean;
+    const cut = clean.slice(0, 980).search(/[.!?।]\s+\S*$/u);
+    if (cut > 400) return clean.slice(0, cut + 1).trim();
+    const space = clean.slice(0, 980).search(/\s+\S*$/u);
+    return clean.slice(0, space > 400 ? space : 980).trim();
+  };
+
+  useEffect(() => {
+    if (!aiEnabled) return;
+    let active = true;
+    fetch('/api/voices/list', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+      body: '{}',
+      signal: AbortSignal.timeout(9000)
+    }).then(res => res.ok ? res.json() : null).then(data => {
+      if (!active || !Array.isArray(data?.voices)) return;
+      setCustomVoices(data.voices);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [aiEnabled]);
 
   function schedulePrefetchNext(nextLang, nextSpeaker, withAudio = false) {
     clearTimeout(prefetchTimerRef.current);
@@ -599,11 +624,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     const ticket = ++speakTicketRef.current;
     setSpeaking(true);
     try {
-      const response = await fetch('/api/speak', {
+      const custom = isCustomVoice(nextSpeaker);
+      const response = await fetch(custom ? '/api/voices/clone' : '/api/speak', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-        body: JSON.stringify({text: nextText.slice(0, 2500), language: nextLang, speaker: nextSpeaker}),
-        signal: AbortSignal.timeout(24000)
+        body: JSON.stringify(custom
+          ? {text: trimForClone(nextText), voiceId: nextSpeaker, language: nextLang}
+          : {text: nextText.slice(0, 2500), language: nextLang, speaker: nextSpeaker}),
+        signal: AbortSignal.timeout(26000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not generate audio for this scene.');
@@ -671,9 +699,11 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
         schedulePrefetchNext(nextLang, nextSpeaker, true);
         return;
       }
-      if (existingTr) {
+      if (existingTr || isCustomVoice(nextSpeaker)) {
+        const spoken = existingTr || await translateCurrentScene(nextLang, {stopAudio: false});
+        if (!spoken) return;
         setShowTranslated(true);
-        await speakCurrentScene(nextSpeaker, nextLang, existingTr.join('\n\n'));
+        await speakCurrentScene(nextSpeaker, nextLang, spoken.join('\n\n'));
         return;
       }
       // Single round-trip: translate + synthesize in one warm server invocation.
@@ -1001,7 +1031,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
                   setSpeaker(nextSpeaker);
                   speakCurrentScene(nextSpeaker, spokenLang, spokenText);
                 }}
-                options={SARVAM_VOICES.map(v => ({value: v.id, label: v.label}))}
+                options={[
+                  ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
+                  ...customVoices.map(v => ({value: v.id, label: `${v.name} (Custom)`}))
+                ]}
               />
             </div>
             <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>

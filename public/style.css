@@ -1006,7 +1006,23 @@ button.reading-record:hover{border-color:var(--green)}
 .sarvam-models .model-name{font-size:.75rem;color:var(--green)}
 .sarvam-panel .sarvam-models :is(small,button,p){grid-column:1/-1;margin:0}
 .sarvam-models button{justify-self:start}
+.voice-manager{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.voice-manager summary{cursor:pointer;font-weight:600;color:var(--green);font-size:.94rem}
+.voice-manager-body{display:grid;gap:12px;margin-top:10px}
+.voice-create-form{display:grid;gap:10px}
+.voice-form-row,.ocr-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.voice-form-row label,.ocr-options label{display:block;font-size:.82rem;font-weight:600;color:var(--muted);margin-bottom:4px}
+.voice-form-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
+.voice-form-actions input[type=file]{max-width:100%;font-size:.84rem}
+.voice-list-head{display:flex;align-items:center;justify-content:space-between;font-size:.84rem;font-weight:600;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+.voice-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.voice-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.voice-item strong{display:block;font-size:.92rem}
+.voice-item small{color:var(--muted);font-size:.8rem}
+.ocr-checkbox{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--ink);cursor:pointer}
+.ocr-checkbox input{width:auto;margin:0}
 @media(max-width:560px){
+  .voice-form-row,.ocr-options{grid-template-columns:1fr}
   .paper .reader-translate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding:6px}
   .reader-translate-select{flex:1 1 130px;min-width:0}
   .reader-toolbar-divider{display:none}

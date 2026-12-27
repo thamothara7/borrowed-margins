@@ -653,6 +653,7 @@ function discover(){
 
 function newBook(){
   shareView('Import book', ImportModal, {
+    aiEnabled: ai,
     onImportBook: ({title, text, author, thumbnail, sourceFormat, precomputed}) => {
       addBook(title, text, author, thumbnail, sourceFormat, precomputed);
     },

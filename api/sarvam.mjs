@@ -48,6 +48,45 @@ export const SARVAM_ROUTES = {
     maxBytes: 8192,
     tooLargeMessage: 'Text is too large.',
     fallbackError: 'Theme suggestion unavailable right now.'
+  }),
+  'voices-list': createSarvamHandler('/api/voices/list', {
+    maxBytes: 1024,
+    tooLargeMessage: 'Request body is too large.',
+    fallbackError: 'Custom voices are unavailable right now.'
+  }),
+  'voices-create': createSarvamHandler('/api/voices/create', {
+    maxBytes: maxAudio,
+    tooLargeMessage: 'Reference clip is too large (max 1.5 MB).',
+    fallbackError: 'Could not create custom voice right now.',
+    readOptions: request => ({
+      name: request.headers.get('x-bm-name') || '',
+      language: request.headers.get('x-bm-language') || 'en-IN'
+    })
+  }),
+  'voices-delete': createSarvamHandler('/api/voices/delete', {
+    maxBytes: 1024,
+    tooLargeMessage: 'Request body is too large.',
+    fallbackError: 'Could not delete custom voice right now.'
+  }),
+  'voices-clone': createSarvamHandler('/api/voices/clone', {
+    maxBytes: 16384,
+    tooLargeMessage: 'Text is too large for custom voice narration.',
+    fallbackError: 'Custom voice narration is unavailable right now.'
+  }),
+  'ocr-parse': createSarvamHandler('/api/ocr/parse', {
+    maxBytes: 4_000_000,
+    tooLargeMessage: 'Scanned document is too large (max 4 MB).',
+    fallbackError: 'Sarvam Vision OCR is unavailable right now.',
+    readOptions: request => ({
+      filename: request.headers.get('x-bm-filename') || 'scan',
+      language: request.headers.get('x-bm-language') || 'indic',
+      contentType: request.headers.get('x-bm-content-type') || 'printed'
+    })
+  }),
+  'ocr-status': createSarvamHandler('/api/ocr/status', {
+    maxBytes: 1024,
+    tooLargeMessage: 'Request body is too large.',
+    fallbackError: 'Could not check OCR status right now.'
   })
 };
 
@@ -55,6 +94,8 @@ function resolveOp(request) {
   const url = new URL(request.url);
   const queryOp = url.searchParams.get('op');
   if (queryOp) return queryOp;
+  const nested = /^\/api\/(voices|ocr)\/([a-z-]+)\/?$/.exec(url.pathname);
+  if (nested) return `${nested[1]}-${nested[2]}`;
   const match = /^\/api\/([a-z-]+)\/?$/.exec(url.pathname);
   return match?.[1] || '';
 }

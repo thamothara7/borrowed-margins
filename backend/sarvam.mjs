@@ -58,22 +58,253 @@ export function cleanTextForSpeech(text = '') {
     .trim();
 }
 
-async function callSarvam(endpoint, headers, body, transport) {
+const VOICE_ID_RE = /^svc-[a-zA-Z0-9-]{4,80}$/;
+const OCR_JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+const OCR_MIME_EXT = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp'
+};
+
+function safeVoiceName(raw = '') {
+  return String(raw || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+function safeOcrFilename(raw = '', mime = 'application/pdf') {
+  const fallbackExt = OCR_MIME_EXT[mime] || 'pdf';
+  const base = String(raw || 'scan').split(/[\\/]/).pop().replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+/, '').slice(0, 80);
+  if (!base) return `scan.${fallbackExt}`;
+  return /\.(pdf|png|jpe?g|webp)$/i.test(base) ? base : `${base}.${fallbackExt}`;
+}
+
+function normalizeVoice(item) {
+  if (!item || typeof item !== 'object') return null;
+  const id = typeof item.id === 'string' ? item.id : (typeof item.voice_id === 'string' ? item.voice_id : '');
+  if (!VOICE_ID_RE.test(id)) return null;
+  return {
+    id,
+    name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : id,
+    language: typeof item.language === 'string' ? item.language : (typeof item.language_code === 'string' ? item.language_code : ''),
+    status: typeof item.status === 'string' ? item.status : 'active',
+    createdAt: typeof item.created_at === 'string' ? item.created_at : '',
+    sampleDurationSeconds: Number.isFinite(item.sample_duration_seconds) ? item.sample_duration_seconds : null,
+    referenceText: typeof item.reference_text === 'string' ? item.reference_text : ''
+  };
+}
+
+export function extractOcrText(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (typeof payload.markdown === 'string' && payload.markdown.trim()) return payload.markdown.trim();
+  if (typeof payload.text === 'string' && payload.text.trim()) return payload.text.trim();
+  if (typeof payload.content === 'string' && payload.content.trim()) return payload.content.trim();
+
+  const collectBlocks = items => {
+    if (!Array.isArray(items)) return [];
+    const lines = [];
+    for (const item of items) {
+      if (typeof item === 'string' && item.trim()) lines.push(item.trim());
+      else if (item && typeof item === 'object') {
+        if (typeof item.markdown === 'string' && item.markdown.trim()) lines.push(item.markdown.trim());
+        else if (typeof item.text === 'string' && item.text.trim()) lines.push(item.text.trim());
+        else if (typeof item.content === 'string' && item.content.trim()) lines.push(item.content.trim());
+      }
+    }
+    return lines;
+  };
+
+  if (Array.isArray(payload.pages)) {
+    const pages = [];
+    for (const page of payload.pages) {
+      if (typeof page === 'string' && page.trim()) { pages.push(page.trim()); continue; }
+      if (!page || typeof page !== 'object') continue;
+      if (typeof page.markdown === 'string' && page.markdown.trim()) { pages.push(page.markdown.trim()); continue; }
+      if (typeof page.text === 'string' && page.text.trim()) { pages.push(page.text.trim()); continue; }
+      const nested = collectBlocks(page.blocks || page.elements || page.lines || page.items);
+      if (nested.length) pages.push(nested.join('\n\n'));
+    }
+    if (pages.length) return pages.join('\n\n');
+  }
+
+  for (const key of ['blocks', 'elements', 'results', 'documents']) {
+    if (Array.isArray(payload[key])) {
+      const lines = collectBlocks(payload[key]);
+      if (lines.length) return lines.join('\n\n');
+    }
+  }
+  if (payload.data && typeof payload.data === 'object') {
+    return extractOcrText(payload.data);
+  }
+  return '';
+}
+
+async function callSarvam(endpoint, headers, body, transport, {method = 'POST', expectEmpty = false, timeoutMs = 18000, forbiddenMessage, notFoundMessage} = {}) {
   let resp;
   try {
     resp = await transport('https://api.sarvam.ai/' + endpoint, {
-      method: 'POST', headers, body, signal: AbortSignal.timeout(18000), redirect: 'error'
+      method,
+      headers,
+      ...(method === 'GET' || method === 'DELETE' ? {} : {body}),
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error'
     });
   } catch (error) {
     if (error.name === 'TimeoutError') bad(504, 'Sarvam took too long to respond. Try again.');
     bad(502, 'Could not reach Sarvam. Check your connection and try again.');
   }
-  if (resp.status === 401 || resp.status === 403) bad(502, 'Sarvam declined access. Check the key and model access in Sarvam Studio.');
+  if (resp.status === 401 || resp.status === 403) {
+    bad(resp.status === 403 && forbiddenMessage ? 403 : 502, forbiddenMessage || 'Sarvam declined access. Check the key and model access in Sarvam Studio.');
+  }
+  if (resp.status === 404 && notFoundMessage) bad(404, notFoundMessage);
   if (resp.status === 402) bad(502, 'Sarvam reported a billing issue. Check your credits in Sarvam Studio.');
   if (resp.status === 429) bad(502, 'Sarvam is rate limiting requests. Wait a moment and try again.');
   if (!resp.ok) bad(502, 'Sarvam could not complete that request (' + resp.status + '). Try again or continue manually.');
+  if (expectEmpty || resp.status === 204) return null;
   try { return await resp.json(); }
   catch { bad(502, 'Sarvam returned an unreadable response. Try again.'); }
+}
+
+export async function listClonedVoices(apiKey, transport = fetch) {
+  const json = await callSarvam('voices', {'api-subscription-key': apiKey}, null, transport, {
+    method: 'GET',
+    forbiddenMessage: 'Instant Voice Cloning requires beta access on your Sarvam Studio key.',
+    notFoundMessage: 'Instant Voice Cloning is not enabled for this Sarvam Studio key.'
+  });
+  const rawList = Array.isArray(json?.data) ? json.data
+    : Array.isArray(json?.voices) ? json.voices
+    : Array.isArray(json?.items) ? json.items
+    : [];
+  return {voices: rawList.map(normalizeVoice).filter(Boolean)};
+}
+
+export async function createClonedVoice(content, type, apiKey, transport = fetch, {name = '', language = 'en-IN'} = {}) {
+  if (!allowedAudio.includes(type) || !content.byteLength) bad(415, 'Choose a supported audio clip (WAV, MP3, M4A, OGG, AAC, or WebM).');
+  const cleanName = safeVoiceName(name);
+  if (!cleanName) bad(400, 'Enter a name for the custom voice.');
+  const lang = isValidLanguageCode(language) ? language : 'en-IN';
+  const body = new FormData();
+  body.set('file', new Blob([content], {type}), 'reference.' + ext[allowedAudio.indexOf(type)]);
+  body.set('name', cleanName);
+  body.set('language', lang);
+  body.set('remove_background_noise', 'true');
+  const json = await callSarvam('voices/create', {'api-subscription-key': apiKey}, body, transport, {
+    timeoutMs: 30000,
+    forbiddenMessage: 'Instant Voice Cloning requires beta access on your Sarvam Studio key.',
+    notFoundMessage: 'Instant Voice Cloning is not enabled for this Sarvam Studio key.'
+  });
+  const voice = normalizeVoice(json?.data || json);
+  if (!voice) bad(502, 'Sarvam did not return a valid saved voice profile.');
+  return {voice};
+}
+
+export async function deleteClonedVoice(voiceId, apiKey, transport = fetch) {
+  if (typeof voiceId !== 'string' || !VOICE_ID_RE.test(voiceId)) bad(400, 'Invalid voice ID.');
+  await callSarvam('voices/delete/' + encodeURIComponent(voiceId), {'api-subscription-key': apiKey}, null, transport, {
+    method: 'DELETE',
+    expectEmpty: true,
+    forbiddenMessage: 'Instant Voice Cloning requires beta access on your Sarvam Studio key.',
+    notFoundMessage: 'That custom voice was not found in Sarvam Studio.'
+  });
+  return {deleted: true, voiceId};
+}
+
+export async function cloneSpeech(text, voiceId, languageCode, apiKey, transport = fetch) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 1000) {
+    bad(400, 'Choose text up to 1,000 characters for custom voice narration.');
+  }
+  if (typeof voiceId !== 'string' || !VOICE_ID_RE.test(voiceId)) bad(400, 'Invalid custom voice ID.');
+  const lang = languageCode && isValidLanguageCode(languageCode) ? languageCode : '';
+  const cleaned = cleanTextForSpeech(text).slice(0, 1000);
+  if (!cleaned) bad(400, 'Choose readable text for custom voice narration.');
+
+  const cacheKey = `vclone:${voiceId}:${lang || 'auto'}:${createHash('sha256').update(cleaned).digest('hex').slice(0, 24)}`;
+  const cached = await cacheGetJson(cacheKey);
+  if (cached?.audio) return {...cached, cached: true};
+
+  const payload = {
+    text: cleaned,
+    voice_id: voiceId,
+    ...(lang ? {language_code: lang} : {}),
+    output_audio_codec: 'mp3',
+    speech_sample_rate: 16000
+  };
+  const json = await callSarvam(
+    'voices/clone',
+    {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+    JSON.stringify(payload),
+    transport,
+    {
+      timeoutMs: 26000,
+      forbiddenMessage: 'Instant Voice Cloning requires beta access on your Sarvam Studio key.',
+      notFoundMessage: 'That custom voice is unavailable in Sarvam Studio.'
+    }
+  );
+  const b64 = (typeof json?.audio === 'string' && json.audio)
+    || (typeof json?.audio_b64 === 'string' && json.audio_b64)
+    || (Array.isArray(json?.audios) && typeof json.audios[0] === 'string' && json.audios[0])
+    || '';
+  if (!b64) bad(502, 'Sarvam did not return cloned audio. Try again.');
+  const mime = b64.startsWith('UklGR') ? 'audio/wav' : 'audio/mpeg';
+  const result = {
+    audio: `data:${mime};base64,${b64}`,
+    mime,
+    voiceId,
+    ...(lang ? {languageCode: lang} : {})
+  };
+  if (result.audio.length <= MAX_TTS_CACHE_CHARS) {
+    await cacheSet(cacheKey, result, TTS_CACHE_TTL);
+  }
+  return result;
+}
+
+export async function startOcrParse(content, type, apiKey, transport = fetch, {filename = 'scan', language = 'indic', contentType = 'printed'} = {}) {
+  if (!Object.hasOwn(OCR_MIME_EXT, type) || !content.byteLength) {
+    bad(415, 'Upload a PDF, PNG, JPEG, or WebP file for Sarvam Vision OCR.');
+  }
+  const cleanName = safeOcrFilename(filename, type);
+  const lang = language === 'indic' || isValidLanguageCode(language) ? language : 'indic';
+  const docType = ['printed', 'handwritten', 'mixed'].includes(contentType) ? contentType : 'printed';
+  const body = new FormData();
+  body.set('file', new Blob([content], {type}), cleanName);
+  body.set('language', lang);
+  body.set('output_format', 'md');
+  body.set('content_type', docType);
+  const json = await callSarvam('doc-ai/v1/job/parse', {'api-subscription-key': apiKey}, body, transport, {
+    timeoutMs: 30000,
+    forbiddenMessage: 'Sarvam Vision OCR requires access on your Sarvam Studio key.',
+    notFoundMessage: 'Sarvam Vision OCR is not enabled for this Sarvam Studio key.'
+  });
+  const jobId = typeof json?.job_id === 'string' ? json.job_id : '';
+  if (!OCR_JOB_ID_RE.test(jobId)) bad(502, 'Sarvam Vision did not return a valid job ID.');
+  return {
+    jobId,
+    status: typeof json?.status === 'string' ? json.status : 'pending'
+  };
+}
+
+export async function getOcrJobStatus(jobId, apiKey, transport = fetch) {
+  if (typeof jobId !== 'string' || !OCR_JOB_ID_RE.test(jobId)) bad(400, 'Invalid OCR job ID.');
+  const json = await callSarvam('doc-ai/v1/job/' + encodeURIComponent(jobId) + '/status', {'api-subscription-key': apiKey}, null, transport, {
+    method: 'GET',
+    forbiddenMessage: 'Sarvam Vision OCR requires access on your Sarvam Studio key.',
+    notFoundMessage: 'That OCR job could not be found.'
+  });
+  const status = String(json?.status || json?.job_state || 'pending').toLowerCase();
+  const stats = {
+    pagesTotal: Number.isFinite(json?.pages_total) ? json.pages_total : (Number.isFinite(json?.usage?.pages_total) ? json.usage.pages_total : null),
+    pagesProcessed: Number.isFinite(json?.pages_processed) ? json.pages_processed : (Number.isFinite(json?.usage?.pages_processed) ? json.usage.pages_processed : null)
+  };
+  if (status === 'completed' || status === 'partially_completed') {
+    const results = await callSarvam('doc-ai/v1/job/' + encodeURIComponent(jobId) + '/results', {'api-subscription-key': apiKey}, null, transport, {
+      method: 'GET',
+      timeoutMs: 25000,
+      forbiddenMessage: 'Sarvam Vision OCR requires access on your Sarvam Studio key.',
+      notFoundMessage: 'OCR results are not ready yet.'
+    });
+    const text = extractOcrText(results);
+    return {jobId, status, stats, text};
+  }
+  return {jobId, status, stats, text: ''};
 }
 
 export async function detectLanguage(text, apiKey, transport = fetch) {
@@ -289,6 +520,46 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
 
 export async function sarvam(path, content, type, apiKey, transport = fetch, options = {}) {
   const headers = {'api-subscription-key': apiKey};
+
+  if (path === '/api/voices/list') {
+    return listClonedVoices(apiKey, transport);
+  }
+
+  if (path === '/api/voices/create') {
+    return createClonedVoice(content, type, apiKey, transport, {
+      name: options.name || '',
+      language: options.language || 'en-IN'
+    });
+  }
+
+  if (path === '/api/voices/delete') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return deleteClonedVoice(data?.voiceId, apiKey, transport);
+  }
+
+  if (path === '/api/voices/clone') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return cloneSpeech(data?.text, data?.voiceId, data?.language, apiKey, transport);
+  }
+
+  if (path === '/api/ocr/parse') {
+    return startOcrParse(content, type, apiKey, transport, {
+      filename: options.filename || 'scan',
+      language: options.language || 'indic',
+      contentType: options.contentType || 'printed'
+    });
+  }
+
+  if (path === '/api/ocr/status') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return getOcrJobStatus(data?.jobId, apiKey, transport);
+  }
 
   if (path === '/api/detect-language') {
     if (type !== 'application/json') bad(415, 'Expected JSON.');

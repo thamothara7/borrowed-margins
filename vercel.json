@@ -14,7 +14,13 @@
     {"source": "/api/detect-language", "destination": "/api/sarvam?op=detect-language"},
     {"source": "/api/transliterate", "destination": "/api/sarvam?op=transliterate"},
     {"source": "/api/explain", "destination": "/api/sarvam?op=explain"},
-    {"source": "/api/theme", "destination": "/api/sarvam?op=theme"}
+    {"source": "/api/theme", "destination": "/api/sarvam?op=theme"},
+    {"source": "/api/voices/list", "destination": "/api/sarvam?op=voices-list"},
+    {"source": "/api/voices/create", "destination": "/api/sarvam?op=voices-create"},
+    {"source": "/api/voices/delete", "destination": "/api/sarvam?op=voices-delete"},
+    {"source": "/api/voices/clone", "destination": "/api/sarvam?op=voices-clone"},
+    {"source": "/api/ocr/parse", "destination": "/api/sarvam?op=ocr-parse"},
+    {"source": "/api/ocr/status", "destination": "/api/sarvam?op=ocr-status"}
   ],
   "headers": [
     {

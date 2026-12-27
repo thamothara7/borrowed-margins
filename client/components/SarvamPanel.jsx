@@ -1,6 +1,9 @@
 import React, {useState} from 'react';
 import {themes} from '../../shared/stories.js';
+import {SARVAM_LANGUAGES, languageLabel} from '../../shared/languages.js';
+import {maxAudio} from '../../shared/core.js';
 import {Badge} from './ui/Badge.jsx';
+import {Select} from './ui/Select.jsx';
 
 const models = [
   {
@@ -25,10 +28,168 @@ const models = [
     where: 'Toggles Tamil, Hindi, Telugu, and other Indian-script scenes into readable Roman script while keeping native audio.'
   },
   {
+    id: 'clone', label: 'Narrate in a custom voice', model: 'Voice Cloning (Beta)',
+    where: 'Create saved voice profiles from a short clip and choose them in the reader’s narrator menu.'
+  },
+  {
+    id: 'vision', label: 'Scan printed or handwritten books', model: 'Sarvam Vision OCR',
+    where: 'Turn photographed pages and scanned PDFs into readable Markdown books during import.'
+  },
+  {
     id: '105b', label: 'Understand a passage', model: 'Sarvam 105B',
     where: 'Explain selected lines or match a memory to a story theme.'
   }
 ];
+
+function CustomVoicesManager({configured}) {
+  const [open, setOpen] = useState(false);
+  const [voices, setVoices] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [name, setName] = useState('');
+  const [language, setLanguage] = useState('en-IN');
+  const [file, setFile] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
+
+  async function loadVoices() {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch('/api/voices/list', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: '{}',
+        signal: AbortSignal.timeout(15000)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(data.error || 'Could not load custom voices.');
+      setVoices(Array.isArray(data.voices) ? data.voices : []);
+      setLoaded(true);
+    } catch (err) {
+      setError(err.message || 'Could not load custom voices.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createVoice(event) {
+    event.preventDefault();
+    setError('');
+    setStatus('');
+    const cleanName = name.trim();
+    if (!cleanName) { setError('Enter a name for this voice.'); return; }
+    if (!file) { setError('Choose a 10–15 second reference clip.'); return; }
+    if (file.size > maxAudio) { setError('Reference clip must be under 1.5 MB.'); return; }
+    setCreating(true);
+    try {
+      const res = await fetch('/api/voices/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'audio/wav',
+          'X-BM-Request': '1',
+          'X-BM-Name': cleanName,
+          'X-BM-Language': language
+        },
+        body: file,
+        signal: AbortSignal.timeout(32000)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(data.error || 'Could not create custom voice.');
+      if (data.voice) {
+        setVoices(prev => [data.voice, ...prev.filter(v => v.id !== data.voice.id)]);
+        setLoaded(true);
+      }
+      setName('');
+      setFile(null);
+      setStatus(`Saved “${data.voice?.name || cleanName}”. Select it from the narrator menu inside any book.`);
+    } catch (err) {
+      setError(err.message || 'Could not create custom voice.');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function removeVoice(voice) {
+    if (!confirm(`Delete “${voice.name}” from Sarvam Studio?`)) return;
+    setError('');
+    setStatus('');
+    setDeletingId(voice.id);
+    try {
+      const res = await fetch('/api/voices/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({voiceId: voice.id}),
+        signal: AbortSignal.timeout(15000)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(data.error || 'Could not delete custom voice.');
+      setVoices(prev => prev.filter(v => v.id !== voice.id));
+      setStatus(`Deleted “${voice.name}”.`);
+    } catch (err) {
+      setError(err.message || 'Could not delete custom voice.');
+    } finally {
+      setDeletingId('');
+    }
+  }
+
+  return <details className="voice-manager" open={open} onToggle={e => {
+    const next = e.currentTarget.open;
+    setOpen(next);
+    if (next && configured && !loaded && !loading) loadVoices();
+  }}>
+    <summary>Manage custom voices (Beta)</summary>
+    <div className="voice-manager-body">
+      <p className="muted">Upload a clear 10–15 second single-speaker clip (max 1.5 MB). Only clone voices you have permission to use.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {status && <p role="status">{status}</p>}
+      <form className="voice-create-form" onSubmit={createVoice}>
+        <div className="voice-form-row">
+          <div>
+            <label htmlFor="voice-name">Voice name</label>
+            <input id="voice-name" maxLength={60} placeholder="e.g. Amma storytelling"
+              value={name} onChange={e => setName(e.target.value)} disabled={!configured || creating}/>
+          </div>
+          <div>
+            <label htmlFor="voice-lang">Clip language</label>
+            <Select id="voice-lang" label="Clip language" value={language} disabled={!configured || creating}
+              onChange={setLanguage}
+              options={SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))}/>
+          </div>
+        </div>
+        <div className="voice-form-actions">
+          <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.aac"
+            aria-label="Reference audio clip"
+            disabled={!configured || creating}
+            onChange={e => { setFile(e.target.files?.[0] || null); setError(''); }}/>
+          <button type="submit" className="primary" disabled={!configured || creating}>
+            {creating ? 'Creating…' : 'Create voice'}
+          </button>
+        </div>
+      </form>
+      <div className="voice-list-head">
+        <span>Saved voices</span>
+        <button type="button" className="textbtn" disabled={!configured || loading} onClick={loadVoices}>
+          {loading ? 'Loading…' : 'Refresh'}
+        </button>
+      </div>
+      {loaded && !voices.length && <p className="muted">No saved custom voices yet.</p>}
+      {voices.length > 0 && <ul className="voice-list">
+        {voices.map(voice => <li key={voice.id} className="voice-item">
+          <div className="fill">
+            <strong>{voice.name}</strong>
+            <small>{voice.language ? languageLabel(voice.language) : 'Auto'} · {voice.status}</small>
+          </div>
+          <button type="button" className="textbtn" disabled={deletingId === voice.id} onClick={() => removeVoice(voice)}>
+            {deletingId === voice.id ? 'Deleting…' : 'Delete'}
+          </button>
+        </li>)}
+      </ul>}
+    </div>
+  </details>;
+}
 
 export function SarvamPanel({configured, localCheck = false}) {
   const [results, setResults] = useState({});
@@ -68,6 +229,7 @@ export function SarvamPanel({configured, localCheck = false}) {
         </section>;
       })}
     </div>
-    {!configured && <p className="muted">Add <code>SARVAM_API_KEY</code> to your backend environment (<code>.env</code> or Vercel Environment Variables) and redeploy to enable live voice transcription and theme matching.</p>}
+    {configured && <CustomVoicesManager configured={configured}/>}
+    {!configured && <p className="muted">Add <code>SARVAM_API_KEY</code> to your backend environment (<code>.env</code> or Vercel Environment Variables) and redeploy to enable live voice transcription, cloning, OCR, and theme matching.</p>}
   </div>;
 }

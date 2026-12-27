@@ -2,11 +2,17 @@ import React, {useRef, useState} from 'react';
 import {bookFileTypes, maxBookFile, readBookFile} from '../lib/import-book.js';
 import {maxBookPacket, readBookPacket} from '../../shared/exchange.js';
 import {parseMarkdownBlocks, paginateMarkdownBlocks} from '../../shared/markdown.js';
+import {SARVAM_LANGUAGES} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {Badge} from './ui/Badge.jsx';
 import {SegmentedControl} from './ui/SegmentedControl.jsx';
+import {Select} from './ui/Select.jsx';
 
-const formats = ['PDF', 'EPUB', 'DOCX', 'TXT', 'MD', '.marginbook'];
+const formats = ['PDF', 'EPUB', 'DOCX', 'TXT', 'MD', 'Scan / OCR', '.marginbook'];
+const ocrAccept = `${bookFileTypes},.png,.jpg,.jpeg,.webp`;
+const maxOcrFile = 4_000_000;
+const isImageFile = f => Boolean(f && (/\.(png|jpe?g|webp)$/i.test(f.name) || /^image\/(png|jpeg|webp)$/i.test(f.type)));
+const isPdfFile = f => Boolean(f && (/\.pdf$/i.test(f.name) || f.type === 'application/pdf'));
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -24,12 +30,16 @@ function fileExt(name = '') {
   return ext === 'MD' ? 'MARKDOWN' : ext;
 }
 
-export function ImportModal({onImportBook, onImportPacket}) {
+export function ImportModal({onImportBook, onImportPacket, aiEnabled = false}) {
   const [tab, setTab] = useState('file'); // 'file' | 'paste'
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [useOcr, setUseOcr] = useState(false);
+  const [ocrLang, setOcrLang] = useState('indic');
+  const [ocrType, setOcrType] = useState('printed');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [pasteMode, setPasteMode] = useState('markdown'); // 'markdown' | 'text'
@@ -38,17 +48,94 @@ export function ImportModal({onImportBook, onImportPacket}) {
 
   const words = text.trim() ? text.trim().split(/\s+/u).length : 0;
   const minutes = words ? Math.max(1, Math.ceil(words / 160)) : 0;
+  const imageSelected = isImageFile(file);
+  const pdfSelected = isPdfFile(file);
+  const showOcrControls = aiEnabled && (imageSelected || (pdfSelected && useOcr));
 
   function pickFile(candidate) {
     if (!candidate) return;
     setError('');
+    setStatus('');
+    if (isImageFile(candidate)) {
+      if (!aiEnabled) {
+        setError('Configure SARVAM_API_KEY on the backend to import scanned page images with Sarvam Vision OCR.');
+        return;
+      }
+      if (candidate.size > maxOcrFile) {
+        setError('Scanned images for Sarvam Vision OCR must be under 4 MB.');
+        return;
+      }
+      setUseOcr(true);
+      setFile(candidate);
+      return;
+    }
     const isPacket = /\.marginbook$/i.test(candidate.name);
     const limit = isPacket ? maxBookPacket : maxBookFile;
     if (candidate.size > limit) {
       setError(`Choose a file under ${isPacket ? '30 MB' : '25 MB'}.`);
       return;
     }
+    setUseOcr(false);
     setFile(candidate);
+  }
+
+  async function importWithVisionOcr(targetFile) {
+    if (targetFile.size > maxOcrFile) {
+      throw Error('Sarvam Vision OCR supports files up to 4 MB.');
+    }
+    setStatus('Uploading scan to Sarvam Vision…');
+    const mime = targetFile.type || (isPdfFile(targetFile) ? 'application/pdf' : 'image/png');
+    const startRes = await fetch('/api/ocr/parse', {
+      method: 'POST',
+      headers: {
+        'Content-Type': mime,
+        'X-BM-Request': '1',
+        'X-BM-Filename': targetFile.name,
+        'X-BM-Language': ocrLang,
+        'X-BM-Content-Type': ocrType
+      },
+      body: targetFile,
+      signal: AbortSignal.timeout(32000)
+    });
+    const startData = await startRes.json().catch(() => ({}));
+    if (!startRes.ok) throw Error(startData.error || 'Could not start Sarvam Vision OCR.');
+    const jobId = startData.jobId;
+    if (!jobId) throw Error('Sarvam Vision did not return a job ID.');
+
+    const deadline = Date.now() + 65000;
+    let extracted = '';
+    while (Date.now() < deadline) {
+      setStatus('Scanning pages with Sarvam Vision…');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const pollRes = await fetch('/api/ocr/status', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({jobId}),
+        signal: AbortSignal.timeout(25000)
+      });
+      const pollData = await pollRes.json().catch(() => ({}));
+      if (!pollRes.ok) throw Error(pollData.error || 'Could not check OCR status.');
+      const state = String(pollData.status || '').toLowerCase();
+      if (state === 'failed' || state === 'rejected') {
+        throw Error('Sarvam Vision could not read this scan. Try a clearer image or PDF.');
+      }
+      if (state === 'completed' || state === 'partially_completed') {
+        extracted = String(pollData.text || '').trim();
+        break;
+      }
+    }
+    if (!extracted) {
+      throw Error('No readable text came back from Sarvam Vision yet. Try again with a shorter scan.');
+    }
+    const parsedMd = parseMarkdownBlocks(extracted);
+    const {scenes, styles} = paginateMarkdownBlocks(parsedMd.blocks);
+    if (!scenes.length) throw Error('No readable paragraphs found in the OCR result.');
+    onImportBook({
+      title: cleanFileName(targetFile.name),
+      text: parsedMd.blocks.map(b => b.text).join('\n\n'),
+      sourceFormat: 'OCR',
+      precomputed: {scenes, styles}
+    });
   }
 
   async function submitFile() {
@@ -58,10 +145,15 @@ export function ImportModal({onImportBook, onImportPacket}) {
     }
     setBusy(true);
     setError('');
+    setStatus('');
     try {
       if (/\.marginbook$/i.test(file.name)) {
         const shared = readBookPacket(await file.text());
         onImportPacket(shared);
+        return;
+      }
+      if (imageSelected || (pdfSelected && useOcr)) {
+        await importWithVisionOcr(file);
         return;
       }
       const parsed = await readBookFile(file);
@@ -75,9 +167,14 @@ export function ImportModal({onImportBook, onImportPacket}) {
         precomputed: parsed.scenes ? {scenes: parsed.scenes, styles: parsed.styles} : undefined
       });
     } catch (err) {
-      setError(err.message || 'Could not import this file.');
+      const msg = err.message || 'Could not import this file.';
+      setError(msg);
+      if (aiEnabled && pdfSelected && !useOcr && file.size <= maxOcrFile && /no readable text|scanned|empty/i.test(msg)) {
+        setUseOcr(true);
+      }
     } finally {
       setBusy(false);
+      setStatus('');
     }
   }
 
@@ -118,7 +215,7 @@ export function ImportModal({onImportBook, onImportPacket}) {
       label="Import method"
       value={tab}
       disabled={busy}
-      onChange={next => { setTab(next); setError(''); }}
+      onChange={next => { setTab(next); setError(''); setStatus(''); }}
       options={[
         {value: 'file', label: 'Upload file'},
         {value: 'paste', label: 'Paste text'}
@@ -130,7 +227,7 @@ export function ImportModal({onImportBook, onImportPacket}) {
         ref={inputRef}
         hidden
         type="file"
-        accept={bookFileTypes}
+        accept={aiEnabled ? ocrAccept : bookFileTypes}
         onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }}
       />
 
@@ -154,9 +251,9 @@ export function ImportModal({onImportBook, onImportPacket}) {
             </svg>
           </span>
           <strong>{dragging ? 'Drop to select file' : 'Drop your book here, or click to browse'}</strong>
-          <small>Stored locally in your browser · up to 25 MB</small>
+          <small>Stored locally in your browser · up to 25 MB{aiEnabled ? ' (4 MB for OCR scans)' : ''}</small>
           <div className="import-format-row" aria-hidden="true">
-            {formats.map(f => <Badge key={f}>{f}</Badge>)}
+            {formats.filter(f => aiEnabled || f !== 'Scan / OCR').map(f => <Badge key={f}>{f}</Badge>)}
           </div>
         </button>
       ) : (
@@ -169,19 +266,56 @@ export function ImportModal({onImportBook, onImportPacket}) {
           <div className="fill">
             <strong>{cleanFileName(file.name)}</strong>
             <div className="import-file-meta">
-              <Badge variant="ok">{/\.marginbook$/i.test(file.name) ? 'SHARED BOOK' : fileExt(file.name)}</Badge>
+              <Badge variant="ok">{/\.marginbook$/i.test(file.name) ? 'SHARED BOOK' : imageSelected ? 'OCR SCAN' : fileExt(file.name)}</Badge>
               <small>{formatBytes(file.size)}</small>
             </div>
           </div>
-          <button type="button" className="textbtn" disabled={busy} onClick={() => { setFile(null); setError(''); }}>
+          <button type="button" className="textbtn" disabled={busy} onClick={() => { setFile(null); setUseOcr(false); setError(''); setStatus(''); }}>
             Change
           </button>
         </div>
       )}
 
+      {aiEnabled && pdfSelected && file.size <= maxOcrFile && (
+        <label className="ocr-checkbox">
+          <input type="checkbox" checked={useOcr} disabled={busy} onChange={e => setUseOcr(e.target.checked)}/>
+          <span>Use Sarvam Vision OCR (for scanned PDFs)</span>
+        </label>
+      )}
+
+      {showOcrControls && (
+        <div className="ocr-options">
+          <div>
+            <label htmlFor="ocr-lang">Scan language</label>
+            <Select id="ocr-lang" label="Scan language" value={ocrLang} disabled={busy}
+              onChange={setOcrLang}
+              options={[
+                {value: 'indic', label: 'Auto (Indic & English)'},
+                ...SARVAM_LANGUAGES.map(l => ({value: l.code, label: l.label}))
+              ]}/>
+          </div>
+          <div>
+            <label>Text style</label>
+            <SegmentedControl
+              label="OCR text style"
+              value={ocrType}
+              disabled={busy}
+              onChange={setOcrType}
+              options={[
+                {value: 'printed', label: 'Printed'},
+                {value: 'handwritten', label: 'Handwritten'}
+              ]}
+            />
+          </div>
+        </div>
+      )}
+
+      {status && <p role="status" className="muted">{status}</p>}
       {error && <p role="alert" className="error">{error}</p>}
       <button type="button" className="primary full" disabled={busy} onClick={submitFile}>
-        {busy ? 'Importing book…' : file ? 'Import & open shelf' : 'Choose a file'}
+        {busy ? (showOcrControls ? 'Scanning with Sarvam Vision…' : 'Importing book…')
+          : file ? (showOcrControls ? 'Scan & import book' : 'Import & open shelf')
+          : 'Choose a file'}
       </button>
     </div> : (
       <form className="import-pane" onSubmit={submitPaste}>

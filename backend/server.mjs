@@ -194,21 +194,41 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           bad(403, 'Open the app on this computer.');
         }
         const check = /^\/api\/sarvam\/check\/(saaras|105b)$/.exec(path)?.[1];
-        if (!check && path !== '/api/transcribe' && path !== '/api/theme' && path !== '/api/translate' && path !== '/api/speak' && path !== '/api/explain' && path !== '/api/translate-and-speak' && path !== '/api/detect-language' && path !== '/api/transliterate') bad(404, 'Unknown operation.');
+        const allowedSarvam = new Set([
+          '/api/transcribe', '/api/theme', '/api/translate', '/api/speak', '/api/explain',
+          '/api/translate-and-speak', '/api/detect-language', '/api/transliterate',
+          '/api/voices/list', '/api/voices/create', '/api/voices/delete', '/api/voices/clone',
+          '/api/ocr/parse', '/api/ocr/status'
+        ]);
+        if (!check && !allowedSarvam.has(path)) bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
         if (!await enforceLimit(check ? 'sarvam-check' : 'sarvam', clientIp)) return;
         if (check) {
           await bytes(req, 0);
           return json(200, await checkSarvam(check, apiKey, transport));
         }
-        const limit = path === '/api/transcribe' ? maxAudio : (['/api/translate', '/api/speak', '/api/explain', '/api/translate-and-speak', '/api/detect-language', '/api/transliterate'].includes(path) ? 16384 : 8192);
+        const limit = path === '/api/ocr/parse' ? 4_000_000
+          : (path === '/api/transcribe' || path === '/api/voices/create') ? maxAudio
+          : path === '/api/theme' ? 8192
+          : 16384;
         const buf = await bytes(req, limit);
         const options = path === '/api/transcribe'
           ? {
             mode: typeof req.headers['x-bm-mode'] === 'string' ? req.headers['x-bm-mode'] : 'codemix',
             target: typeof req.headers['x-bm-target'] === 'string' ? req.headers['x-bm-target'] : ''
           }
-          : {};
+          : path === '/api/voices/create'
+            ? {
+              name: typeof req.headers['x-bm-name'] === 'string' ? req.headers['x-bm-name'] : '',
+              language: typeof req.headers['x-bm-language'] === 'string' ? req.headers['x-bm-language'] : 'en-IN'
+            }
+            : path === '/api/ocr/parse'
+              ? {
+                filename: typeof req.headers['x-bm-filename'] === 'string' ? req.headers['x-bm-filename'] : 'scan',
+                language: typeof req.headers['x-bm-language'] === 'string' ? req.headers['x-bm-language'] : 'indic',
+                contentType: typeof req.headers['x-bm-content-type'] === 'string' ? req.headers['x-bm-content-type'] : 'printed'
+              }
+              : {};
         const data = await sarvam(path, buf, (req.headers['content-type'] || '').split(';')[0], apiKey, transport, options);
         return json(200, data);
       }

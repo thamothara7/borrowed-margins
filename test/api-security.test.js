@@ -36,8 +36,8 @@ test('all Vercel Sarvam API routes enforce method, CSRF checks, and vercel.json 
   const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   const ops = Object.keys(SARVAM_ROUTES);
   for (const op of ops) {
-    const rewrite = vercel.rewrites.find(r => r.source === `/api/${op}`);
-    assert.equal(rewrite?.destination, `/api/sarvam?op=${op}`, `missing vercel rewrite for ${op}`);
+    const rewrite = vercel.rewrites.find(r => r.destination === `/api/sarvam?op=${op}`);
+    assert(rewrite?.source?.startsWith('/api/'), `missing vercel rewrite for ${op}`);
   }
   const unknown = await sarvamRoute.fetch(new Request(origin + '/api/sarvam?op=constructor', {method: 'POST'}));
   assert.equal(unknown.status, 404);

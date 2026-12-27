@@ -39,7 +39,7 @@ flowchart LR
 | Backend services | `backend/` | HTTP server (`server.mjs`), shared CSRF/CSP/body helpers (`http.mjs`), PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), sliding-window limiter (`rate-limit.mjs`), Sarvam adapter (`sarvam.mjs`), library/capsules/shares handlers |
 | Serverless adapters | `api/` | 6 Vercel functions (`cloud-config`, `health`, `library`, `capsules`, `shares`, and consolidated `sarvam` router via `vercel.json` rewrites) delegating directly to `backend/` |
 | Expiring share relay | `relay/` | Rust/Axum microservice storing encrypted-free UUID snapshots in Redis (`SET book:<uuid> NX EX 86400`) |
-| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 45 Node tests |
+| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 46 Node tests |
 
 ---
 
@@ -56,7 +56,9 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `POST /api/speak` | `16 KB` JSON (≤ 2,500 chars) | `/text-to-speech` (`bulbul:v3`, 16 kHz `mp3`, 6 curated voices, pre-cleaned text) | `{audio, mime, languageCode, speaker}` · 1 h cache (≤ 800 KB) |
 | `POST /api/translate-and-speak` | `16 KB` JSON (≤ 2,000 chars) | `/translate` + `/text-to-speech` in one round trip | `{translatedText, sourceLanguage, targetLanguage, audio, mime, speaker}` |
 | `POST /api/detect-language` | `16 KB` JSON (≤ 1,000 char sample) | `/text-lid` | `{languageCode, scriptCode?}` · 24 h cache |
-| `POST /api/transliterate` | `16 KB` JSON (≤ 4,000 chars, parallel 900-char chunks) | `/transliterate` | `{transliteratedText, sourceLanguage, targetLanguage}` · 24 h cache |
+| `POST /api/transliterate` | `16 KB` JSON (≤ 4,000 chars, parallel per-paragraph chunks) | `/transliterate` | `{transliteratedText, paragraphs, sourceLanguage, targetLanguage}` · 24 h cache |
+| `POST /api/voices/list` · `/create` · `/delete` · `/clone` | `1.5 MB` ref clip / `16 KB` JSON (≤ 1,000 chars) | `/voices`, `/voices/create`, `/voices/delete/:id`, `/voices/clone` | Saved custom voices (Beta) & cached 16 kHz MP3 narration (1 h TTL) |
+| `POST /api/ocr/parse` · `/status` | `4 MB` PDF/PNG/JPEG/WebP / `1 KB` JSON | `/doc-ai/v1/job/parse`, `/status`, `/results` | Async Sarvam Vision OCR → Markdown text for book import |
 | `POST /api/explain` | `16 KB` JSON (≤ 1,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free 2–3 sentences) | `{explanation, languageCode}` · 24 h cache |
 | `POST /api/theme` | `8 KB` JSON (≤ 650 note / 1,250 scene) | `/v2/chat/completions` (`sarvam-105b`, strict JSON schema) | `{match: {theme, quote} \| null}` — quote verified verbatim on both server & client |
 | `POST /api/sarvam/check/:model` | Empty body (local author server only) | Built-in demo clip/scene for `saaras` or `105b` | Connection health check |
@@ -91,6 +93,7 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `bm:lid:<sha256(sample)>` | 24 h | Sarvam Language ID (`/text-lid`) detections |
 | `bm:tl:<src>:<target>:<sha256(text)>` | 24 h | Sarvam Transliteration (`/transliterate`) phonetic conversions |
 | `bm:tts:<lang>:<speaker>:<pace>:<sha256(text)>` | 1 h | Bulbul v3 MP3 data URLs (≤ 800 KB) |
+| `bm:vclone:<voiceId>:<lang>:<sha256(text)>` | 1 h | Instant Voice Cloning MP3 data URLs (≤ 800 KB) |
 | `bm:ex:<lang>:<sha256(text\|book)>` | 24 h | Sarvam 105B passage explanations |
 | `bm:rl:<scope>:<sha256>:<bucket>` | `2 × window` | Atomic Redis Lua sliding-window counter (isolated in-memory log fallback) |
 | `book:<uuid>` (relay) | 24 h | `SET NX EX 86400`, no-eviction 256 MB Redis instance |
@@ -101,7 +104,7 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 
 | Scope | Endpoints | Limit | Key |
 | --- | --- | --- | --- |
-| `sarvam` | `/api/transcribe`, `/api/translate`, `/api/speak`, `/api/translate-and-speak`, `/api/detect-language`, `/api/transliterate`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
+| `sarvam` | `/api/transcribe`, `/api/translate`, `/api/speak`, `/api/translate-and-speak`, `/api/detect-language`, `/api/transliterate`, `/api/voices/*`, `/api/ocr/*`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
 | `sarvam-check` | `/api/sarvam/check/*` | 6 / 60 s | Client IP |
 | `share-create` | `POST /api/shares` | 10 / 60 s | Client IP |
 | `share-read` | `GET /api/shares/:id` | 60 / 60 s | Client IP |
