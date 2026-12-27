@@ -23,7 +23,7 @@ import {bookFileTypes, paginateBook, readBookFile} from './lib/import-book.js';
 import {bookIntro, bookPacket, countWords, maxBookPacket, readBookPacket} from '../shared/exchange.js';
 import {originals, themes} from '../shared/stories.js';
 import {SARVAM_LANGUAGES} from '../shared/languages.js';
-import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due,normalizeActivity,recordReadingActivity} from '../shared/core.js';
+import {id,seed,packet,readPacket,receive,readScene,validTheme,verifiedEvidence,allowedAudio,maxAudio,due,normalizeActivity,recordReadingActivity,enrichAnchor,resolvePassage} from '../shared/core.js';
 
 const $=s=>document.querySelector(s), mount=$('#app'), dlg=$('#dialog');
 const authorServer=Boolean($('meta[name=author-server]'));
@@ -1046,9 +1046,10 @@ async function action(a,v,el){
       const [bid,k]=v.split('|'), story=allBooks().find(x=>x.id===bid);
       const note=state.notes[Number(k)];
       if(!story||!note)break;
-      const target=note.anchor?.page ?? story.tags?.findIndex((tags,i)=>readScene(note,story,i,tags)) ?? 0;
+      const target=note.anchor ? resolvePassage(note.anchor,story).anchor?.page
+        : story.tags?.findIndex((tags,i)=>readScene(note,story,i,tags));
       const progress=state.reading[bid]?.page||0;
-      startRead(story,progress>target?0:progress);break
+      startRead(story,progress>(target??0)?0:progress);break
     }
     case 'options':if(b)options(b);break;
     case 'restart':if(b){state.reading[b.id]={page:0};save();startRead(b,0);}break;
@@ -1060,7 +1061,7 @@ async function action(a,v,el){
     case 'view':openNote(Number(v));break;
     case 'pin':{
       const paragraph=Number(v), line=book.scenes[page][paragraph];
-      compose({book:book.id,page,paragraph,line,start:0,end:line.length});break
+      compose(enrichAnchor({book:book.id,page,paragraph,line,start:0,end:line.length},book));break
     }
     case 'reply':compose(null,n.id);break;
     case 'compose':compose();break;

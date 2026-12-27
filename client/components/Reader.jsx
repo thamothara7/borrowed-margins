@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
-import {computeReadingStats, due} from '../../shared/core.js';
+import {computeReadingStats, due, enrichAnchor} from '../../shared/core.js';
 import {sampleBook} from '../lib/sample-book.js';
 import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
@@ -344,7 +344,7 @@ function selectedPassage(prose, book, page) {
   const line = original.trim();
   if (!line) return null;
   const start = before.toString().length + original.length - original.trimStart().length;
-  return {book: book.id, page, paragraph, start, end: start + line.length, line};
+  return enrichAnchor({book: book.id, page, paragraph, start, end: start + line.length, line}, book);
 }
 
 /**

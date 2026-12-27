@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {id, packet, readPacket, readScene} from '../shared/core.js';
+import {id, packet, readPacket, readScene, enrichAnchor, resolvePassage} from '../shared/core.js';
 import {bookPacket, readBookPacket} from '../shared/exchange.js';
 import {paginateBook} from '../client/lib/import-book.js';
 
@@ -36,6 +36,44 @@ test('book exchange rejects altered positions, foreign notes, and duplicate caps
   assert.throws(() => readBookPacket(JSON.stringify(foreign)));
   assert.throws(() => bookPacket(book, [textNote, textNote]));
   assert.throws(() => readPacket(packet(textNote, [book])), /matching book/);
+});
+
+test('anchors recover after normalized import changes only when the passage is unique', () => {
+  const original = {id: id(), scenes: [['A quiet  café\nwelcomed us.', 'The next paragraph.']]};
+  const first = original.scenes[0][0];
+  const source = enrichAnchor({book: original.id, page: 0, paragraph: 0, start: 0, end: first.length, line: first}, original);
+  const changed = {...original, scenes: [['New introduction.'], ['A quiet café welcomed us.', 'The next paragraph.']]};
+  assert.equal(resolvePassage({book: original.id, page: 0, paragraph: 0, start: 0,
+    end: first.length, line: first}, changed).status, 'missing');
+  const result = resolvePassage(source, changed);
+  assert.equal(result.status, 'relocated');
+  assert.equal(result.anchor.page, 1);
+  assert.equal(result.anchor.paragraph, 0);
+  assert.equal(readScene({...textNote, anchor: source, box: 'waiting'}, changed, 1, []), true);
+  assert.equal(readScene({...textNote, anchor: source, box: 'waiting'}, {...changed, id: id()}, 1, []), false);
+  const received = readPacket(JSON.stringify({format: 'bm1', id: id(), from: 'Tester', body: 'Hello', anchor: source}), [changed]);
+  assert.equal(received.anchor.page, 1);
+  assert.equal(received.anchor.line, 'A quiet café welcomed us.');
+});
+
+test('anchors fail closed for repeated paragraphs, corrupted fingerprints, and missing text', () => {
+  const original = {id: id(), scenes: [['The same passage.', 'Another line.']]};
+  const source = enrichAnchor({book: original.id, page: 0, paragraph: 0, start: 0, end: 17, line: 'The same passage.'}, original);
+  const repeated = {...original, scenes: [['New line.', 'The same passage.', 'The same passage.']]};
+  assert.equal(resolvePassage(source, repeated).status, 'ambiguous');
+  assert.equal(resolvePassage({...source, fingerprint: '00000000'}, original).status, 'invalid');
+  assert.equal(resolvePassage(source, {...original, scenes: [['Gone.']]}).status, 'missing');
+  assert.throws(() => readPacket(JSON.stringify({format: 'bm1', id: id(), from: 'Tester', body: 'Hello', anchor: source}), [repeated]));
+});
+
+test('anchors preserve multilingual Unicode and reject ambiguous normalization', () => {
+  const original = {id: id(), scenes: [['தமிழ் கதை — cafe\u0301.']]};
+  const line = original.scenes[0][0];
+  const source = enrichAnchor({book: original.id, page: 0, paragraph: 0, start: 0, end: line.length, line}, original);
+  const changed = {...original, scenes: [['தமிழ் கதை — café.']]};
+  assert.equal(resolvePassage(source, changed).status, 'relocated');
+  const duplicate = {...original, scenes: [['தமிழ் கதை — café.', 'தமிழ் கதை — café.']]};
+  assert.equal(resolvePassage(source, duplicate).status, 'ambiguous');
 });
 
 test('import pagination preserves intentional line breaks and keeps Unicode text intact', () => {

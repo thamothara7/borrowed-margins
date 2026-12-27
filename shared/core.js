@@ -142,7 +142,7 @@ export function computeReadingStats(state, now = Date.now()) {
 }
 export function readScene(note,book,page,tags) {
   if(note.box!=='waiting') return false;
-  if(note.anchor) return note.anchor.page===page && anchoredPassage(note.anchor, book);
+  if(note.anchor) return resolvePassage(note.anchor, book).anchor?.page===page;
   return validTheme(note.theme) && tags.includes(note.theme);
 }
 export function due(progress,now) {
@@ -178,6 +178,84 @@ export function anchoredPassage(anchor, book) {
     end > start && end <= text.length && text.slice(start, end) === line;
 }
 
+// A portable anchor is only moved when one passage can be identified. Coordinates
+// remain the fast path; normalization is reserved for changed imports.
+export const normalizePassage = text => String(text).normalize('NFC').replace(/\s+/gu, ' ').trim();
+export function passageFingerprint(text) {
+  let hash = 2166136261;
+  for (const char of normalizePassage(text)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+export function enrichAnchor(anchor, book) {
+  const text = book?.scenes?.[anchor.page]?.[anchor.paragraph];
+  if (typeof text !== 'string' || text.slice(anchor.start, anchor.end) !== anchor.line) return anchor;
+  const prefix = text.slice(Math.max(0, anchor.start - 32), anchor.start);
+  const suffix = text.slice(anchor.end, anchor.end + 32);
+  return {...anchor, fingerprint: passageFingerprint(anchor.line), prefix, suffix,
+    passageId: passageFingerprint(`${prefix}|${anchor.line}|${suffix}`)};
+}
+export function resolvePassage(anchor, book) {
+  if (!validateAnchorShape(anchor) || !book || anchor.book !== book.id || !Array.isArray(book.scenes)) {
+    return {status: 'invalid', anchor: null, confidence: 0};
+  }
+  if (anchor.fingerprint && anchor.fingerprint !== passageFingerprint(anchor.line)) {
+    return {status: 'invalid', anchor: null, confidence: 0};
+  }
+  if (anchor.passageId && anchor.passageId !== passageFingerprint(`${anchor.prefix || ''}|${anchor.line}|${anchor.suffix || ''}`)) {
+    return {status: 'invalid', anchor: null, confidence: 0};
+  }
+  if (anchoredPassage(anchor, book)) {
+    const text = book.scenes[anchor.page][anchor.paragraph];
+    if (anchor.paragraph === undefined || (
+      (!anchor.prefix || normalizePassage(text.slice(Math.max(0, anchor.start - anchor.prefix.length), anchor.start)) === normalizePassage(anchor.prefix)) &&
+      (!anchor.suffix || normalizePassage(text.slice(anchor.end, anchor.end + anchor.suffix.length)) === normalizePassage(anchor.suffix)) &&
+      (!anchor.passageId || enrichAnchor(anchor, book).passageId === anchor.passageId)
+    )) return {status: 'exact', anchor, confidence: 1};
+  }
+  // Legacy anchors do not carry enough evidence to justify moving a private
+  // note to a different location. Keep them unresolved after an exact miss.
+  if (!anchor.fingerprint || !anchor.passageId) {
+    return {status: 'missing', anchor: null, confidence: 0};
+  }
+
+  const quote = normalizePassage(anchor.line);
+  const candidates = [];
+  for (let page = 0; page < book.scenes.length; page++) {
+    const scene = book.scenes[page];
+    if (!Array.isArray(scene)) continue;
+    for (let paragraph = 0; paragraph < scene.length; paragraph++) {
+      const text = scene[paragraph];
+      if (typeof text !== 'string') continue;
+      const normalized = normalizePassage(text);
+      let offset = -1;
+      while ((offset = normalized.indexOf(quote, offset + 1)) !== -1) {
+        // Map normalized offsets back to the original UTF-16 text. Unicode
+        // composition and whitespace changes can shift both boundaries.
+        let start = -1, end = -1;
+        for (let i = 0; i <= text.length; i++) {
+          const length = normalizePassage(text.slice(0, i)).length;
+          if (start < 0 && length === offset) start = i;
+          if (length === offset + quote.length) { end = i; break; }
+        }
+        if (start < 0 || end <= start) continue;
+        const line = text.slice(start, end);
+        if (normalizePassage(line) !== quote) continue;
+        const before = normalizePassage(text.slice(0, start));
+        const after = normalizePassage(text.slice(end));
+        if (anchor.prefix && !before.endsWith(normalizePassage(anchor.prefix))) continue;
+        if (anchor.suffix && !after.startsWith(normalizePassage(anchor.suffix))) continue;
+        candidates.push({book: book.id, page, paragraph, start, end, line});
+        if (candidates.length > 1) return {status: 'ambiguous', anchor: null, confidence: 0};
+      }
+    }
+  }
+  if (candidates.length !== 1) return {status: 'missing', anchor: null, confidence: 0};
+  return {status: 'relocated', anchor: enrichAnchor(candidates[0], book), confidence: 0.95};
+}
+
 export const maxAudio=1_500_000;
 export const allowedAudio=['audio/webm','audio/mp4','audio/ogg','audio/mpeg','audio/wav','audio/x-wav','audio/x-m4a','audio/aac'];
 const anchorBookId=/^[a-z0-9-]{1,64}$/i;
@@ -210,6 +288,20 @@ export function validateAnchorShape(anchor){
     out.start=start;
     out.end=end;
   }
+  if(anchor.fingerprint!==undefined){
+    if(typeof anchor.fingerprint!=='string'||!/^[0-9a-f]{8}$/.test(anchor.fingerprint))return null;
+    out.fingerprint=anchor.fingerprint;
+  }
+  for(const key of ['prefix','suffix']){
+    if(anchor[key]!==undefined){
+      if(typeof anchor[key]!=='string'||anchor[key].length>32)return null;
+      out[key]=anchor[key];
+    }
+  }
+  if(anchor.passageId!==undefined){
+    if(typeof anchor.passageId!=='string'||!/^[0-9a-f]{8}$/.test(anchor.passageId))return null;
+    out.passageId=anchor.passageId;
+  }
   return out;
 }
 
@@ -229,11 +321,12 @@ export function readPacket(raw, books = []) {
     if(typeof n.replyTo!=='string'||!/^[0-9a-f-]{36}$/i.test(n.replyTo))reject();
     note.replyTo=n.replyTo;note.box='open';
   } else if(n.anchor) {
-    const {book,page,line,paragraph,start,end}=n.anchor;
+    const {book}=n.anchor;
     const target = [...originals, ...books].find(b => b.id === book);
     if (!target) throw Error('Import the matching book before importing this capsule.');
-    if (!anchoredPassage(n.anchor, target)) reject();
-    note.anchor={book,page,line,paragraph,start,end};
+    const resolved = resolvePassage(n.anchor, target);
+    if (!resolved.anchor) reject();
+    note.anchor=validateAnchorShape(resolved.anchor);
   } else if(validTheme(n.theme)){note.theme=n.theme}
   else reject();
   return note;
