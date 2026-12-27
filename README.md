@@ -22,11 +22,21 @@
 
 Lending a physical book is memorable because of the underlined sentences and notes left in the margins. **Borrowed Margins** brings that experience to digital reading without requiring an account to start.
 
-- **Local-first library** — Import **PDF, EPUB, DOCX, TXT, Markdown (`.md`), pasted text, or `.marginbook`** files up to **10 million characters**. Books, covers, reading progress, and streaks stay in your browser's IndexedDB.
+- **Local-first library** — Import **PDF, EPUB, DOCX, TXT, Markdown (`.md`), pasted text, or `.marginbook`** files up to **10 million characters**. The reader saves books, covers, progress, and streaks in your browser’s IndexedDB.
 - **Discover starter books** — Add *The Window Seat* (original story with a sample margin note) or Project Gutenberg editions of *Alice’s Adventures in Wonderland*, *Pride and Prejudice*, and *The Adventures of Sherlock Holmes* — available offline inside the portable bundle, with full Project Gutenberg licenses retained at the end.
 - **Passage-pinned capsules** — Highlight a sentence or tap a paragraph bookmark to seal a written note or **20-second voice recording**. Notes stay sealed until a friend finishes the matching scene. Direct passage-linked replies sync back to the sender’s account when signed in.
 - **Spoiler-free sharing** — Create **7-day one-click PostgreSQL links** (`#book=<uuid>`), **24-hour local/Docker Rust relay links**, Google Drive / Dropbox share links, or portable `.marginbook` downloads (up to 30 MB).
 - **Calm reading experience** — **Newsreader** + **Plus Jakarta Sans** typography, app-wide dark and light mode, adjustable text size and margins, **synced sentence line tracking** during audio narration (or `ArrowUp`/`ArrowDown`), reading streaks with 7-day history, auto-saved notes & drafts, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Enter`, `Cmd/Ctrl+K`), and a quick-search command palette.
+
+---
+
+## Read your first book
+
+1. Open **Discover books** on the landing page or bookshelf. Choose **The Window Seat** to try a two-scene story with a note pinned to the second scene.
+2. Select **Add to library**, then **Read book**. You can also search the starter collection by title, author, or genre. Books you already added show **Read book**.
+3. To bring in another title, open **Explore more collections** in Discover, download an EPUB or text file from one of the linked archives, then choose **Import book** on your shelf. For your own writing, choose **Paste text** in the import dialog.
+
+To follow a passage, use the up and down arrow keys to highlight a sentence. Press `Esc` to clear the highlight. You can toggle line tracking in the reader’s **Aa** settings.
 
 ---
 
@@ -106,9 +116,9 @@ Check live backend readiness anytime at `GET /api/health`.
 ## Cloud Backups & Sharing
 
 - **One-click batch backup & restore**: Back up or restore all books at once across **Google Drive**, **Dropbox**, or **PostgreSQL account backups**, with a live progress bar, 4 MB PostgreSQL size pre-checks, early stop on `401`/`429`, and per-book summaries (`Done`, `Skipped`, `Failed`).
-- **Capsule sync**: Signed-in accounts automatically perform two-way sync of created capsules and direct email inbox deliveries via `/api/capsules`.
+- **Capsule replies** — Open a discovered note, choose **Reply in the margin**, write or record your response, then select **Send reply**. For a synced original, the reply goes to its author’s Capsules inbox using their account ID. If the app cannot find the sender account for an imported note, ask the author to sign in and sync the original capsule.
 - **Session persistence**: Short-lived Google/Dropbox OAuth tokens persist in `localStorage` (`bm-oauth-sessions`) across reloads and sync across tabs until expiry or explicit sign-out (`401` responses disconnect immediately).
-- **Privacy**: Reading progress stays local in IndexedDB. Books uploaded as backups or shared links omit reading progress and original PDF/EPUB binaries.
+- **Reader sync** — With Google Drive or Dropbox file access, the app uses `borrowed-margins-state.json` to sync progress, streaks, favorites, profile bio, and reader preferences across devices. Book backups and share links contain the readable copy. See the [privacy notice](public/privacy.html) for storage details.
 
 ---
 
@@ -148,7 +158,7 @@ borrowed-margins/
 ## Verification & Testing
 
 ```sh
-npm test                 # runs build + 43 automated unit/security/adapter tests
+npm test                 # builds the client and runs the automated test suite
 npm run build:preview    # verifies both portable bundle and Vercel site/ output
 ```
 
