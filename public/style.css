@@ -134,12 +134,20 @@ blockquote{font:italic 1.12rem/1.62 var(--serif);padding:4px 0 4px 18px;border-l
 .scene-divider span:nth-child(2){width:5px;height:5px;background:color-mix(in srgb,var(--green) 55%,transparent)}
 .passage{margin-bottom:1.08em}
 .passage-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.5rem}
+.prose{min-height:clamp(240px,42svh,440px)}
 .prose p{font-family:var(--serif);line-height:1.72;letter-spacing:.004em;margin:0;white-space:pre-line;text-wrap:pretty;font-variant-ligatures:common-ligatures contextual;hanging-punctuation:first last;hyphens:auto;hyphenate-limit-chars:6 3 2}
 .prose .translated-prose p,.translated-prose p{font-family:var(--sans);line-height:1.78;letter-spacing:.006em;hyphens:none}
 .pin{width:34px;height:34px;margin-top:.15em;opacity:.26;transition:opacity .18s,background .18s,color .18s}
 .passage-row:hover .pin,.pin:hover,.pin:focus-visible{opacity:.95}
-.pager{margin-top:24px;border-top:1px solid var(--line);padding-top:20px;gap:10px;flex-wrap:wrap}
+.pager{margin-top:24px;border-top:1px solid var(--line);padding-top:20px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px}
+.pager .textbtn,.pager .pager-spacer{grid-column:1;justify-self:start}
 .pager .textbtn{min-height:44px;padding:10px 18px;border-radius:99px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:.94rem;font-weight:600;text-decoration:none}
+.pager .primary{grid-column:3;justify-self:end}
+.pager .pager-position,.pager .pager-jump-form{grid-column:2;justify-self:center}
+@media(max-width:520px){
+  .pager{display:flex;flex-wrap:wrap;justify-content:space-between}
+  .pager .pager-position,.pager .pager-jump-form{order:3;margin-inline:auto}
+}
 .pager .textbtn:hover{border-color:var(--green);color:var(--green);background:color-mix(in srgb,var(--sage) 70%,var(--paper));text-decoration:none}
 .pager .textbtn svg{color:var(--muted);transition:color .18s ease}
 .pager .textbtn:hover svg{color:var(--green)}

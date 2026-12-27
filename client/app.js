@@ -314,7 +314,7 @@ function render(){
       if(h){h.tabIndex=-1;h.focus({preventScroll:true});}
     }
   });
-  const nextPage=reading?`${screen}:${book.id}:${page}`:screen;
+  const nextPage=reading?`${screen}:${book.id}`:screen;
   if(nextPage!==renderedPage){
     animateEntrance(mount.querySelector('main'),reading?6:14);
     renderedPage=nextPage;

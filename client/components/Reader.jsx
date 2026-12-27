@@ -1400,12 +1400,11 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       <div className="meter" aria-hidden="true"><div style={{width: `${(page + 1) / totalScenes * 100}%`}}/></div>
     </header>
     <main className={`paper margin-${margin}`}>
-      <FadeContent resetKey={`${book.id}/${page}`} blur duration={240}>
         <div className="scene-meta-row">
           <div className="over">{eyebrow}</div>
           <span className="scene-progress-meta">{pctRead}% · {etaLabel}</span>
         </div>
-        <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
+        <h1>{page === 0 ? book.title : book.location || `Scene ${page + 1}`}</h1>
         {aiEnabled && <>
           <div className="reader-toolbar-wrap">
             <div className="reader-translate-bar" aria-label="Scene translation and voice">
@@ -1471,17 +1470,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
                 <span>{translating && !showTranslated ? 'Translating…' : speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
               </button>
-              {page >= 1 && (
-                <button
-                  type="button"
-                  className={`reader-tool-btn ${recap ? 'is-active' : ''}`}
-                  disabled={recapLoading}
-                  onClick={() => recap ? setRecap(null) : openStoryRecap()}
-                  title="Spoiler-free recap of scenes read so far"
-                >
-                  {recapLoading ? 'Recapping…' : 'Catch me up'}
-                </button>
-              )}
+              <button
+                type="button"
+                className={`reader-tool-btn ${recap ? 'is-active' : ''}`}
+                disabled={page < 1 || recapLoading}
+                onClick={() => recap ? setRecap(null) : openStoryRecap()}
+                title={page < 1 ? 'Available from Scene 2' : 'Spoiler-free recap of scenes read so far'}
+              >
+                {recapLoading ? 'Recapping…' : 'Catch me up'}
+              </button>
               <button
                 type="button"
                 className={`reader-tool-btn ${askOpen ? 'is-active' : ''}`}
@@ -1702,7 +1699,6 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           </div>
         )}
         </FadeContent>
-      </FadeContent>
       {helper && <aside className="selection-helper" aria-label="Sarvam reading companion">
         <div className="between">
           <span className="selection-helper-eyebrow">
