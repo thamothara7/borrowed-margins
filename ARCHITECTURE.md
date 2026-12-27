@@ -38,8 +38,8 @@ flowchart LR
 | Frontend client | `client/` | Shell (`app.js`), React 19 views (`components/`), shadcn-style UI (`components/ui/`), plain-CSS React Bits motion (`components/reactbits/`), PDF/EPUB/DOCX/MD importers, IndexedDB v2 (`lib/library-store.js`), OAuth (`lib/cloud.js`) |
 | Backend services | `backend/` | HTTP server (`server.mjs`), shared CSRF/CSP/body helpers (`http.mjs`), PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), sliding-window limiter (`rate-limit.mjs`), Sarvam adapter (`sarvam.mjs`), library/capsules/shares handlers |
 | Serverless adapters | `api/` | 6 Vercel functions (`cloud-config`, `health`, `library`, `capsules`, `shares`, and consolidated `sarvam` router via `vercel.json` rewrites) delegating directly to `backend/` |
-| Expiring share relay | `relay/` | Rust/Axum microservice storing encrypted-free UUID snapshots in Redis (`SET book:<uuid> NX EX 86400`) |
-| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 46 Node tests |
+| Expiring share relay | `relay/` | Rust/Axum microservice storing book snapshots keyed by UUID in Redis (`SET book:<uuid> NX EX 86400`) |
+| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and the Node test suite |
 
 ---
 
@@ -73,7 +73,7 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `GET /api/health` | Public | Reports PostgreSQL, cache backend (`redis` / `memory`), relay, OAuth, and Sarvam readiness. |
 | `GET /api/cloud-config` | Public | Exposes public OAuth client IDs and feature flags (never secrets). |
 | `GET / PUT / DELETE /api/library` | Verified Bearer token (`X-BM-Provider`) | Per-account book snapshot backups (≤ 4 MB per book, cache-aside). |
-| `GET / PUT / DELETE /api/capsules` | Verified Bearer token (`X-BM-Provider`) | Two-way capsule sync and direct email inbox delivery. |
+| `GET / PUT / DELETE /api/capsules` | Verified Bearer token (`X-BM-Provider`) | Syncs outgoing capsules and incoming notes. New notes can be addressed by email. Replies use the original capsule ID to resolve its author’s provider and account ID. |
 | `POST /api/shares` · `GET /api/shares/:id` | Same-origin CSRF on `POST` | Creates and fetches 7-day PostgreSQL share links (≤ 4 MB) or 24-hour Rust relay links (≤ 30 MB). |
 
 ---
@@ -91,7 +91,7 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `bm:lib:list:<provider>:<owner>` | 60 s | Cleared on `PUT` / `DELETE /api/library` |
 | `bm:lib:book:<provider>:<owner>:<id>` | 300 s | Cleared on `PUT` / `DELETE /api/library?id=<id>` |
 | `bm:capsules:own:<provider>:<owner>` | 25 s | Cleared on `PUT` / `DELETE /api/capsules` |
-| `bm:capsules:inbox:<sha256(email)>` | 25 s | Cleared when a capsule is delivered to or deleted for that email |
+| `bm:capsules:account-inbox:<provider>:<owner>` | 25 s | Caches the inbox returned for a signed-in account |
 | `bm:tr:<target>:<mode>:<sha256(text)>` | 24 h | Mayura v1 translations |
 | `bm:lid:<sha256(sample)>` | 24 h | Sarvam Language ID (`/text-lid`) detections |
 | `bm:tl:<src>:<target>:<sha256(text)>` | 24 h | Sarvam Transliteration (`/transliterate`) phonetic conversions |
@@ -128,6 +128,14 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 - In-progress **Leave a note** drafts persist in `localStorage` (`bm-note-draft`) and clear automatically when sealed.
 - OAuth access tokens (`bm-oauth-sessions`) stay in `localStorage` only until expiry or sign-out, syncing across tabs via the `storage` event; any `401` disconnects immediately.
 
+### Reader state across devices
+
+With file access to Google Drive or Dropbox, the browser reads and writes `borrowed-margins-state.json` in the provider’s app folder. The client pulls the file when a session becomes available, merges it with local state, and schedules uploads after local saves. The `bm-state-1` format carries per-book progress, favorites, reading activity, preferences and profile bio. Restoring the corresponding book is a separate operation. See [the merge implementation](shared/reader-sync.js) and [provider file operations](client/lib/cloud.js).
+
+### Starter catalog
+
+The Discover view searches the four bundled titles locally. Each entry has a stable book ID, which the bookshelf uses to offer **Read book** for an existing copy. Adding *The Window Seat* also installs its pinned sample note. On the web, the client loads the selected classic from `/books/`. The portable build embeds the same texts in the HTML so readers can add them offline. See [the catalog](client/lib/discover-books.js) and [portable build](scripts/bundle.mjs).
+
 ### Book & Capsule Codecs (`shared/exchange.js`, `shared/core.js`)
 
 - **Import limits**: up to **25 MB** source file, **60 MB** expanded EPUB/DOCX archive, **10M characters** / **30,000 scenes** per book, and **30 MB** `.marginbook` packets.
@@ -144,6 +152,6 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 | --- | --- | --- |
 | **Zero-Tailwind custom CSS** | Full typographic control (`Newsreader` + `Plus Jakarta Sans`), strict CSP compliance, tiny bundle, clean light/dark archival tokens. | Maintain media queries carefully across breakpoints. |
 | **Record-per-book IndexedDB v2** | Importing a 4M+ character novel writes once; page turns and streak updates stay instant. | Base64 audio inside JSON adds ~33% overhead; move media to object storage (R2/S3) if libraries grow media-heavy. |
-| **Proportional sentence line tracking** | `Bulbul v3` REST returns MP3 without word-level timestamps; character-weight mapping tracks smoothly across English & Indic scripts with zero extra API calls. | Variable speaking pauses can cause slight drift; upgrade to streaming timestamps if/when supported. |
+| **Narration tracking** | The reader uses word timestamps when available and estimates position from paragraph playback progress otherwise. Browsers with CSS Custom Highlight support paint sentence and word ranges over the existing text nodes, preserving wrapping and inline formatting. | Estimated timing can drift around pauses. Romanized text uses weighted timing. |
 | **Dual share backends** | Postgres `/api/shares` works seamlessly on Vercel (7-day TTL, ≤ 4 MB); Rust/Axum + Redis relay handles Docker self-hosting (24 h TTL, ≤ 30 MB). | Optional client-side AES-GCM encryption (key in URL `#fragment`) would add zero-knowledge sharing. |
 | **Backend-only configuration** | Prevents credential leaks and ensures consistent OAuth/DB/AI behavior across browsers. | Configure `REDIS_URL` (e.g. Upstash) on Vercel for globally shared cache and rate-limit state across cold starts. |
