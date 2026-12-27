@@ -5,6 +5,7 @@ import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due} from '../../shared/core.js';
 import {SARVAM_LANGUAGES, SARVAM_VOICES} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
+import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
 import {BlurText} from './reactbits/BlurText.jsx';
 import {SplitText} from './reactbits/SplitText.jsx';
 import {GlareHover} from './reactbits/GlareHover.jsx';
@@ -472,6 +473,20 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   };
 
   useEffect(() => {
+    let active = true;
+    loadBookTranslationCache(book.id).then(cached => {
+      if (!active) return;
+      if (Object.keys(cached.translations).length) {
+        setTranslations(prev => ({...cached.translations, ...prev}));
+      }
+      if (Object.keys(cached.transliterations).length) {
+        setTransliterations(prev => ({...cached.transliterations, ...prev}));
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [book.id]);
+
+  useEffect(() => {
     if (!aiEnabled) return;
     let active = true;
     fetch('/api/voices/list', {
@@ -488,52 +503,65 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
 
   function schedulePrefetchNext(nextLang, nextSpeaker, withAudio = false) {
     clearTimeout(prefetchTimerRef.current);
-    const nextPage = page + 1;
-    if (nextPage >= book.scenes.length) return;
+    const pages = [page + 1, ...(withAudio ? [] : [page + 2])].filter(p => p < book.scenes.length);
+    if (!pages.length) return;
     prefetchTimerRef.current = setTimeout(() => {
-      const trKey = `${book.id}:${nextPage}:${nextLang}`;
-      const audKey = `${book.id}:${nextPage}:${nextLang}:${nextSpeaker}`;
-      const nextText = cleanForTranslate(book.scenes[nextPage].join('\n\n'));
-      if (!nextText) return;
-      if (withAudio && !audioCacheRef.current.has(audKey) && !inFlightRef.current.has(audKey)) {
-        const promise = (async () => {
-          const endpoint = nextLang !== 'en-IN' && !translations[trKey] ? '/api/translate-and-speak' : '/api/speak';
-          const body = endpoint === '/api/translate-and-speak'
-            ? {text: nextText.slice(0, 2000), target: nextLang, speaker: nextSpeaker}
-            : {text: (translations[trKey]?.join('\n\n') || nextText).slice(0, 2500), language: nextLang, speaker: nextSpeaker};
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(25000)
-          });
-          if (!res.ok) return;
-          const data = await res.json().catch(() => ({}));
-          if (data.translatedText) {
-            const parts = String(data.translatedText).split(/\n{2,}/).filter(Boolean);
-            setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts.length ? parts : [data.translatedText]}));
-          }
-          if (typeof data.audio === 'string' && data.audio) audioCacheRef.current.set(audKey, data.audio);
-        })().catch(() => {}).finally(() => inFlightRef.current.delete(audKey));
-        inFlightRef.current.set(audKey, promise);
-      } else if (!withAudio && nextLang !== 'en-IN' && !translations[trKey] && !inFlightRef.current.has(trKey)) {
-        const promise = (async () => {
-          const res = await fetch('/api/translate', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-            body: JSON.stringify({text: nextText.slice(0, 2000), target: nextLang}),
-            signal: AbortSignal.timeout(22000)
-          });
-          if (!res.ok) return;
-          const data = await res.json().catch(() => ({}));
-          if (data.translatedText) {
-            const parts = String(data.translatedText).split(/\n{2,}/).filter(Boolean);
-            setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts.length ? parts : [data.translatedText]}));
-          }
-        })().catch(() => {}).finally(() => inFlightRef.current.delete(trKey));
-        inFlightRef.current.set(trKey, promise);
+      for (const nextPage of pages) {
+        const trKey = `${book.id}:${nextPage}:${nextLang}`;
+        const audKey = `${book.id}:${nextPage}:${nextLang}:${nextSpeaker}`;
+        const nextText = cleanForTranslate(book.scenes[nextPage].join('\n\n'));
+        if (!nextText) continue;
+        if (withAudio && nextPage === page + 1 && !audioCacheRef.current.has(audKey) && !inFlightRef.current.has(audKey)) {
+          const promise = (async () => {
+            const endpoint = nextLang !== 'en-IN' && !translations[trKey] ? '/api/translate-and-speak' : '/api/speak';
+            const body = endpoint === '/api/translate-and-speak'
+              ? {text: nextText.slice(0, 2000), target: nextLang, speaker: nextSpeaker}
+              : {text: (translations[trKey]?.join('\n\n') || nextText).slice(0, 2500), language: nextLang, speaker: nextSpeaker};
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(25000)
+            });
+            if (!res.ok) return null;
+            const data = await res.json().catch(() => ({}));
+            if (data.translatedText) {
+              const fromArr = Array.isArray(data.paragraphs) ? data.paragraphs.map(p => String(p || '').trim()).filter(Boolean) : [];
+              const parts = fromArr.length ? fromArr : String(data.translatedText).split(/\n{2,}/).filter(Boolean);
+              if (parts.length) {
+                setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts}));
+                putTranslationCache('tr', book.id, trKey, parts);
+              }
+            }
+            if (typeof data.audio === 'string' && data.audio) audioCacheRef.current.set(audKey, data.audio);
+            return data;
+          })().catch(() => null).finally(() => inFlightRef.current.delete(audKey));
+          inFlightRef.current.set(audKey, promise);
+        } else if (!withAudio && nextLang !== 'en-IN' && !translations[trKey] && !inFlightRef.current.has(trKey)) {
+          const promise = (async () => {
+            const res = await fetch('/api/translate', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+              body: JSON.stringify({text: nextText.slice(0, 2000), target: nextLang}),
+              signal: AbortSignal.timeout(22000)
+            });
+            if (!res.ok) return null;
+            const data = await res.json().catch(() => ({}));
+            if (data.translatedText) {
+              const fromArr = Array.isArray(data.paragraphs) ? data.paragraphs.map(p => String(p || '').trim()).filter(Boolean) : [];
+              const parts = fromArr.length ? fromArr : String(data.translatedText).split(/\n{2,}/).filter(Boolean);
+              if (parts.length) {
+                setTranslations(prev => prev[trKey] ? prev : ({...prev, [trKey]: parts}));
+                putTranslationCache('tr', book.id, trKey, parts);
+                return parts;
+              }
+            }
+            return null;
+          })().catch(() => null).finally(() => inFlightRef.current.delete(trKey));
+          inFlightRef.current.set(trKey, promise);
+        }
       }
-    }, 900);
+    }, 250);
   }
 
   const transKey = `${book.id}:${page}:${targetLang}`;
@@ -615,6 +643,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         : String(data.transliteratedText || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
       if (!parts.length) throw Error('No transliterated text returned for this scene.');
       setTransliterations(prev => ({...prev, [reqKey]: parts}));
+      putTranslationCache('tl', book.id, reqKey, parts);
       if (translitTicketRef.current === ticket) {
         setTrackedIndex(null);
         setShowRoman(true);
@@ -680,22 +709,43 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     if (stopAudio) stopSceneAudio();
     if (translations[key]) {
       setShowTranslated(true);
+      schedulePrefetchNext(nextLang, speaker, false);
       return translations[key];
+    }
+    const existingFlight = inFlightRef.current.get(key);
+    if (existingFlight) {
+      setTranslating(true);
+      try {
+        const prefetched = await existingFlight;
+        if (prefetched?.length) {
+          setShowTranslated(true);
+          schedulePrefetchNext(nextLang, speaker, false);
+          return prefetched;
+        }
+      } finally {
+        setTranslating(false);
+      }
     }
     setTranslating(true);
     try {
       const joined = cleanForTranslate(book.scenes[page].join('\n\n'));
-      const response = await fetch('/api/translate', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-        body: JSON.stringify({text: joined.slice(0, 2000), target: nextLang}),
-        signal: AbortSignal.timeout(22000)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw Error(data.error || 'Could not translate this scene.');
-      const parts = String(data.translatedText || '').split(/\n{2,}/).filter(Boolean);
-      const result = parts.length ? parts : [data.translatedText];
+      const promise = (async () => {
+        const response = await fetch('/api/translate', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+          body: JSON.stringify({text: joined.slice(0, 2000), target: nextLang}),
+          signal: AbortSignal.timeout(22000)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(data.error || 'Could not translate this scene.');
+        const fromArr = Array.isArray(data.paragraphs) ? data.paragraphs.map(p => String(p || '').trim()).filter(Boolean) : [];
+        const parts = fromArr.length ? fromArr : String(data.translatedText || '').split(/\n{2,}/).filter(Boolean);
+        return parts.length ? parts : [data.translatedText];
+      })();
+      inFlightRef.current.set(key, promise);
+      const result = await promise;
       setTranslations(prev => ({...prev, [key]: result}));
+      putTranslationCache('tr', book.id, key, result);
       setShowTranslated(true);
       schedulePrefetchNext(nextLang, speaker, false);
       return result;
@@ -703,6 +753,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       setTranslateError(err.message || 'Translation failed.');
       return null;
     } finally {
+      inFlightRef.current.delete(key);
       setTranslating(false);
     }
   }
@@ -746,6 +797,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         const result = parts.length ? parts : [data.translatedText];
         if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this scene.');
         setTranslations(prev => ({...prev, [trKey]: result}));
+        putTranslationCache('tr', book.id, trKey, result);
         audioCacheRef.current.set(audKey, data.audio);
         if (speakTicketRef.current === ticket) {
           setShowTranslated(true);

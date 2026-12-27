@@ -394,6 +394,27 @@ export async function transliterateText(text, sourceLanguage, targetLanguage, ap
   return result;
 }
 
+function packParallelBatches(paragraphs, maxBatchChars = 380, maxBatches = 4) {
+  const totalChars = paragraphs.reduce((sum, p) => sum + p.length, 0);
+  const targetChars = Math.max(maxBatchChars, Math.ceil(totalChars / maxBatches));
+  const batches = [];
+  let current = [];
+  let currentLen = 0;
+  for (const para of paragraphs) {
+    const addedLen = current.length ? para.length + 2 : para.length;
+    if (current.length && batches.length < maxBatches - 1 && currentLen + addedLen > targetChars) {
+      batches.push(current.join('\n\n'));
+      current = [para];
+      currentLen = para.length;
+    } else {
+      current.push(para);
+      currentLen += addedLen;
+    }
+  }
+  if (current.length) batches.push(current.join('\n\n'));
+  return batches;
+}
+
 export async function translateText(text, targetLanguage, apiKey, transport = fetch, {sourceLanguage = 'auto', mode = 'modern-colloquial'} = {}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
     bad(400, 'Choose text up to 2,000 characters to translate.');
@@ -401,29 +422,56 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
   if (!isValidLanguageCode(targetLanguage)) bad(400, 'Choose a supported target language.');
   const src = sourceLanguage === 'auto' || isValidLanguageCode(sourceLanguage) ? sourceLanguage : 'auto';
   const cleanMode = mode === 'formal' ? 'formal' : 'modern-colloquial';
+  const sourceParagraphs = text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  if (src !== 'auto' && src === targetLanguage) {
+    return {
+      translatedText: sourceParagraphs.join('\n\n'),
+      paragraphs: sourceParagraphs,
+      sourceLanguage: src,
+      targetLanguage
+    };
+  }
 
   const cacheKey = `tr:${targetLanguage}:${cleanMode}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
   const cached = await cacheGetJson(cacheKey);
-  if (cached?.translatedText) return {...cached, cached: true};
-
-  const json = await callSarvam(
-    'translate',
-    {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
-    JSON.stringify({
-      input: text,
-      source_language_code: src,
-      target_language_code: targetLanguage,
-      model: 'mayura:v1',
-      mode: cleanMode
-    }),
-    transport
-  );
-  if (typeof json?.translated_text !== 'string' || !json.translated_text.trim()) {
-    bad(502, 'Sarvam did not return a translation. Try again.');
+  if (cached?.translatedText) {
+    const paragraphs = Array.isArray(cached.paragraphs) && cached.paragraphs.length
+      ? cached.paragraphs
+      : String(cached.translatedText).split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    return {...cached, paragraphs, cached: true};
   }
+
+  // Split longer multi-paragraph scenes into up to 4 parallel Mayura v1 calls to cut latency.
+  const batches = text.length > 420 && sourceParagraphs.length > 1
+    ? packParallelBatches(sourceParagraphs, 380, 4)
+    : [text];
+  let detectedSource = src;
+  const outputs = await Promise.all(batches.map(async batch => {
+    const json = await callSarvam(
+      'translate',
+      {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+      JSON.stringify({
+        input: batch,
+        source_language_code: src,
+        target_language_code: targetLanguage,
+        model: 'mayura:v1',
+        mode: cleanMode
+      }),
+      transport
+    );
+    if (typeof json?.translated_text !== 'string' || !json.translated_text.trim()) {
+      bad(502, 'Sarvam did not return a translation. Try again.');
+    }
+    if (detectedSource === 'auto' && typeof json?.source_language_code === 'string' && json.source_language_code) {
+      detectedSource = json.source_language_code;
+    }
+    return json.translated_text.trim();
+  }));
+  const paragraphs = outputs.flatMap(part => part.split(/\n{2,}/).map(p => p.trim()).filter(Boolean));
   const result = {
-    translatedText: json.translated_text.trim(),
-    sourceLanguage: json.source_language_code || src,
+    translatedText: paragraphs.join('\n\n'),
+    paragraphs,
+    sourceLanguage: detectedSource,
     targetLanguage
   };
   await cacheSet(cacheKey, result, TRANSLATE_CACHE_TTL);
@@ -615,6 +663,7 @@ export async function sarvam(path, content, type, apiKey, transport = fetch, opt
     return {
       ...(translated ? {
         translatedText: translated.translatedText,
+        paragraphs: translated.paragraphs,
         sourceLanguage: translated.sourceLanguage,
         targetLanguage: translated.targetLanguage,
         translationCached: Boolean(translated.cached)

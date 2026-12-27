@@ -1,4 +1,5 @@
 import {openLibrary} from './lib/library-store.js';
+import {deleteBookTranslationCache} from './lib/translation-cache.js';
 import {CloudPanel} from './components/CloudPanel.jsx';
 import {
   activeUser, cloudSupported, deleteCloudCapsule, disconnect, finishDropbox, libraryEnabled,
@@ -1017,7 +1018,7 @@ async function action(a,v,el){
     case 'cloud':case 'account':openCloud(b?.id);break;
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
-    case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);delete state.reading[v];save();go('shelf')}break;
+    case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);delete state.reading[v];deleteBookTranslationCache(v);save();go('shelf')}break;
     case 'remove':if(confirm('Delete this copy of the capsule?')){const removed=state.notes.splice(Number(v),1)[0];save();render();const u=activeUser();if(removed&&u&&libraryEnabled())deleteCloudCapsule(u.provider,removed.id).catch(()=>{});}break;
     case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save();book=null;draft=null;voice=null;go('shelf')}break;
   }

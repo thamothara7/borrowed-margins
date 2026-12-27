@@ -366,6 +366,25 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
   assert.equal(hiVoice.transcript, 'नमस्ते दोस्त।');
   assert.equal(hiVoice.originalTranscript, 'வணக்கம் நண்பா.');
 
+  // Multi-paragraph scenes > 420 chars split into parallel Mayura v1 batches with preserved order
+  let batchCalls = 0;
+  const multiScene = Array.from({length: 4}, (_, i) => `Paragraph ${i + 1}: ` + 'Reading together across pages. '.repeat(6).trim()).join('\n\n');
+  assert(multiScene.length > 600);
+  const batched = await sarvam(
+    '/api/translate',
+    Buffer.from(JSON.stringify({text: multiScene, target: 'ta-IN'})),
+    'application/json',
+    'k',
+    async (url, options) => {
+      batchCalls++;
+      const body = JSON.parse(options.body);
+      return Response.json({translated_text: 'TA:' + body.input, source_language_code: 'en-IN'});
+    }
+  );
+  assert(batchCalls >= 2, 'expected parallel Mayura batches for long multi-paragraph scene');
+  assert.equal(batched.paragraphs.length, 4);
+  assert(batched.paragraphs[0].startsWith('TA:Paragraph 1:'));
+
   // Invalid target language rejected
   await assert.rejects(
     sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'Hello', target: 'xx-XX'})), 'application/json', 'k', mockTransport),
