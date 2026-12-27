@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://borrowed-margins.vercel.app/">Live Demo</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="TECHNICAL_AUDIT.md">Technical audit</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#environment-variables">Configuration</a>
 </p>
@@ -49,7 +50,7 @@ Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`)
 | **Saaras v4** | `POST /api/transcribe`, `POST /api/align-words` | Transcribes code-mixed voice capsules, powers **Dictate** inside *Leave a note* and voice Q&A, translates spoken notes, and returns `timestamp_granularity="word"` timestamps for exact word-by-word narration highlighting. |
 | **Mayura v1** | `POST /api/translate` | Parallel paragraph translation across 11 Indian languages with 24 h server cache, persistent IndexedDB cache, and `page +1/+2` prefetch. |
 | **Bulbul v3** | `POST /api/speak` | Narrates paragraph-by-paragraph with lookahead prefetch as cached **24 kHz MP3** audio (1 h TTL), **10 voices**, **Storyteller / Calm / Dramatic** `temperature` + `pace` presets, ellipsis-preserving cleanup, and an interactive landing-page sample player. |
-| **Story Q&A & Recap** | `POST /api/ask`, `POST /api/recap` | Spoiler-free **Ask the book** companion (typed or voice-dictated, spoken answers) and **Catch me up** 2–3 sentence recaps, strictly scoped to scenes read so far (cached 24 h). |
+| **Story Q&A & Recap** | `POST /api/ask`, `POST /api/recap` | **Ask the book** companion (typed or voice-dictated, spoken answers) and **Catch me up** 2–3 sentence recaps. The reader sends the excerpt read so far; the server cannot independently verify progress in a local book. Cached 24 h. |
 | **Sarvam 105B** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
 | **Language ID** | `POST /api/detect-language` | Automatically detects an imported book’s language and script (`/text-lid`, cached 24 h) so **Listen** and **Translate** pick accurate defaults. |
 | **Transliteration** | `POST /api/transliterate` | Converts Indian-script scenes into phonetic Roman script (`Native` / `Roman` toggle, per-paragraph alignment, cached 24 h) while keeping native audio narration. |
@@ -117,6 +118,8 @@ Check live backend readiness anytime at `GET /api/health`.
 
 - **One-click batch backup & restore**: Back up or restore all books at once across **Google Drive**, **Dropbox**, or **PostgreSQL account backups**, with a live progress bar, 4 MB PostgreSQL size pre-checks, early stop on `401`/`429`, and per-book summaries (`Done`, `Skipped`, `Failed`).
 - **Capsule replies** — Open a discovered note, choose **Reply in the margin**, write or record your response, then select **Send reply**. For a synced original, the reply goes to its author’s Capsules inbox using their account ID. If the app cannot find the sender account for an imported note, ask the author to sign in and sync the original capsule.
+- **Passage recovery** — New notes store quote/context fingerprints alongside exact positions. An imported note can follow a uniquely matching passage after normalization or scene movement. Repeated or missing matches remain unresolved so the app cannot attach a private note to the wrong text.
+- **Privacy boundary** — “Sealed” controls when the reader displays a note. Capsule packets, account backups, recordings, and share packets are stored as plaintext by their respective storage providers. Share only with people you trust; see [the technical audit](TECHNICAL_AUDIT.md) for precise guarantees.
 - **Session persistence**: Short-lived Google/Dropbox OAuth tokens persist in `localStorage` (`bm-oauth-sessions`) across reloads and sync across tabs until expiry or explicit sign-out (`401` responses disconnect immediately).
 - **Reader sync** — With Google Drive or Dropbox file access, the app uses `borrowed-margins-state.json` to sync progress, streaks, favorites, profile bio, and reader preferences across devices. Book backups and share links contain the readable copy. See the [privacy notice](public/privacy.html) for storage details.
 
@@ -160,9 +163,10 @@ borrowed-margins/
 ```sh
 npm test                 # builds the client and runs the automated test suite
 npm run build:preview    # verifies both portable bundle and Vercel site/ output
+BM_TEST_DATABASE_URL='postgres://...@127.0.0.1:5432/bm_audit_test' node --test test/database-access.test.js
 ```
 
-> **Note**: Unit tests exercise domain codecs, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. Verify live microphone recording, cross-device sharing, and real Sarvam API credits directly in your deployed environment. Built for the **Sarvam Year-End Hackathon (Read More Books track)**.
+> **Note**: Unit tests exercise domain codecs, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. The PostgreSQL authorization test runs only with an explicitly supplied **local** `bm_audit_test` database. Live microphone recording, cross-device sharing, and Sarvam credit behavior remain manual checks. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for test limits and measured bundle size.
 
 ### Licenses & Credits
 

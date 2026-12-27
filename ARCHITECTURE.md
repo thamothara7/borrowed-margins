@@ -14,7 +14,7 @@ flowchart LR
   CDN["Static Site (Vercel site/ or local Node)"]
   API["Backend API (backend/server.mjs or api/*.mjs)"]
   CACHE["Cache & Rate Limit (Redis or LRU 500/16 MB)"]
-  DB["PostgreSQL (bm_users, bm_library, bm_capsules, bm_shares)"]
+  DB["PostgreSQL (users, library, capsules, hidden notes, shares)"]
   RELAY["Rust/Axum Relay (24 h Redis TTL)"]
   OAUTH["Google Drive / Dropbox OAuth"]
   AI["Sarvam AI (Saaras v4, Mayura v1, Bulbul v3, 105B)"]
@@ -91,7 +91,8 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `bm:lib:list:<provider>:<owner>` | 60 s | Cleared on `PUT` / `DELETE /api/library` |
 | `bm:lib:book:<provider>:<owner>:<id>` | 300 s | Cleared on `PUT` / `DELETE /api/library?id=<id>` |
 | `bm:capsules:own:<provider>:<owner>` | 25 s | Cleared on `PUT` / `DELETE /api/capsules` |
-| `bm:capsules:account-inbox:<provider>:<owner>` | 25 s | Caches the inbox returned for a signed-in account |
+| `bm:capsules:account-inbox:<provider>:<owner>` | 25 s | Caches the inbox returned for a signed-in account; sender deletion invalidates it |
+| `bm:share:v2:<uuid>` | At most 1 h and never beyond link expiry | Cached PostgreSQL book share; versioned namespace avoids old overlong entries |
 | `bm:tr:<target>:<mode>:<sha256(text)>` | 24 h | Mayura v1 translations |
 | `bm:lid:<sha256(sample)>` | 24 h | Sarvam Language ID (`/text-lid`) detections |
 | `bm:tl:<src>:<target>:<sha256(text)>` | 24 h | Sarvam Transliteration (`/transliterate`) phonetic conversions |
@@ -142,6 +143,28 @@ The Discover view searches the four bundled titles locally. Each entry has a sta
 - **Starter books**: Project Gutenberg preambles are moved behind the story body so reading begins at Chapter I while retaining the complete Project Gutenberg license at the end.
 - **Safe Markdown rendering**: `shared/markdown.js` parses headings, emphasis, strikethrough, inline/fenced code, blockquotes, lists, tasks, tables, and safe `http(s)` links directly into React elements (zero raw HTML injection).
 - **Audio capsules (`bm1`)**: capped at **1.5 MB** raw / 20 s clips, strict MIME allowlist, and base64 validation. Note sealing is a reading experience — exported `.margin` / `.marginbook` files are unencrypted JSON, so users are warned to share only with trusted recipients.
+- **Passage anchors**: new notes record an exact UTF-16 selection, a normalized quote fingerprint, 32-character prefix/suffix context, and a context-derived passage ID. Exact coordinates resolve first. If import normalization moves text, NFC/whitespace-normalized quote matching searches the book and only a single context-compatible candidate can relocate the note. Multiple matches are explicitly ambiguous and do not reveal a note. Legacy `bm1` files remain readable at their exact location; without context evidence they do not relocate after an exact miss. This is conservative recovery, not unrestricted fuzzy attachment.
+- **Capsule access**: a synced reply can address its parent author only when the caller's verified account or verified email is the parent recipient. A recipient deleting a note records a `bm_capsule_hidden` tombstone; only the original sender can delete the shared row. PostgreSQL integration coverage uses a disposable local database.
+- **Privacy limits**: account backups, notes, recordings, and shares are plaintext in PostgreSQL; portable files are plaintext JSON; expiring links are bearer links. OAuth access tokens persist in browser `localStorage` until expiration or sign-out. Sealing and spoiler controls are product behavior, not cryptographic confidentiality. Q&A and recap receive excerpts selected by the client; the server cannot independently establish read progress for a local-only book.
+
+### Passage and sync data flows
+
+```mermaid
+sequenceDiagram
+  participant Reader as Browser reader
+  participant IDB as IndexedDB v2
+  participant API as Account API
+  participant PG as PostgreSQL
+  Reader->>IDB: Save book + note with revision check
+  Reader->>API: Sync capsule with verified OAuth bearer
+  API->>PG: Parameterized sender-owned upsert
+  PG-->>API: Source row + recipient address
+  API-->>Reader: Saved / conflict / unavailable
+  Reader->>IDB: Preserve local source on failure
+  Reader->>Reader: Resolve exact anchor, then unique normalized match
+```
+
+The account capsule sync and provider reader-state merge are separate channels. IndexedDB's revision check prevents a stale tab from silently committing a write; it does not automatically reconcile divergent tabs or interrupted cloud uploads. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and open work.
 - **CSP parity**: `backend/http.mjs`, `backend/server.mjs`, and `vercel.json` share an identical Content Security Policy (tested automatically in `test/`), allowing Google Fonts (`Newsreader` + `Plus Jakarta Sans`), Google Identity Services, Google Picker, and Dropbox APIs with `object-src 'none'`, `base-uri 'none'`, and `frame-ancestors 'none'`.
 
 ---
