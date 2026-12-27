@@ -812,3 +812,79 @@ test('reader-sync merges streaks, progress, favorites, and profile safely across
   assert.equal(nextState.prefs.night, true);
   assert.equal(nextState.prefs.margin, 'medium');
 });
+
+test('createApp supports Render/proxy hosted mode with host, HTTPS origin, and ALLOWED_ORIGINS checks', async () => {
+  const {request: httpRequest} = await import('node:http');
+  const app = createApp({
+    apiKey: 'test-key-render',
+    oauth: {},
+    allowedHosts: ['borrowed-margins.onrender.com'],
+    allowedOrigins: ['https://borrowed-margins.vercel.app'],
+    trustProxy: true,
+    transport: async () => Response.json({translated_text: 'வணக்கம்'})
+  });
+  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+  const {port} = app.address();
+  const call = (path, {method = 'GET', headers = {}, body} = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({host: '127.0.0.1', port, path, method, headers}, res => {
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => resolve({status: res.statusCode, body: data}));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+  try {
+    const badHost = await call('/api/health', {headers: {Host: 'evil.example'}});
+    assert.equal(badHost.status, 403);
+
+    const okHealth = await call('/api/health', {headers: {Host: 'borrowed-margins.onrender.com', 'X-Forwarded-Proto': 'https'}});
+    assert.equal(okHealth.status, 200);
+
+    const html = await call('/', {headers: {Host: 'borrowed-margins.onrender.com', 'X-Forwarded-Proto': 'https'}});
+    assert.equal(html.status, 200);
+    assert.equal(html.body.includes('name="author-server"'), false);
+
+    const badOrigin = await call('/api/translate', {
+      method: 'POST',
+      headers: {
+        Host: 'borrowed-margins.onrender.com',
+        'X-Forwarded-Proto': 'https',
+        Origin: 'https://evil.example',
+        'X-BM-Request': '1',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({text: 'Hello', target: 'ta-IN'})
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const sameHttps = await call('/api/translate', {
+      method: 'POST',
+      headers: {
+        Host: 'borrowed-margins.onrender.com',
+        'X-Forwarded-Proto': 'https',
+        Origin: 'https://borrowed-margins.onrender.com',
+        'X-BM-Request': '1',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({text: 'Hello', target: 'ta-IN'})
+    });
+    assert.equal(sameHttps.status, 200);
+
+    const proxiedOrigin = await call('/api/translate', {
+      method: 'POST',
+      headers: {
+        Host: 'borrowed-margins.onrender.com',
+        'X-Forwarded-Proto': 'https',
+        Origin: 'https://borrowed-margins.vercel.app',
+        'X-BM-Request': '1',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({text: 'Hello', target: 'ta-IN'})
+    });
+    assert.equal(proxiedOrigin.status, 200);
+  } finally {
+    await new Promise(resolve => app.close(resolve));
+  }
+});

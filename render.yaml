@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: borrowed-margins
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: DROPBOX_CLIENT_ID
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

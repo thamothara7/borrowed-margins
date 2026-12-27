@@ -52,13 +52,60 @@ async function bytes(req, limit) {
   return Buffer.concat(chunks);
 }
 
-export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetch, relayUrl, readerOrigin, recipientOnly = false, oauth} = {}) {
+function parseList(value) {
+  return String(value || '')
+    .split(',')
+    .map(item => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function normalizeOriginList(value) {
+  const out = new Set();
+  for (const item of String(value || '').split(',')) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    try { out.add(new URL(trimmed).origin); } catch {}
+  }
+  return out;
+}
+
+export function createApp({
+  apiKey = process.env.SARVAM_API_KEY,
+  transport = fetch,
+  relayUrl,
+  readerOrigin,
+  recipientOnly = false,
+  oauth,
+  allowedHosts,
+  allowedOrigins,
+  trustProxy = process.env.TRUST_PROXY === '1' || process.env.RENDER === 'true'
+} = {}) {
   const recipient = readerOrigin && new URL(readerOrigin);
   if (recipient && (!['https:', 'http:'].includes(recipient.protocol) || recipient.origin !== readerOrigin)) {
     throw Error('READER_ORIGIN must be a full HTTP or HTTPS origin with no path.');
   }
   apiKey = apiKey?.trim();
+  const hostAllowlist = new Set(
+    allowedHosts
+      ? allowedHosts.map(h => String(h).trim().toLowerCase()).filter(Boolean)
+      : [...parseList(process.env.ALLOWED_HOSTS), ...parseList(process.env.RENDER_EXTERNAL_HOSTNAME)]
+  );
+  const originAllowlist = allowedOrigins
+    ? new Set(allowedOrigins.map(o => new URL(o).origin))
+    : normalizeOriginList(process.env.ALLOWED_ORIGINS);
+  const hosted = hostAllowlist.size > 0 || process.env.RENDER === 'true';
   let activeShares = 0;
+
+  const requestProto = req => {
+    if (!trustProxy) return 'http';
+    const raw = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    return raw === 'https' ? 'https' : 'http';
+  };
+  const isAllowedOrigin = (req, expectedOrigin) => {
+    const origin = req.headers.origin;
+    if (!origin) return false;
+    return origin === expectedOrigin || originAllowlist.has(origin);
+  };
 
   const resolveOauth = () => {
     const base = oauth ?? publicCloudConfig().oauth;
@@ -86,12 +133,18 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
 
     try {
       const port = req.socket.localPort;
+      const hostHeader = String(req.headers.host || '').toLowerCase();
+      const bareHost = hostHeader.replace(/:(80|443)$/, '');
       const validHost = recipientOnly
         ? req.headers.host === recipient?.host
-        : ['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host);
+        : ['localhost:' + port, '127.0.0.1:' + port].includes(hostHeader) ||
+          hostAllowlist.has(hostHeader) ||
+          hostAllowlist.has(bareHost);
       if (!validHost) bad(403, 'Unknown reader address.');
 
-      const path = new URL(req.url, 'http://localhost').pathname;
+      const proto = requestProto(req);
+      const expectedOrigin = proto + '://' + req.headers.host;
+      const path = new URL(req.url, expectedOrigin).pathname;
       const clientIp = clientIpFromNode(req);
 
       if (path === '/api/health' && req.method === 'GET') {
@@ -111,7 +164,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
 
       if (path === '/api/library') {
         const payload = req.method === 'PUT' ? await bytes(req, maxBackupBytes) : undefined;
-        const response = await libraryRequest(new Request('http://' + req.headers.host + req.url, {
+        const response = await libraryRequest(new Request(expectedOrigin + req.url, {
           method: req.method, headers: req.headers, body: payload
         }), {transport, clientIp});
         res.writeHead(response.status, Object.fromEntries(response.headers));
@@ -120,7 +173,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
 
       if (path === '/api/capsules') {
         const payload = req.method === 'PUT' ? await bytes(req, maxCapsuleBytes) : undefined;
-        const response = await capsulesRequest(new Request('http://' + req.headers.host + req.url, {
+        const response = await capsulesRequest(new Request(expectedOrigin + req.url, {
           method: req.method, headers: req.headers, body: payload
         }), {transport, clientIp});
         res.writeHead(response.status, Object.fromEntries(response.headers));
@@ -141,7 +194,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         if (!relayUrl || !recipient) {
           if (!isDatabaseConfigured()) bad(404, 'Link sharing is unavailable.');
           const payload = req.method === 'POST' ? await bytes(req, maxBookPacket) : undefined;
-          const response = await sharesRequest(new Request('http://' + req.headers.host + req.url, {
+          const response = await sharesRequest(new Request(expectedOrigin + req.url, {
             method: req.method, headers: req.headers, body: payload
           }), {transport, clientIp});
           res.writeHead(response.status, Object.fromEntries(response.headers));
@@ -149,7 +202,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         }
         const create = path === '/api/shares' && req.method === 'POST';
         const token = /^\/api\/shares\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(path)?.[1];
-        if (create && (recipientOnly || req.headers.origin !== 'http://' + req.headers.host ||
+        if (create && (recipientOnly || !isAllowedOrigin(req, expectedOrigin) ||
           req.headers['x-bm-request'] !== '1')) bad(403, 'Create links in the local reader.');
         if (!create && (!token || req.method !== 'GET')) bad(404, 'Unknown share.');
         if (!await enforceLimit(create ? 'share-create' : 'share-read', clientIp)) return;
@@ -191,8 +244,8 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
 
       if (recipientOnly && path.startsWith('/api/')) bad(403, 'Unavailable in the recipient reader.');
       if (path.startsWith('/api/')) {
-        if (req.method !== 'POST' || req.headers.origin !== 'http://' + req.headers.host || req.headers['x-bm-request'] !== '1') {
-          bad(403, 'Open the app on this computer.');
+        if (req.method !== 'POST' || !isAllowedOrigin(req, expectedOrigin) || req.headers['x-bm-request'] !== '1') {
+          bad(403, hosted ? 'Open the app from this site to use Sarvam AI.' : 'Open the app on this computer.');
         }
         const check = /^\/api\/sarvam\/check\/(saaras|105b)$/.exec(path)?.[1];
         const allowedSarvam = new Set([
@@ -252,7 +305,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
         file === 'index.html'
           ? payload.toString().replace(
             '<head>',
-            '<head><meta name="local-server" content="yes">' + (recipientOnly ? '' : '<meta name="author-server" content="yes">')
+            '<head><meta name="local-server" content="yes">' + (recipientOnly || hosted ? '' : '<meta name="author-server" content="yes">')
           )
           : payload
       );
@@ -266,8 +319,9 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const {RELAY_URL: relayUrl, READER_ORIGIN: readerOrigin} = process.env;
-  const port = Number(process.env.APP_PORT || 4173);
-  const bind = process.env.APP_BIND || '127.0.0.1';
+  const port = Number(process.env.PORT || process.env.APP_PORT || 4173);
+  const hosted = Boolean(process.env.RENDER === 'true' || process.env.PORT || process.env.ALLOWED_HOSTS);
+  const bind = process.env.APP_BIND || (hosted ? '0.0.0.0' : '127.0.0.1');
   createApp({relayUrl, readerOrigin}).listen(port, bind, () => console.log('Borrowed Margins on port', port));
   if (relayUrl && readerOrigin) {
     const recipientPort = Number(process.env.READER_PORT || 4181);
