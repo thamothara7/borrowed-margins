@@ -32,11 +32,14 @@ function splitForLimit(text, maxLen = 900) {
       current = part;
       continue;
     }
-    // Fall back to word-boundary split for a single oversized paragraph.
+    // Fall back to sentence-boundary then word-boundary split for an oversized paragraph.
     let rest = part.trim();
     while (rest.length > maxLen) {
-      const cut = rest.slice(0, maxLen).search(/\s+\S*$/u);
-      const end = cut > maxLen / 2 ? cut : maxLen;
+      const slice = rest.slice(0, maxLen);
+      const sentMatch = [...slice.matchAll(/[.!?।…]["”’)]*\s+/gu)].at(-1);
+      const sentCut = sentMatch && sentMatch.index + sentMatch[0].length > maxLen * 0.4 ? sentMatch.index + sentMatch[0].length : -1;
+      const wordCut = slice.search(/\s+\S*$/u);
+      const end = sentCut > 0 ? sentCut : (wordCut > maxLen / 2 ? wordCut : maxLen);
       chunks.push(rest.slice(0, end).trim());
       rest = rest.slice(end).trim();
     }
@@ -360,7 +363,7 @@ export async function transliterateText(text, sourceLanguage, targetLanguage, ap
   // Build flat work list keyed by paragraph index so long paragraphs rejoin with spaces,
   // while distinct paragraphs always stay 1:1 aligned.
   const jobs = sourceParagraphs.flatMap((para, pIdx) =>
-    splitForLimit(para, 900).map((chunk, cIdx) => ({pIdx, cIdx, chunk}))
+    splitForLimit(para, 450).map((chunk, cIdx) => ({pIdx, cIdx, chunk}))
   );
   const outputs = sourceParagraphs.map(() => []);
   const concurrency = 4;

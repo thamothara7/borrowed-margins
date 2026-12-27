@@ -384,7 +384,8 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 @media(max-width:480px){.import-paste-row{grid-template-columns:1fr}}
 
 /* Sarvam AI translation & voice toolbar */
-.reader-toolbar-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:-10px 0 22px}
+.reader-toolbar-wrap{position:relative;z-index:8;display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:-10px 0 22px}
+.reader-toolbar-wrap:has(.ui-select.is-open){z-index:30}
 .reader-translate-bar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--sage) 45%,var(--paper));box-shadow:0 2px 10px -6px rgba(18,76,64,.14);max-width:100%}
 .reader-translate-select{min-width:148px;max-width:190px}
 .reader-translate-select .ui-select-trigger{min-height:36px;height:36px;padding:0 12px 0 14px;border:0;border-radius:999px;background:transparent;font-size:.86rem;font-weight:600;color:var(--ink);box-shadow:none}
@@ -408,8 +409,12 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
   .reader-translate-select{flex:1;min-width:140px;max-width:none}
   .reader-tool-btn{flex:1}
 }
-.scene-audio-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-10px 0 22px;padding:8px 10px 8px 10px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--sage) 42%,var(--paper));box-shadow:0 4px 16px -10px rgba(18,76,64,.16)}
-.bm-audio{flex:1;min-width:0;width:100%;display:flex;align-items:center;gap:8px}
+.scene-audio-bar{position:relative;z-index:10;display:flex;flex-direction:column;gap:8px;margin:-6px 0 22px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 4px 16px -10px rgba(18,76,64,.14)}
+.scene-audio-bar:has(.ui-select.is-open){z-index:32}
+.scene-audio-top{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
+.scene-audio-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+.scene-audio-count{margin-left:auto;color:var(--muted)}
+.bm-audio{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .bm-audio-play{width:36px;height:36px;border-radius:999px;background:var(--green);color:#fff;flex-shrink:0;transition:transform .12s,background .16s}
 .bm-audio-play:hover{transform:scale(1.04)}
 .dark .bm-audio-play{color:#12241f}
@@ -428,8 +433,10 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .bm-audio-speed:hover{border-color:var(--green)}
 .bm-audio-mute{width:30px;height:30px;border-radius:999px;color:var(--muted);flex-shrink:0}
 .bm-audio-mute:hover{color:var(--ink);background:color-mix(in srgb,var(--sage) 75%,transparent)}
-.scene-audio-select{min-width:150px;max-width:185px}
-.scene-audio-select .ui-select-trigger{min-height:36px;padding:5px 10px;font-size:.84rem;border-radius:999px}
+.scene-audio-select{min-width:168px;max-width:220px}
+.scene-audio-select .ui-select-trigger,.scene-audio-style .ui-select-trigger{min-height:34px;padding:4px 12px;font-size:.84rem;border-radius:999px;background:var(--bg)}
+.scene-audio-style{min-width:142px;max-width:180px}
+.scene-audio-style .ui-select-menu{left:0;right:auto;min-width:max(100%,154px)}
 .scene-audio-close{width:32px;height:32px;flex-shrink:0;border-radius:999px}
 .sarvam-translate-box{display:grid;gap:8px;margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 .sarvam-translate-box .sarvam-inline-actions{margin:0}
@@ -445,7 +452,7 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .ui-select-placeholder{color:var(--muted);flex:1}
 .ui-select-chevron{color:var(--green);transition:transform .18s ease}
 .ui-select.is-open .ui-select-chevron{transform:rotate(180deg)}
-.ui-select-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;list-style:none;margin:0;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 16px 38px -12px #0f241c38;max-height:240px;overflow-y:auto}
+.ui-select-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:max(100%,150px);z-index:45;list-style:none;margin:0;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 16px 38px -12px #0f241c38;max-height:240px;overflow-y:auto}
 .ui-select-option{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:8px;font-size:.92rem;color:var(--ink);cursor:pointer;transition:background .12s,color .12s}
 .ui-select-option.is-active{background:var(--sage);color:var(--green)}
 .ui-select-option.is-selected{font-weight:700;color:var(--green)}
@@ -1019,7 +1026,6 @@ button.reading-record:hover{border-color:var(--green)}
 .bm-audio-step:hover:not(:disabled){background:var(--sage);color:var(--green)}
 .bm-audio-step:disabled{opacity:.35;cursor:not-allowed}
 .bm-audio-caption{font-size:.76rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;padding:0 2px}
-.scene-audio-style{min-width:124px;max-width:150px}
 .recap-card{margin:0 0 18px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--paper);display:grid;gap:10px}
 .recap-card p{margin:0;font-size:.96rem;line-height:1.58;color:var(--ink)}
 .recap-card>button{justify-self:start;min-height:36px;padding:0 14px;font-size:.86rem}

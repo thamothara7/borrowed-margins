@@ -1188,65 +1188,73 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
               </button>}
           </div>}
           {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
-            <AudioPlayer
-              src={activeAudio.url}
-              autoPlay
-              caption={activeAudio.total > 1 ? `${activeAudio.index + 1} / ${activeAudio.total}` : ''}
-              hasPrev={activeAudio.index > 0}
-              hasNext={activeAudio.index + 1 < activeAudio.total}
-              onPrev={() => playParagraph(activeAudio.index - 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
-              onNext={() => playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
-              onEnded={() => {
-                if (activeAudio.index + 1 < activeAudio.total) {
-                  playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
-                } else {
-                  setTrackedIndex(null);
-                }
-              }}
-              onProgress={info => {
-                if (!lineTrackingEnabled) return;
-                if (!info) { setTrackedIndex(null); return; }
-                if (info.duration > 0 && activeAudio.paragraphs) {
-                  const paraItems = sentenceIndexData.items.filter(s => s.paragraph === activeAudio.index);
-                  if (paraItems.length) {
-                    const local = Math.min(paraItems.length - 1, Math.floor((info.currentTime / info.duration) * paraItems.length));
-                    const globalIdx = sentenceIndexData.items.indexOf(paraItems[local]);
-                    if (globalIdx >= 0) setTrackedIndex(prev => prev === globalIdx ? prev : globalIdx);
+            <div className="scene-audio-top">
+              <AudioPlayer
+                src={activeAudio.url}
+                autoPlay
+                hasPrev={activeAudio.index > 0}
+                hasNext={activeAudio.index + 1 < activeAudio.total}
+                onPrev={() => playParagraph(activeAudio.index - 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+                onNext={() => playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+                onEnded={() => {
+                  if (activeAudio.index + 1 < activeAudio.total) {
+                    playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                  } else {
+                    setTrackedIndex(null);
                   }
-                }
-              }}
-            />
-            <div className="scene-audio-select">
-              <Select
-                label="Narrator voice"
-                value={speaker}
-                disabled={speaking}
-                onChange={nextSpeaker => {
-                  setSpeaker(nextSpeaker);
-                  playParagraph(activeAudio.index ?? 0, {nextSpeaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
                 }}
-                options={[
-                  ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
-                  ...customVoices.map(v => ({value: v.id, label: `${v.name} (Custom)`}))
-                ]}
+                onProgress={info => {
+                  if (!lineTrackingEnabled) return;
+                  if (!info) { setTrackedIndex(null); return; }
+                  if (info.duration > 0 && activeAudio.paragraphs) {
+                    const paraItems = sentenceIndexData.items.filter(s => s.paragraph === activeAudio.index);
+                    if (paraItems.length) {
+                      const local = Math.min(paraItems.length - 1, Math.floor((info.currentTime / info.duration) * paraItems.length));
+                      const globalIdx = sentenceIndexData.items.indexOf(paraItems[local]);
+                      if (globalIdx >= 0) setTrackedIndex(prev => prev === globalIdx ? prev : globalIdx);
+                    }
+                  }
+                }}
               />
+              <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>
+                <Icon name="close" size={16}/>
+              </button>
             </div>
-            {!isCustomVoice(speaker) && <div className="scene-audio-style">
-              <Select
-                label="Narration style"
-                value={narrationStyle}
-                disabled={speaking}
-                onChange={nextStyle => {
-                  setNarrationStyle(nextStyle);
-                  try { localStorage.setItem('bm-narration-style', nextStyle); } catch {}
-                  playParagraph(activeAudio.index ?? 0, {nextSpeaker: speaker, nextStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
-                }}
-                options={SARVAM_STYLES.map(s => ({value: s.id, label: s.label}))}
-              />
-            </div>}
-            <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>
-              <Icon name="close" size={16}/>
-            </button>
+            <div className="scene-audio-meta">
+              <div className="scene-audio-select">
+                <Select
+                  label="Narrator voice"
+                  value={speaker}
+                  disabled={speaking}
+                  onChange={nextSpeaker => {
+                    setSpeaker(nextSpeaker);
+                    playParagraph(activeAudio.index ?? 0, {nextSpeaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                  }}
+                  options={[
+                    ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
+                    ...customVoices.map(v => ({value: v.id, label: `${v.name} (Custom)`}))
+                  ]}
+                />
+              </div>
+              {!isCustomVoice(speaker) && <div className="scene-audio-style">
+                <Select
+                  label="Narration style"
+                  value={narrationStyle}
+                  disabled={speaking}
+                  onChange={nextStyle => {
+                    setNarrationStyle(nextStyle);
+                    try { localStorage.setItem('bm-narration-style', nextStyle); } catch {}
+                    playParagraph(activeAudio.index ?? 0, {nextSpeaker: speaker, nextStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                  }}
+                  options={SARVAM_STYLES.map(s => ({value: s.id, label: s.label}))}
+                />
+              </div>}
+              {activeAudio.total > 1 && (
+                <span className="bm-audio-caption scene-audio-count">
+                  Paragraph {activeAudio.index + 1} of {activeAudio.total}
+                </span>
+              )}
+            </div>
           </div>}
         </>}
         {page === 0 && !translatedParagraphs && !romanParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
