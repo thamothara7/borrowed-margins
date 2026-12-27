@@ -2,9 +2,11 @@ import {openLibrary} from './lib/library-store.js';
 import {deleteBookTranslationCache} from './lib/translation-cache.js';
 import {CloudPanel} from './components/CloudPanel.jsx';
 import {
-  activeUser, cloudSupported, deleteCloudCapsule, disconnect, finishDropbox, libraryEnabled,
-  onAuthChange, parseShareHash, saveCloudCapsule, setRuntimeCloudDefaults, syncCapsules
+  activeUser, canSyncReaderState, cloudSupported, deleteCloudCapsule, disconnect, finishDropbox,
+  libraryEnabled, loadCloudReaderState, onAuthChange, parseShareHash, saveCloudCapsule,
+  saveCloudReaderState, setRuntimeCloudDefaults, syncCapsules
 } from './lib/cloud.js';
+import {extractReaderSyncPayload, mergeReaderState} from '../shared/reader-sync.js';
 import {ProfileModal} from './components/ProfileModal.jsx';
 import {CommandPalette} from './components/ui/CommandPalette.jsx';
 import {SarvamPanel} from './components/SarvamPanel.jsx';
@@ -69,6 +71,48 @@ function hydrateState(loaded){
     next.notes=next.notes.filter(note=>!(note.id===sampleBookNote.id && note.box==='waiting'));
   }
   return next;
+}
+
+let syncingReaderState=false;
+let statePushTimer=null;
+function scheduleCloudReaderStatePush(){
+  clearTimeout(statePushTimer);
+  const user=activeUser();
+  if(!user||!canSyncReaderState(user.provider))return;
+  statePushTimer=setTimeout(async()=>{
+    const current=activeUser();
+    if(!current||!canSyncReaderState(current.provider))return;
+    try{
+      await saveCloudReaderState(current.provider,extractReaderSyncPayload(state));
+    }catch{
+      // Non-blocking background sync; local IndexedDB copy remains authoritative offline.
+    }
+  },4000);
+}
+async function pullCloudReaderState(){
+  const user=activeUser();
+  if(!user||!canSyncReaderState(user.provider)||syncingReaderState)return;
+  syncingReaderState=true;
+  try{
+    const remote=await loadCloudReaderState(user.provider);
+    if(!remote){
+      await saveCloudReaderState(user.provider,extractReaderSyncPayload(state));
+      return;
+    }
+    const {nextState,changed,shouldPush}=mergeReaderState(state,remote);
+    if(changed){
+      state={...nextState,rev:state.rev};
+      await save({skipCloudPush:true});
+      render();
+    }
+    if(shouldPush){
+      await saveCloudReaderState(user.provider,extractReaderSyncPayload(state));
+    }
+  }catch{
+    // Silent fallback to local-first state when offline or missing Drive scope.
+  }finally{
+    syncingReaderState=false;
+  }
 }
 
 let syncingCapsules=false;
@@ -158,6 +202,7 @@ async function init(){
     syncAccountName();
     render();
     if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});
+    if(activeUser()&&canSyncReaderState(activeUser().provider))pullCloudReaderState();
   });
   try {
     const response=await fetch('/api/cloud-config',{signal:AbortSignal.timeout(3500)});
@@ -193,15 +238,17 @@ async function init(){
     tell(error.message);
   }
   const openedLink=openIncomingLink();
+  if(activeUser()&&canSyncReaderState(activeUser().provider))pullCloudReaderState();
   if(!openedLink && handledDropbox){
     openCloud();
     return;
   }
 }
 
-function save(){
+function save({skipCloudPush=false}={}){
   if(inMemory){saveStatus='error';return Promise.resolve();}
   saveStatus='saving';
+  if(!skipCloudPush)state.stateUpdatedAt=Date.now();
   const revision=state.rev;state.rev++;
   const value={...structuredClone({...state,books:undefined}),books:state.books.slice()};
   commits=commits.then(async()=>{
@@ -218,6 +265,7 @@ function save(){
       render();
     }
   });
+  if(!skipCloudPush)scheduleCloudReaderStatePush();
   return commits;
 }
 
@@ -246,6 +294,7 @@ function render(){
     onToggleFavorite:(bookId,fav)=>{
       const entry=state.reading[bookId]||={page:0};
       entry.favorite=Boolean(fav);
+      entry.favoriteAt=Date.now();
       save();render();
     }
   });

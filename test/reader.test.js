@@ -768,3 +768,47 @@ test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache 
   );
   await closeCache();
 });
+
+test('reader-sync merges streaks, progress, favorites, and profile safely across devices', async () => {
+  const {extractReaderSyncPayload, mergeReaderState, parseReaderSyncPayload} = await import('../shared/reader-sync.js');
+  const local = {
+    stateUpdatedAt: 1000,
+    activity: {days: {'2026-12-26': 3, '2026-12-27': 1}, totalScenes: 4, dailyGoal: 2},
+    reading: {
+      b1: {page: 2, lastReadAt: 1000, favorite: false, favoriteAt: 1000},
+      b2: {page: 5, lastReadAt: 2000, finished: 1900}
+    },
+    bio: 'Local note',
+    prefs: {size: 1, margin: 'medium', night: false}
+  };
+  const remote = extractReaderSyncPayload({
+    stateUpdatedAt: 2500,
+    activity: {days: {'2026-12-26': 1, '2026-12-27': 4}, totalScenes: 5, dailyGoal: 3},
+    reading: {
+      b1: {page: 8, lastReadAt: 2400, favorite: true, favoriteAt: 2400},
+      b2: {page: 3, lastReadAt: 1500},
+      b3: {page: 1, lastReadAt: 2100}
+    },
+    bio: 'Synced from phone',
+    prefs: {size: 2, night: true}
+  });
+  const parsed = parseReaderSyncPayload(JSON.stringify(remote));
+  assert(parsed && parsed.format === 'bm-state-1');
+  assert.equal(parseReaderSyncPayload('{"format":"wrong"}'), null);
+
+  const {nextState, changed, shouldPush} = mergeReaderState(local, parsed);
+  assert.equal(changed, true);
+  assert.equal(shouldPush, true);
+  assert.equal(nextState.activity.days['2026-12-26'], 3);
+  assert.equal(nextState.activity.days['2026-12-27'], 4);
+  assert.equal(nextState.activity.totalScenes, 7);
+  assert.equal(nextState.activity.dailyGoal, 3);
+  assert.equal(nextState.reading.b1.page, 8);
+  assert.equal(nextState.reading.b1.favorite, true);
+  assert.equal(nextState.reading.b2.page, 5);
+  assert.equal(nextState.reading.b2.finished, 1900);
+  assert.equal(nextState.reading.b3.page, 1);
+  assert.equal(nextState.bio, 'Synced from phone');
+  assert.equal(nextState.prefs.night, true);
+  assert.equal(nextState.prefs.margin, 'medium');
+});

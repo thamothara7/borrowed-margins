@@ -1,5 +1,6 @@
 import {Dropbox, DropboxAuth} from 'dropbox';
 import {maxBookPacket} from '../../shared/exchange.js';
+import {MAX_STATE_SYNC_BYTES, STATE_SYNC_FILE, parseReaderSyncPayload} from '../../shared/reader-sync.js';
 
 const driveScope='https://www.googleapis.com/auth/drive.file';
 const googleScopes=driveScope+' openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
@@ -219,6 +220,7 @@ export function activeUser(){
 
 export function disconnect(provider){
   accounts.delete(provider);
+  stateFileIds.delete(provider);
   writeSessions();
   notifyAuth();
 }
@@ -549,6 +551,77 @@ export async function restoreBackup(provider,file){
   }
   const response=await googleRequest(fileApi+'/'+encodeURIComponent(file.id)+'?alt=media');
   return readStreamBounded(response);
+}
+
+const stateFileIds=new Map();
+
+export function canSyncReaderState(provider){
+  if(!provider || !isConnected(provider))return false;
+  if(provider==='google')return hasGoogleDriveScope();
+  return provider==='dropbox';
+}
+
+async function findGoogleStateFileId(){
+  const cached=stateFileIds.get('google');
+  if(cached)return cached;
+  const params=new URLSearchParams({
+    q:"trashed = false and appProperties has { key='bm' and value='state' }",
+    fields:'files(id,modifiedTime)',pageSize:'5',orderBy:'modifiedTime desc'
+  });
+  const json=await (await googleRequest(fileApi+'?'+params)).json();
+  const found=json.files?.[0]?.id||'';
+  if(found)stateFileIds.set('google',found);
+  return found;
+}
+
+export async function loadCloudReaderState(provider){
+  if(!canSyncReaderState(provider))return null;
+  if(provider==='dropbox'){
+    try{
+      const data=await dropboxRequest(api=>api.filesDownload({path:'/'+STATE_SYNC_FILE}));
+      if(!data.fileBlob||data.fileBlob.size>MAX_STATE_SYNC_BYTES)return null;
+      return parseReaderSyncPayload(await data.fileBlob.text());
+    }catch(err){
+      if(err?.status===409 || /not_found/i.test(String(err?.message||'')))return null;
+      throw err;
+    }
+  }
+  const fileId=await findGoogleStateFileId();
+  if(!fileId)return null;
+  const response=await googleRequest(fileApi+'/'+encodeURIComponent(fileId)+'?alt=media');
+  const text=await response.text();
+  return parseReaderSyncPayload(text);
+}
+
+export async function saveCloudReaderState(provider,payload){
+  if(!canSyncReaderState(provider)||!payload)return false;
+  const raw=JSON.stringify(payload);
+  if(raw.length>MAX_STATE_SYNC_BYTES)return false;
+  if(provider==='dropbox'){
+    const file=new Blob([raw],{type:'application/json'});
+    await dropboxRequest(api=>api.filesUpload({
+      path:'/'+STATE_SYNC_FILE,contents:file,mode:{'.tag':'overwrite'},mute:true
+    }));
+    return true;
+  }
+  const existingId=await findGoogleStateFileId();
+  if(existingId){
+    try{
+      await googleRequest(uploadApi+'/'+encodeURIComponent(existingId)+'?uploadType=media',{
+        method:'PATCH',
+        headers:{'Content-Type':'application/json'},
+        body:raw
+      });
+      return true;
+    }catch(err){
+      // File may have been manually deleted in Drive; clear cached ID and recreate once.
+      stateFileIds.delete('google');
+      if(!/404|not found/i.test(String(err?.message||'')))throw err;
+    }
+  }
+  const created=await uploadGoogleFile(STATE_SYNC_FILE,raw,{bm:'state'});
+  if(created?.id)stateFileIds.set('google',created.id);
+  return true;
 }
 
 export function buildShareHash({kind,fileId,url,name,title,from,fromName,to}){
