@@ -1,115 +1,156 @@
-# Borrowed Margins
+<p align="center">
+  <img src="public/favicon.svg" width="52" height="52" alt="Borrowed Margins logo">
+</p>
 
-Import books into a personal library, pin text or voice notes to a passage, and share a copy with a friend.
+<h1 align="center">Borrowed Margins</h1>
 
-## Try the reader
+<p align="center">
+  <strong>Read together, pages apart.</strong><br>
+  A local-first reader where you pin voice or text notes to passages, translate and listen across 11 Indian languages with Sarvam AI, and share spoiler-free links with friends.
+</p>
 
-Open the [public reader](https://borrowed-margins.vercel.app/). Your library starts empty.
+<p align="center">
+  <a href="https://borrowed-margins.vercel.app/">Live Demo</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#environment-variables">Configuration</a>
+</p>
 
-1. Choose **Import book** and select a PDF, EPUB, DOCX, TXT or Markdown file, or paste text. PDF covers use page one. EPUB covers use the image declared in the book. Books without cover art get a title cover.
-2. Select a sentence and choose **Add note to selection** to write a note or record a voice clip. The bookmark beside a paragraph pins the whole paragraph.
-3. Choose **Share book** to download a readable copy with the notes you select, or **Cloud storage** to back up a copy to a connected account.
+---
 
-The Vercel deployment serves the static reader from `site/` alongside optional serverless `api/*.mjs` routes (health, cloud config, account backups, capsule sync, share links, and Sarvam AI). The GitHub Pages preview and portable HTML edition remain purely static. A [local Docker server](#run-the-docker-edition) adds the Rust/Redis 24-hour expiring relay. Run `npm run build:preview` to assemble `site/`. Run `npm run portable` for a single offline HTML edition. PDF import and cloud authorization require HTTPS or localhost.
+## Overview
 
-## Connect cloud storage
+Lending a physical book is memorable because of the underlined sentences and notes left in the margins. **Borrowed Margins** brings that experience to digital reading without requiring an account to start.
 
-Cloud storage is optional. Your books and progress remain usable in the browser without signing in. A backup is a `.marginbook` snapshot of the readable text, cover and any notes you select. It omits reading progress and the original PDF or EPUB file. A restore imports a copy and preserves existing local books.
+- **Local-first library** — Import **PDF, EPUB, DOCX, TXT, Markdown (`.md`), pasted text, or `.marginbook`** files up to **10 million characters**. Books, covers, reading progress, and streaks stay in your browser's IndexedDB.
+- **Discover starter books** — Add *The Window Seat* (original story with a sample margin note) or Project Gutenberg editions of *Alice’s Adventures in Wonderland*, *Pride and Prejudice*, and *The Adventures of Sherlock Holmes* — available offline inside the portable bundle, with full Project Gutenberg licenses retained at the end.
+- **Passage-pinned capsules** — Highlight a sentence or tap a paragraph bookmark to seal a written note or **20-second voice recording**. Notes stay sealed until a friend finishes the matching scene. Direct passage-linked replies sync back to the sender’s account when signed in.
+- **Spoiler-free sharing** — Create **7-day one-click PostgreSQL links** (`#book=<uuid>`), **24-hour local/Docker Rust relay links**, Google Drive / Dropbox share links, or portable `.marginbook` downloads (up to 30 MB).
+- **Calm reading experience** — **Newsreader** + **Plus Jakarta Sans** typography, app-wide dark and light mode, adjustable text size and margins, **synced sentence line tracking** during audio narration (or `ArrowUp`/`ArrowDown`), reading streaks with 7-day history, auto-saved notes & drafts, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Enter`, `Cmd/Ctrl+K`), and a quick-search command palette.
 
-### Google Drive
+---
 
-1. Enable the **Google Drive API** in your Google Cloud project (and optionally **Google Picker API** if you want recipients to select files shared by other users directly inside the app). Configure your OAuth consent screen with `https://www.googleapis.com/auth/drive.file`, `openid`, `userinfo.email`, and `userinfo.profile`. If the app is in testing mode, add test accounts under Audience.
-2. Create an OAuth **Web application** client. Add `https://borrowed-margins.vercel.app` as an authorized JavaScript origin (and `http://localhost:4173` / `http://localhost:4180` for local servers). Use [the public privacy page](https://borrowed-margins.vercel.app/privacy.html) for the branding form.
-3. Add the client ID to `BM_GOOGLE_CLIENT_ID` in `.env` (local/Docker) and Vercel Environment Variables. If using Google Picker, also set `BM_GOOGLE_API_KEY` and `BM_GOOGLE_APP_ID` (and allow `https://docs.google.com/*` on the API key). [Google setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) · [Drive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+## Sarvam AI Integration (11 Indian Languages)
 
-### Dropbox
+Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`), Kannada (`kn-IN`), Malayalam (`ml-IN`), Bengali (`bn-IN`), Marathi (`mr-IN`), Gujarati (`gu-IN`), Punjabi (`pa-IN`), and Odia (`od-IN`)**.
 
-1. Create a scoped app with **App folder** access in the [Dropbox App Console](https://www.dropbox.com/developers/apps). Enable `account_info.read`, `files.metadata.read`, `files.content.read`, `files.content.write`, and `sharing.write` in Permissions.
-2. Register `https://borrowed-margins.vercel.app/` as a redirect URI. Register the exact localhost URL including the trailing slash for each local origin you use (such as `http://localhost:4173/` or `http://localhost:4180/`).
-3. Add the app key to `BM_DROPBOX_APP_KEY` in `.env` (local/Docker) and Vercel Environment Variables. [Dropbox OAuth documentation](https://developers.dropbox.com/oauth-guide)
+| Model | Endpoint | Role in the app |
+| --- | --- | --- |
+| **Saaras v4** | `POST /api/transcribe` | Transcribes code-mixed voice capsules and translates spoken notes (chains into Mayura v1 for non-English targets). |
+| **Mayura v1** | `POST /api/translate` | Translates scenes, margin notes, highlighted passages, and voice transcripts (`modern-colloquial` or `formal`), cached 24 h. |
+| **Bulbul v3** | `POST /api/speak` | Narrates original or translated scenes aloud as cached MP3 audio (1 h TTL) with 6 curated voices (`shubh`, `ritu`, `priya`, `aditya`, `kavya`, `rahul`) and dot-leader/Markdown cleanup. Clicking **Listen** in a non-English language translates automatically before speaking. |
+| **Sarvam 105B** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
 
-Configure providers in the server environment. The browser receives only public identifiers from `/api/cloud-config`. Set `DATABASE_URL` to a managed PostgreSQL connection (and optional `REDIS_URL` for Redis caching) in Vercel and redeploy. Docker Compose provisions local PostgreSQL and Redis automatically. Account backups require provider sign-in, and the server verifies the provider identity before each database operation. Each account backup is limited to 4 MB. Use Drive, Dropbox or file export for larger packages.
+All Sarvam requests run strictly through the backend (`SARVAM_API_KEY` is never exposed to the browser) with same-origin CSRF checks (`Origin` + `X-BM-Request: 1`) and sliding-window rate limiting.
 
-## Link sharing, Markdown & backend health
+---
 
-- **Sender-to-receiver link sharing**: In **Share book**, choose notes to include, fill your sender ID (auto-filled when signed in with Google or Dropbox) and optional recipient email/ID, and create a **Google Drive share link**, **Dropbox share link**, **24-hour local/Docker server link**, or `.marginbook` download.
-- **New-user walkthrough**: The landing page and footer offer an interactive 4-step walkthrough covering library import, Google/Dropbox OAuth sign-in, paragraph/selection notes, and link sharing.
-- **Rich Markdown (`.md`) support**: Headings, bold, italic, strikethrough, inline code, fenced code blocks, blockquotes, lists, task items, tables, and safe links render directly as React elements without raw HTML injection.
-- **Backend health & caching**: `GET /api/health` reports PostgreSQL, Redis/memory cache, relay, OAuth, and Sarvam readiness. Account backups support `GET`, `PUT`, and `DELETE /api/library` with Redis cache-aside and automatic invalidation.
+## Quick Start
 
-## Run the Docker edition
+### Node.js (local reader + Sarvam AI)
 
-Run `docker compose up --build --wait` and open [the author reader](http://localhost:4180). Select **Share book**, check the notes to include, and choose **Create 24-hour link**. Open the link in a second browser profile and choose **Import shared book**. File sharing still works in the static reader.
-
-By default the link opens on the same computer. For sharing with a friend over the internet, point an HTTPS reverse proxy at **port 4181** and set `READER_ORIGIN` in your local `.env` to that public origin, such as `https://reader.example.org`. Forward the original Host header. Restart Compose after changing the origin. Port 4180 is the local author interface and has access to any configured Sarvam key. Only port 4181 is intended for the recipient proxy. The Node server ignores forwarded-host headers.
-
-Redis keeps each shared copy in memory for up to 24 hours. Anyone holding its link can retrieve it. Restarting Redis clears pending links. The imported copy stays in the recipient's browser. Use `docker compose down` to stop the stack. With the default addresses, run `node scripts/check-sharing.mjs` to verify the exchange and expiration against real Redis.
-
-## Run on a Mac
-
-Use Node.js 22.13 or newer. In Terminal, change into the unzipped project folder and install the frontend dependencies.
+Requires **Node.js 22.13+**.
 
 ```sh
 npm ci
-npm test
-npm start
+cp -n .env.example .env   # add SARVAM_API_KEY and optional OAuth/DB vars
+npm test                  # builds client and runs unit test suite
+npm start                 # http://127.0.0.1:4173
 ```
 
-Open [the local reader](http://127.0.0.1:4173). Stop it with Control+C. Run `npm run portable` to regenerate the self-contained edition. `npm start` builds the React frontend before serving it. Avoid opening the modular `dist/index.html` through a file URL.
+### Docker Compose (author reader + recipient reader + Postgres + Redis + Rust relay)
 
-### Enable live Sarvam tools
+```sh
+docker compose up --build --wait
+```
 
-1. Create an API subscription key in the [Sarvam Dashboard](https://indus.sarvam.ai/key-management) using the [authentication guide](https://docs.sarvam.ai/api-reference/authentication).
-2. Run `cp -n .env.example .env` once. Open the local `.env` in your editor and add the value after `SARVAM_API_KEY=`. Git ignores this file.
-3. Run `docker compose up --build --wait` and open the [author reader](http://localhost:4180). For the Node-only edition, restart `npm start` and open [the local reader](http://127.0.0.1:4173).
-4. Choose **Sarvam AI** in the footer, then **Test Saaras** and **Test Sarvam 105B**. A successful check displays a transcript or a suggested theme with evidence. The checks send a synthetic voice clip and a fictional scene and use API credits.
-5. Open **Leave a note → Optional Sarvam tools** to transcribe your own recording with Saaras or suggest a moment with 105B. Review the transcript and quoted evidence before saving. On an imported scene with a theme capsule waiting, **Suggest with Sarvam** can suggest a moment from that scene.
+- **Author reader** (Sarvam AI + link creation): `http://localhost:4180`
+- **Recipient reader** (read-only link viewer, no Sarvam routes): `http://localhost:4181`
+- Optional smoke checks:
+  - `node scripts/check-sharing.mjs` — verifies 24-hour relay exchange and expiration against Redis
+  - `node scripts/check-sarvam.mjs` — verifies live Sarvam endpoints
 
-From the terminal, use `node scripts/check-sarvam.mjs` for Docker or `node scripts/check-sarvam.mjs http://127.0.0.1:4173` for the Node-only edition. The recipient, hosted preview and offline editions keep using manual placement. Only the local author server reads the subscription key.
+### Static & Portable Builds
 
+```sh
+npm run build:preview     # builds public site/ directory (used by Vercel)
+npm run portable          # builds standalone offline portable/Borrowed_Margins.html
+```
 
-## Import and share books
+---
 
-1. On **Bookshelf**, choose **Import book**. PDF import extracts selectable text, EPUB follows the declared chapter order, and DOCX extracts text from the main document. TXT and Markdown are read as text. Scanned PDFs require OCR before import, and password-protected PDFs must be unlocked first. DRM-protected EPUBs remain unsupported.
-2. In the reader, select a line or sentence within a paragraph and choose **Add note to selection**. Use the bookmark beside a paragraph to pin the entire paragraph. You can type a note, record up to 20 seconds, or attach a short audio file.
-3. Choose **Share book**, select any notes to include, and download the `.marginbook` file. Send it to your friend through your preferred channel. They can open it through **Import book** and discover the notes when they finish the matching scene.
+## Environment Variables
 
-The file contains a readable copy of the imported text and any selected notes. Reading progress stays in the sender's browser. Use this exchange with books you have permission to share.
+Configure variables in `.env` (local/Docker) or your hosting provider (Vercel). The browser only ever receives public client identifiers from `GET /api/cloud-config`.
 
-## Exchange between two people
-
-- Both people open their own copy of the portable reader. Each can also run their own local server. Keep using the same browser, origin and file path for continuity.
-- The sender opens **Capsules → Created → Open → Export file**, then gives only the exported `.margin` file to the intended friend over a trusted channel. No email, account, URL or message is sent automatically.
-- The friend selects **Import capsule**, chooses a story and reads. On discovery, select **Record a reply**. Export the reply and return the file. The original sender imports it in the browser that still holds the created note. The reply and the original can be played together in **Discovered**.
-- An export is an ordinary JSON file with embedded audio when present. Anyone with the file can read it. The note stays visually sealed inside the app until a scene matches. Recording names are unverified. Use harmless test messages. Clearing browser data can erase progress and notes. The sender cannot remotely withdraw copies.
-
-## Build and verification
-
-| Layer | Path | What it holds |
+| Variable | Required | Purpose |
 | --- | --- | --- |
-| Static assets | `public/` | `index.html`, `privacy.html`, `favicon.svg`, `style.css`, bundled fallback fonts & art |
-| Shared domain | `shared/` | `core.js`, `exchange.js`, `stories.js`, `markdown.js`, `languages.js` |
-| Frontend client | `client/` | `app.js`, React 19 `components/` (including `ui/`, `reactbits/`), `lib/` importers & storage |
-| Backend services | `backend/` | `server.mjs`, `http.mjs`, `db.mjs`, `cache.mjs`, `library.mjs`, `capsules.mjs`, `shares.mjs`, `cloud-config.mjs`, `sarvam.mjs`, `rate-limit.mjs` |
-| Vercel APIs | `api/` | `cloud-config.mjs`, `library.mjs`, `capsules.mjs`, `shares.mjs`, `health.mjs`, `transcribe.mjs`, `theme.mjs`, `translate.mjs`, `speak.mjs`, `explain.mjs` |
-| Relay microservice | `relay/` | Rust/Axum + Redis 24-hour expiring link service (PostgreSQL fallback shares expire after 7 days) |
-| Scripts & tests | `scripts/`, `test/` | Build, bundle, smoke checks, and Node test suite |
-| Build output | `dist/` | Pure generated build output (gitignored) |
+| `SARVAM_API_KEY` | Optional | Enables Saaras v4, Mayura v1, Bulbul v3, and Sarvam 105B routes. |
+| `DATABASE_URL` | Optional | PostgreSQL connection string for account backups (`bm_library`), synced capsules (`bm_capsules`), and 7-day share links (`bm_shares`). |
+| `REDIS_URL` | Optional | Shared Redis cache and atomic Lua sliding-window rate limiting (falls back to a bounded in-memory cache: 500 entries / 16 MB). |
+| `BM_GOOGLE_CLIENT_ID` | Optional | Google OAuth Web client ID (`drive.file`, `openid`, `email`, `profile`). |
+| `BM_GOOGLE_API_KEY` / `BM_GOOGLE_APP_ID` | Optional | Required only for legacy Google Drive Picker imports. |
+| `BM_DROPBOX_APP_KEY` | Optional | Dropbox scoped PKCE app key (redirect URI must include exact trailing slash, e.g. `https://borrowed-margins.vercel.app/`). |
+| `READER_ORIGIN` | Optional | Public HTTPS origin for recipient links in Docker Compose (port `4181`). |
+| `TRUST_PROXY` | Optional | Set to `1` behind a trusted reverse proxy so `X-Forwarded-For` is used for rate limiting. |
 
-Tests exercise the logic, exchange format, local HTTP interface, Vercel handler CSRF/validation rules, memory cache byte cap, and simulated Sarvam requests. Real microphone capture across devices, a physical phone exchange, and effects on reading habits require separate testing. Sarvam AI tools support Saaras v4 (STT), Mayura v1 (translation across 11 languages), Bulbul v3 (TTS), and Sarvam 105B (explanations & theme matching). OAuth access tokens persist in `localStorage` until expiry or sign-out. Locally the project requires Node.js 22.13+; Docker and CI use Node 24.
+Check live backend readiness anytime at `GET /api/health`.
 
-The story copy is original fiction. The three cover panels were generated for this project. Served pages load Newsreader and Plus Jakarta Sans from Google Fonts, with bundled Fraunces and DM Sans fonts (and their OFL notices in `dist/art/`) serving as offline fallbacks for the portable HTML edition.
+---
 
-### Cloudflare protection for hosted Sarvam routes
+## Cloud Backups & Sharing
 
-Add your custom hostname to the Vercel project, verify it there, and proxy its DNS record through Cloudflare. Configure the following two rules in that hostname’s Cloudflare zone. Replace `reader.example.com` with your hostname in the header rule.
+- **One-click batch backup & restore**: Back up or restore all books at once across **Google Drive**, **Dropbox**, or **PostgreSQL account backups**, with a live progress bar, 4 MB PostgreSQL size pre-checks, early stop on `401`/`429`, and per-book summaries (`Done`, `Skipped`, `Failed`).
+- **Capsule sync**: Signed-in accounts automatically perform two-way sync of created capsules and direct email inbox deliveries via `/api/capsules`.
+- **Session persistence**: Short-lived Google/Dropbox OAuth tokens persist in `localStorage` (`bm-oauth-sessions`) across reloads and sync across tabs until expiry or explicit sign-out (`401` responses disconnect immediately).
+- **Privacy**: Reading progress stays local in IndexedDB. Books uploaded as backups or shared links omit reading progress and original PDF/EPUB binaries.
 
-1. Create a WAF rate limiting rule with the expression below. As an initial burst threshold, count by IP and block for 10 seconds after 5 requests in 10 seconds. The application also enforces its existing limit of 15 requests per minute per client.
-2. Create a **Modify Request Header** transform rule. Match the same paths **and** `http.host eq "reader.example.com"`. Set (overwrite) the static header `X-BM-Edge-Auth` to a randomly generated secret. Store that value only in Cloudflare and in the Vercel production environment as `CLOUDFLARE_ORIGIN_SECRET`.
-3. Redeploy Vercel after the proxy and header rule are ready. A same-origin AI request through the custom hostname should work. The same request through the direct Vercel hostname should receive HTTP 403. Keep the app on the protected hostname for normal use.
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Context | Action |
+| --- | --- | --- |
+| `Cmd+K` / `Ctrl+K` | Global | Open quick-search command palette (books, Discover, theme, profile, tools) |
+| `ArrowLeft` / `ArrowRight` | Reader / Capsules / Walkthrough | Turn scenes, switch capsule tabs, or step walkthrough |
+| `ArrowUp` / `ArrowDown` | Reader | Step sentence-by-sentence line tracking (`Esc` clears) |
+| `Enter` | Reader / Shelf / Capsules / Dialogs | Add note to selection or advance scene / open first item / confirm primary button |
+
+---
+
+## Project Structure
 
 ```text
-(http.request.uri.path in {"/api/explain" "/api/theme" "/api/transcribe" "/api/translate" "/api/speak"})
+borrowed-margins/
+├── public/              # Static assets: index.html, privacy.html, style.css, favicon.svg, fonts, starter books
+├── shared/              # Isomorphic domain logic: core.js, exchange.js, markdown.js, languages.js, stories.js
+├── client/
+│   ├── app.js           # App shell, IndexedDB persistence, shortcuts, dialogs, cloud sync
+│   ├── components/      # Reader, LandingHero, DiscoverBooks, ImportModal, ShareModal, CloudPanel, ProfileModal, Walkthrough, SarvamPanel
+│   │   ├── ui/          # shadcn-style primitives: Navbar, Footer, AudioPlayer, CommandPalette, Select, Progress, Avatar, Badge, ReadingStreak, StreakIcon
+│   │   └── reactbits/   # Plain-CSS motion components: BlurText, AnimatedContent, FadeContent, CountUp, ShinyText, SpotlightCard
+│   └── lib/             # Importers (PDF, EPUB, DOCX, MD), cloud OAuth, IndexedDB v2 store, starter catalog, icons
+├── backend/             # server.mjs, http.mjs, db.mjs, cache.mjs, rate-limit.mjs, sarvam.mjs, library.mjs, capsules.mjs, shares.mjs
+├── api/                 # Thin Vercel serverless handlers delegating to backend/
+├── relay/               # Rust/Axum + Redis 24-hour expiring share link microservice
+├── scripts/             # build-client.mjs, bundle.mjs, build-preview.mjs, smoke checks
+├── test/                # Node test runner suite (unit + HTTP + security + Sarvam adapters)
+└── dist/                # Generated build output (gitignored)
 ```
 
-The edge rule limits request bursts per IP. A monthly spending ceiling needs separate enforcement across all clients. See [Cloudflare rate limiting configurations](https://developers.cloudflare.com/learning-paths/application-security/rate-limiting/configurations/).
+---
+
+## Verification & Testing
+
+```sh
+npm test                 # runs build + 43 automated unit/security/adapter tests
+npm run build:preview    # verifies both portable bundle and Vercel site/ output
+```
+
+> **Note**: Unit tests exercise domain codecs, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. Verify live microphone recording, cross-device sharing, and real Sarvam API credits directly in your deployed environment. Built for the **Sarvam Year-End Hackathon (Read More Books track)**.
+
+### Licenses & Credits
+
+- Original starter story (*The Window Seat*) and bundled cover illustrations created for this project.
+- Classic starter books (*Alice’s Adventures in Wonderland*, *Pride and Prejudice*, *The Adventures of Sherlock Holmes*) sourced from [Project Gutenberg](https://www.gutenberg.org/) with full licenses retained in each book file.
+- Fonts: **Newsreader** and **Plus Jakarta Sans** (Google Fonts), with bundled **Fraunces** and **DM Sans** OFL fallbacks.
