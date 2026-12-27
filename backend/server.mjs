@@ -325,7 +325,9 @@ export function createApp({
     } catch (e) {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
       const status = e.status || (e.code === 'ENOENT' ? 404 : 502);
-      json(status, {error: e.status ? e.message : status === 404 ? 'Missing file.' : 'Service unavailable. Try manual mode.'});
+      json(status, {error: e.status ? e.message : status === 404 ? 'Missing file.' : 'Service unavailable. Try manual mode.',
+        ...(status === 429 && e.retryAfter ? {retryAfter: e.retryAfter} : {})},
+      status === 429 && e.retryAfter ? {'Retry-After': String(e.retryAfter)} : {});
     }
   });
 }

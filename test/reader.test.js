@@ -125,7 +125,7 @@ test('105B adapter limits outbound content, checks literal evidence and ignores 
 });
 
 test('adapter errors cannot echo the key or upstream body', async () => {
-  await assert.rejects(sarvam('/api/transcribe', Buffer.from('stub'), 'audio/mp4', 'test-key', async () => new Response('test-key', {status: 429})), e => !e.message.includes('test-key') && e.status === 502);
+  await assert.rejects(sarvam('/api/transcribe', Buffer.from('stub'), 'audio/mp4', 'test-key', async () => new Response('test-key', {status: 429})), e => !e.message.includes('test-key') && e.status === 429 && e.retryAfter === 30);
   await assert.rejects(sarvam('/api/transcribe', Buffer.from('stub'), 'audio/mp4', 'test-key', async () => new Response('test-key', {status: 403})), e => !e.message.includes('test-key') && e.message.includes('Check the key'));
   await assert.rejects(sarvam('/api/theme', Buffer.from('{}'), 'application/json', 'test-key'), e => e.status === 400);
 });

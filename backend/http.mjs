@@ -80,8 +80,10 @@ export function createSarvamHandler(
       } catch (error) {
         const status = error.status || 502;
         return Response.json(
-          {error: error.status ? error.message : fallbackError},
-          {status, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
+          {error: error.status ? error.message : fallbackError,
+            ...(status === 429 && error.retryAfter ? {retryAfter: error.retryAfter} : {})},
+          {status, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate),
+            ...(status === 429 && error.retryAfter ? {'Retry-After': String(error.retryAfter)} : {})}}
         );
       }
     }

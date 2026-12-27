@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {id} from '../shared/core.js';
 import {CSP, createSarvamHandler, healthPayload, isSameOriginRequest} from '../backend/http.mjs';
 import {validateCapsulePayload, capsulesRequest} from '../backend/capsules.mjs';
-import {sharesRequest} from '../backend/shares.mjs';
+import {sharesRequest, shareCacheSeconds} from '../backend/shares.mjs';
 import {libraryRequest} from '../backend/library.mjs';
 import {
   MAX_MEMORY_BYTES, MAX_MEMORY_ENTRY_BYTES, cacheGet, cacheSet, cacheStatus, closeCache
@@ -14,6 +14,13 @@ import sarvamRoute, {SARVAM_ROUTES} from '../api/sarvam.mjs';
 import healthRoute from '../api/health.mjs';
 
 const origin = 'https://borrowed-margins.example';
+
+test('share cache lifetime never exceeds a link expiry', () => {
+  const now = Date.UTC(2026, 11, 27);
+  assert.equal(shareCacheSeconds(new Date(now + 7500), now), 7);
+  assert.equal(shareCacheSeconds(new Date(now + 7200000), now), 3600);
+  assert.equal(shareCacheSeconds(new Date(now - 1000), now), 0);
+});
 
 test('CSP in backend/http.mjs matches vercel.json header config', async () => {
   const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
@@ -107,6 +114,15 @@ test('createSarvamHandler enforces key check, size limit, and forwards valid sam
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get('cache-control'), 'no-store');
     assert.equal((await ok.json()).translatedText, 'வணக்கம்');
+    const limited = await handler.fetch(
+      new Request(origin + '/api/translate', {
+        method: 'POST', headers: baseHeaders, body: JSON.stringify({text: 'Another phrase', target: 'ta-IN'})
+      }),
+      {transport: async () => new Response('', {status: 429, headers: {'Retry-After': '7'}})}
+    );
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('Retry-After'), '7');
+    assert.equal((await limited.json()).retryAfter, 7);
   } finally {
     if (prevKey === undefined) delete process.env.SARVAM_API_KEY;
     else process.env.SARVAM_API_KEY = prevKey;

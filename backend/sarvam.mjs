@@ -161,7 +161,12 @@ async function callSarvam(endpoint, headers, body, transport, {method = 'POST', 
   }
   if (resp.status === 404 && notFoundMessage) bad(404, notFoundMessage);
   if (resp.status === 402) bad(502, 'Sarvam reported a billing issue. Check your credits in Sarvam Studio.');
-  if (resp.status === 429) bad(502, 'Sarvam is rate limiting requests. Wait a moment and try again.');
+  if (resp.status === 429) {
+    const upstreamWait = Number(resp.headers.get('retry-after'));
+    const retryAfter = Number.isFinite(upstreamWait) && upstreamWait > 0
+      ? Math.min(120, Math.ceil(upstreamWait)) : 30;
+    bad(429, 'Sarvam is rate limiting requests. Wait a moment and try again.', {retryAfter});
+  }
   if (!resp.ok) bad(502, 'Sarvam could not complete that request (' + resp.status + '). Try again or continue manually.');
   if (expectEmpty || resp.status === 204) return null;
   try { return await resp.json(); }

@@ -1,3 +1,3 @@
-export function bad(status,message){
-  throw Object.assign(new Error(message),{status});
+export function bad(status,message,details={}){
+  throw Object.assign(new Error(message),{status,...details});
 }
