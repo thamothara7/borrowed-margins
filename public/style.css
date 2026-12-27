@@ -238,7 +238,10 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .walkthrough-dot.active{background:var(--green);width:42px}
 .walkthrough h3{font-family:var(--serif);font-size:1.35rem;font-weight:400;margin:0 0 8px}
 .privacy-nav{display:flex;justify-content:space-between;align-items:center}
-.privacy-back{min-height:36px;height:36px;padding:0 14px;font-size:.85rem;font-weight:600;text-decoration:none;border-radius:999px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.privacy-nav .bm-nav-brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);line-height:1}
+.privacy-nav .bm-nav-brand:hover{color:var(--accent);text-decoration:none}
+.privacy-back{min-height:36px;height:36px;padding:0 14px;font-size:.85rem;font-weight:600;text-decoration:none;border-radius:999px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--ink)}
+.privacy-back:hover{text-decoration:none;color:var(--green)}
 .privacy-page{max-width:780px;padding:clamp(32px,5vh,56px) 0 48px}
 .privacy-hero{display:flex;flex-direction:column;gap:12px;padding-bottom:28px;border-bottom:1px solid var(--line)}
 .privacy-hero h1{margin:0}
