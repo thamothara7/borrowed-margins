@@ -103,9 +103,9 @@ function BookCard({book, progress = {}, onToggleFavorite}) {
         <PulseHeart
           liked={Boolean(progress.favorite)}
           showCount={false}
-          size={17}
-          corner={99}
-          likedColor="#d14b61"
+          size={16}
+          corner={8}
+          likedColor="var(--green)"
           idleColor="var(--muted)"
           pillColor="transparent"
           textColor="var(--ink)"
@@ -125,7 +125,10 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
   const [sort, setSort] = useState('recent');
   const [limit, setLimit] = useState(24);
   const query = search.trim().toLocaleLowerCase();
-  const filtered = books.filter(book => [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query)));
+  const filtered = books.filter(book => {
+    if (sort === 'favorites' && !state.reading[book.id]?.favorite) return false;
+    return [book.title, book.author].some(value => value?.toLocaleLowerCase().includes(query));
+  });
   if (sort === 'title') filtered.sort((a, b) => a.title.localeCompare(b.title));
   const stats = computeReadingStats(state);
   const {streak} = stats;
@@ -142,15 +145,8 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
     setLayout(next);
     try { localStorage.setItem('bm-layout', next); } catch {}
   }
-  if (sort === 'read') {
+  if (sort === 'read' || sort === 'favorites') {
     filtered.sort((a, b) => (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0));
-  }
-  if (sort === 'favorites') {
-    filtered.sort((a, b) => {
-      const favDiff = Number(Boolean(state.reading[b.id]?.favorite)) - Number(Boolean(state.reading[a.id]?.favorite));
-      if (favDiff) return favDiff;
-      return (state.reading[b.id]?.lastReadAt || 0) - (state.reading[a.id]?.lastReadAt || 0);
-    });
   }
 
   const ownNotes = new Map(state.notes.filter(note => note.box === 'outgoing').map(note => [note.id, note]));
@@ -240,8 +236,10 @@ function Shelf({books, state, waiting, cloudEnabled, account, aiEnabled = false,
         <AnimatedContent key={book.id} delay={idx * 28} distance={10}>
           <BookCard book={book} progress={state.reading[book.id]} onToggleFavorite={onToggleFavorite}/>
         </AnimatedContent>)}</div>
-        : <div className="library-empty"><h2>No matching books</h2>
-          <Button className="outline" onClick={() => setSearch('')}>Clear search</Button></div>}
+        : <div className="library-empty"><h2>{sort === 'favorites' && !query ? 'No favorite books yet' : 'No matching books'}</h2>
+          <Button className="outline" onClick={() => { if (sort === 'favorites' && !query) setSort('recent'); else setSearch(''); }}>
+            {sort === 'favorites' && !query ? 'Show all books' : 'Clear search'}
+          </Button></div>}
       {filtered.length > limit && <Button className="outline more-books" onClick={() => setLimit(limit + 24)}>Show more books</Button>}
     </FadeContent>
     <div role="status" className={`autosave-chip ${saveStatus === 'error' ? 'is-error' : ''}`}>
@@ -957,9 +955,9 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <PulseHeart
             liked={Boolean(state.reading[book.id]?.favorite)}
             showCount={false}
-            size={19}
-            corner={99}
-            likedColor="#d14b61"
+            size={18}
+            corner={10}
+            likedColor="var(--green)"
             idleColor="var(--muted)"
             pillColor="transparent"
             textColor="var(--ink)"
