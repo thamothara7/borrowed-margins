@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due} from '../../shared/core.js';
-import {SARVAM_LANGUAGES, SARVAM_VOICES} from '../../shared/languages.js';
+import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
 import {BlurText} from './reactbits/BlurText.jsx';
@@ -447,10 +447,16 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
   const [speaker, setSpeaker] = useState('shubh');
+  const [narrationStyle, setNarrationStyle] = useState(() => {
+    try { return localStorage.getItem('bm-narration-style') || 'storyteller'; } catch { return 'storyteller'; }
+  });
   const [customVoices, setCustomVoices] = useState([]);
   const [speaking, setSpeaking] = useState(false);
   const [speakError, setSpeakError] = useState('');
   const [activeAudio, setActiveAudio] = useState(null);
+  const [narrateIdx, setNarrateIdx] = useState(null);
+  const [recap, setRecap] = useState(null);
+  const [recapLoading, setRecapLoading] = useState(false);
   const [helper, setHelper] = useState(null);
   const [trackedIndex, setTrackedIndex] = useState(null);
   const audioCacheRef = useRef(new Map());
@@ -661,44 +667,136 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     speakTicketRef.current++;
     setSpeaking(false);
     setActiveAudio(null);
+    setNarrateIdx(null);
     setSpeakError('');
     setTrackedIndex(null);
   }
 
-  async function speakCurrentScene(nextSpeaker = speaker, nextLang = spokenLang, nextText = spokenText) {
-    const key = `${book.id}:${page}:${nextLang}:${nextSpeaker}`;
-    setSpeakError('');
-    const cached = audioCacheRef.current.get(key);
-    if (cached) {
-      setActiveAudio({url: cached, lang: nextLang, speaker: nextSpeaker});
-      return;
-    }
-    const ticket = ++speakTicketRef.current;
-    setSpeaking(true);
-    try {
-      const custom = isCustomVoice(nextSpeaker);
+  function paragraphAudioKey(idx, lang, spk, styleId) {
+    return `${book.id}:${page}:p${idx}:${lang}:${spk}:${styleId}`;
+  }
+
+  async function fetchParagraphAudio(text, lang, spk, styleId, cacheKey) {
+    const cached = audioCacheRef.current.get(cacheKey);
+    if (cached) return cached;
+    const inflight = inFlightRef.current.get(cacheKey);
+    if (inflight) return inflight;
+    const preset = narrationPreset(styleId);
+    const custom = isCustomVoice(spk);
+    const promise = (async () => {
       const response = await fetch(custom ? '/api/voices/clone' : '/api/speak', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
         body: JSON.stringify(custom
-          ? {text: trimForClone(nextText), voiceId: nextSpeaker, language: nextLang}
-          : {text: nextText.slice(0, 2500), language: nextLang, speaker: nextSpeaker}),
+          ? {text: trimForClone(text), voiceId: spk, language: lang}
+          : {text: text.slice(0, 2500), language: lang, speaker: spk, pace: preset.pace, temperature: preset.temperature}),
         signal: AbortSignal.timeout(26000)
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw Error(data.error || 'Could not generate audio for this scene.');
-      if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this scene.');
-      audioCacheRef.current.set(key, data.audio);
+      if (!response.ok) throw Error(data.error || 'Could not generate audio for this paragraph.');
+      if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this paragraph.');
+      audioCacheRef.current.set(cacheKey, data.audio);
+      return data.audio;
+    })().finally(() => inFlightRef.current.delete(cacheKey));
+    inFlightRef.current.set(cacheKey, promise);
+    return promise;
+  }
+
+  function prefetchParagraphs(fromIdx, list, lang, spk, styleId) {
+    for (const offset of [1, 2]) {
+      const idx = fromIdx + offset;
+      if (idx >= list.length) break;
+      const para = cleanForTranslate(list[idx]);
+      if (!para) continue;
+      const key = paragraphAudioKey(idx, lang, spk, styleId);
+      if (!audioCacheRef.current.has(key) && !inFlightRef.current.has(key)) {
+        fetchParagraphAudio(para, lang, spk, styleId, key).catch(() => {});
+      }
+    }
+  }
+
+  async function playParagraph(idx, {
+    nextSpeaker = speaker,
+    nextStyle = narrationStyle,
+    nextLang = spokenLang,
+    paragraphs = (translatedParagraphs || book.scenes[page])
+  } = {}) {
+    if (!paragraphs?.length || idx < 0 || idx >= paragraphs.length) {
+      stopSceneAudio();
+      return;
+    }
+    const paraText = cleanForTranslate(paragraphs[idx]);
+    if (!paraText) {
+      if (idx + 1 < paragraphs.length) playParagraph(idx + 1, {nextSpeaker, nextStyle, nextLang, paragraphs});
+      else stopSceneAudio();
+      return;
+    }
+    const key = paragraphAudioKey(idx, nextLang, nextSpeaker, nextStyle);
+    setSpeakError('');
+    const cached = audioCacheRef.current.get(key);
+    if (cached) {
+      setNarrateIdx(idx);
+      setActiveAudio({url: cached, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+      prefetchParagraphs(idx, paragraphs, nextLang, nextSpeaker, nextStyle);
+      return;
+    }
+    const ticket = ++speakTicketRef.current;
+    setSpeaking(true);
+    setNarrateIdx(idx);
+    try {
+      const url = await fetchParagraphAudio(paraText, nextLang, nextSpeaker, nextStyle, key);
       if (speakTicketRef.current === ticket) {
-        setActiveAudio({url: data.audio, lang: nextLang, speaker: nextSpeaker});
-        schedulePrefetchNext(nextLang, nextSpeaker, true);
+        setActiveAudio({url, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+        prefetchParagraphs(idx, paragraphs, nextLang, nextSpeaker, nextStyle);
       }
     } catch (err) {
       if (speakTicketRef.current === ticket) {
         setSpeakError(err.message || 'Audio playback failed.');
+        setNarrateIdx(null);
       }
     } finally {
       if (speakTicketRef.current === ticket) setSpeaking(false);
+    }
+  }
+
+  async function speakCurrentScene(nextSpeaker = speaker, nextLang = spokenLang, nextText = spokenText, nextStyle = narrationStyle) {
+    const paragraphs = nextText.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    await playParagraph(0, {nextSpeaker, nextStyle, nextLang, paragraphs});
+  }
+
+  async function openStoryRecap() {
+    if (recapLoading || page < 1) return;
+    setRecapLoading(true);
+    setSpeakError('');
+    try {
+      const excerpt = book.scenes.slice(0, page + 1).flat().join('\n\n').slice(-5500).trim();
+      const response = await fetch('/api/recap', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({text: excerpt, language: activeLang, bookTitle: book.title}),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not generate a recap.');
+      setRecap({text: data.recap, lang: data.languageCode || activeLang, audio: null, audioLoading: false});
+    } catch (err) {
+      setSpeakError(err.message || 'Story recap failed.');
+    } finally {
+      setRecapLoading(false);
+    }
+  }
+
+  async function listenRecap() {
+    if (!recap?.text || recap.audioLoading) return;
+    setRecap(curr => curr ? {...curr, audioLoading: true} : curr);
+    try {
+      const preset = narrationPreset(narrationStyle);
+      const key = `recap:${book.id}:${page}:${recap.lang}:${speaker}:${narrationStyle}`;
+      const url = await fetchParagraphAudio(recap.text, recap.lang, speaker, narrationStyle, key);
+      setRecap(curr => curr ? {...curr, audio: url, audioLoading: false} : curr);
+    } catch (err) {
+      setSpeakError(err.message || 'Could not play recap.');
+      setRecap(curr => curr ? {...curr, audioLoading: false} : curr);
     }
   }
 
@@ -758,68 +856,25 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     }
   }
 
-  async function listenInLanguage(nextLang = targetLang, nextSpeaker = speaker) {
+  async function listenInLanguage(nextLang = targetLang, nextSpeaker = speaker, startIdx = 0) {
     setSpeakError('');
     setTranslateError('');
     if (nextLang !== activeLang) showNativeScript();
     if (nextLang !== 'en-IN') {
       const trKey = `${book.id}:${page}:${nextLang}`;
-      const audKey = `${book.id}:${page}:${nextLang}:${nextSpeaker}`;
       const existingTr = translations[trKey];
-      const existingAud = audioCacheRef.current.get(audKey);
-      if (existingTr && existingAud) {
-        setShowTranslated(true);
-        setActiveAudio({url: existingAud, lang: nextLang, speaker: nextSpeaker});
-        schedulePrefetchNext(nextLang, nextSpeaker, true);
-        return;
-      }
-      if (existingTr || isCustomVoice(nextSpeaker)) {
-        const spoken = existingTr || await translateCurrentScene(nextLang, {stopAudio: false});
-        if (!spoken) return;
-        setShowTranslated(true);
-        await speakCurrentScene(nextSpeaker, nextLang, spoken.join('\n\n'));
-        return;
-      }
-      // Single round-trip: translate + synthesize in one warm server invocation.
-      const ticket = ++speakTicketRef.current;
-      setSpeaking(true);
-      try {
-        const joined = cleanForTranslate(book.scenes[page].join('\n\n'));
-        const response = await fetch('/api/translate-and-speak', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-          body: JSON.stringify({text: joined.slice(0, 2000), target: nextLang, speaker: nextSpeaker}),
-          signal: AbortSignal.timeout(28000)
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw Error(data.error || 'Could not translate and narrate this scene.');
-        const parts = String(data.translatedText || '').split(/\n{2,}/).filter(Boolean);
-        const result = parts.length ? parts : [data.translatedText];
-        if (typeof data.audio !== 'string' || !data.audio) throw Error('No audio returned for this scene.');
-        setTranslations(prev => ({...prev, [trKey]: result}));
-        putTranslationCache('tr', book.id, trKey, result);
-        audioCacheRef.current.set(audKey, data.audio);
-        if (speakTicketRef.current === ticket) {
-          setShowTranslated(true);
-          setActiveAudio({url: data.audio, lang: nextLang, speaker: nextSpeaker});
-          schedulePrefetchNext(nextLang, nextSpeaker, true);
-        }
-      } catch (err) {
-        if (speakTicketRef.current === ticket) {
-          setSpeakError(err.message || 'Translation and audio failed.');
-        }
-      } finally {
-        if (speakTicketRef.current === ticket) setSpeaking(false);
-      }
+      const spoken = existingTr || await translateCurrentScene(nextLang, {stopAudio: false});
+      if (!spoken?.length) return;
+      setShowTranslated(true);
+      await playParagraph(startIdx, {nextSpeaker, nextStyle: narrationStyle, nextLang, paragraphs: spoken});
       return;
     }
-    // English selected: return to original English scene text if viewing a different language's translation.
     if (showTranslated && !translations[`${book.id}:${page}:en-IN`]) {
       setShowTranslated(false);
     }
     showNativeScript();
-    const enText = translations[`${book.id}:${page}:en-IN`]?.join('\n\n') || book.scenes[page].join('\n\n');
-    await speakCurrentScene(nextSpeaker, 'en-IN', enText);
+    const enParagraphs = translations[`${book.id}:${page}:en-IN`] || book.scenes[page];
+    await playParagraph(startIdx, {nextSpeaker, nextStyle: narrationStyle, nextLang: 'en-IN', paragraphs: enParagraphs});
   }
 
   async function runSelectionHelper(kind) {
@@ -902,6 +957,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     setShowRoman(false);
     setTranslateError('');
     setHelper(null);
+    setRecap(null);
     setTrackedIndex(null);
     stopSceneAudio();
     return () => clearTimeout(prefetchTimerRef.current);
@@ -1087,26 +1143,67 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 type="button"
                 className={`reader-tool-btn reader-tool-listen ${activeAudio ? 'is-active' : ''}`}
                 disabled={speaking || translating}
-                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(targetLang, speaker)}
+                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(targetLang, speaker, 0)}
               >
                 <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
                 <span>{translating && !showTranslated ? 'Translating…' : speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
               </button>
+              {page >= 1 && (
+                <button
+                  type="button"
+                  className={`reader-tool-btn ${recap ? 'is-active' : ''}`}
+                  disabled={recapLoading}
+                  onClick={() => recap ? setRecap(null) : openStoryRecap()}
+                  title="Spoiler-free recap of scenes read so far"
+                >
+                  {recapLoading ? 'Recapping…' : 'Catch me up'}
+                </button>
+              )}
             </div>
             {(translateError || speakError) && (
               <small className="error reader-toolbar-error" role="alert">{translateError || speakError}</small>
             )}
           </div>
+          {recap && <div className="recap-card" role="status" aria-label="Story recap">
+            <div className="between">
+              <span className="selection-helper-eyebrow">Story so far · Scenes 1–{page + 1}</span>
+              <button type="button" className="icon selection-helper-close" aria-label="Close recap" onClick={() => setRecap(null)}>
+                <Icon name="close" size={16}/>
+              </button>
+            </div>
+            <p>{recap.text}</p>
+            {recap.audio
+              ? <AudioPlayer src={recap.audio} autoPlay label="Story recap audio"/>
+              : <button type="button" className="outline" disabled={recap.audioLoading} onClick={listenRecap}>
+                <Icon name="sound" size={14}/>{recap.audioLoading ? 'Loading voice…' : 'Listen to recap'}
+              </button>}
+          </div>}
           {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
             <AudioPlayer
               src={activeAudio.url}
               autoPlay
+              caption={activeAudio.total > 1 ? `${activeAudio.index + 1} / ${activeAudio.total}` : ''}
+              hasPrev={activeAudio.index > 0}
+              hasNext={activeAudio.index + 1 < activeAudio.total}
+              onPrev={() => playParagraph(activeAudio.index - 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+              onNext={() => playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+              onEnded={() => {
+                if (activeAudio.index + 1 < activeAudio.total) {
+                  playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                } else {
+                  setTrackedIndex(null);
+                }
+              }}
               onProgress={info => {
                 if (!lineTrackingEnabled) return;
                 if (!info) { setTrackedIndex(null); return; }
-                if (info.duration > 0) {
-                  const next = sentenceAtProgress(sentenceIndexData, info.currentTime / info.duration);
-                  setTrackedIndex(prev => prev === next ? prev : next);
+                if (info.duration > 0 && activeAudio.paragraphs) {
+                  const paraItems = sentenceIndexData.items.filter(s => s.paragraph === activeAudio.index);
+                  if (paraItems.length) {
+                    const local = Math.min(paraItems.length - 1, Math.floor((info.currentTime / info.duration) * paraItems.length));
+                    const globalIdx = sentenceIndexData.items.indexOf(paraItems[local]);
+                    if (globalIdx >= 0) setTrackedIndex(prev => prev === globalIdx ? prev : globalIdx);
+                  }
                 }
               }}
             />
@@ -1117,7 +1214,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 disabled={speaking}
                 onChange={nextSpeaker => {
                   setSpeaker(nextSpeaker);
-                  speakCurrentScene(nextSpeaker, spokenLang, spokenText);
+                  playParagraph(activeAudio.index ?? 0, {nextSpeaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
                 }}
                 options={[
                   ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
@@ -1125,6 +1222,19 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 ]}
               />
             </div>
+            {!isCustomVoice(speaker) && <div className="scene-audio-style">
+              <Select
+                label="Narration style"
+                value={narrationStyle}
+                disabled={speaking}
+                onChange={nextStyle => {
+                  setNarrationStyle(nextStyle);
+                  try { localStorage.setItem('bm-narration-style', nextStyle); } catch {}
+                  playParagraph(activeAudio.index ?? 0, {nextSpeaker: speaker, nextStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                }}
+                options={SARVAM_STYLES.map(s => ({value: s.id, label: s.label}))}
+              />
+            </div>}
             <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>
               <Icon name="close" size={16}/>
             </button>
@@ -1139,7 +1249,19 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <div ref={prose} className={`prose translated-prose ${romanParagraphs ? 'roman-prose' : ''} ${(translating || transliterating) ? 'is-busy' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {(romanParagraphs || translatedParagraphs).map((text, i) => {
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
-              return <div key={i} className="passage"><p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p></div>;
+              return <div key={i} className={`passage ${narrateIdx === i ? 'is-speaking' : ''}`}>
+                <div className="passage-row">
+                  <p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p>
+                  {aiEnabled && (
+                    <div className="passage-controls">
+                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here"
+                        onClick={() => playParagraph(i, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeLang, paragraphs: translatedParagraphs || book.scenes[page]})}>
+                        <Icon name="play" size={14}/>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>;
             })}
           </div>
         ) : (
@@ -1147,10 +1269,18 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             {book.scenes[page].map((text, i) => {
               const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
-              return <div key={i} className="passage">
+              return <div key={i} className={`passage ${narrateIdx === i ? 'is-speaking' : ''}`}>
                 <div className="passage-row">
                   <ParagraphBlock text={text} style={sceneStyles[i]} pins={pins} index={i} activeRange={activeRange}/>
-                  <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
+                  <div className="passage-controls">
+                    {aiEnabled && (
+                      <button type="button" className="pin passage-play" aria-label={`Listen from paragraph ${i + 1}`} title="Listen from here"
+                        onClick={() => playParagraph(i, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: bookLang, paragraphs: book.scenes[page]})}>
+                        <Icon name="play" size={14}/>
+                      </button>
+                    )}
+                    <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
+                  </div>
                 </div>
                 {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
                   <React.Fragment key={index}><Button action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>

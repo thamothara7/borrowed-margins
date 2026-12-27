@@ -87,6 +87,11 @@ export const SARVAM_ROUTES = {
     maxBytes: 1024,
     tooLargeMessage: 'Request body is too large.',
     fallbackError: 'Could not check OCR status right now.'
+  }),
+  recap: createSarvamHandler('/api/recap', {
+    maxBytes: 16384,
+    tooLargeMessage: 'Excerpt is too large to recap.',
+    fallbackError: 'Story recap is unavailable right now.'
   })
 };
 

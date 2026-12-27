@@ -11,10 +11,21 @@ function formatTime(seconds) {
 }
 
 /**
- * Custom editorial audio player replacing the browser's default grey <audio controls> pill.
- * Supports play/pause, interactive scrubbing, playback speed cycling, and mute toggle.
+ * Custom editorial audio player with scrubbing, speed cycling, mute toggle,
+ * and optional paragraph-by-paragraph transport controls (prev/next/auto-advance).
  */
-export function AudioPlayer({src, autoPlay = false, label = 'Scene audio', onProgress}) {
+export function AudioPlayer({
+  src,
+  autoPlay = false,
+  label = 'Scene audio',
+  caption = '',
+  onProgress,
+  onPrev,
+  onNext,
+  hasPrev = false,
+  hasNext = false,
+  onEnded
+}) {
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -92,9 +103,15 @@ export function AudioPlayer({src, autoPlay = false, label = 'Scene audio', onPro
       onEnded={() => {
         setPlaying(false);
         setCurrentTime(0);
-        onProgress?.(null);
+        if (onEnded) onEnded();
+        else onProgress?.(null);
       }}
     />
+    {onPrev && (
+      <button type="button" className="bm-audio-step" disabled={!hasPrev} onClick={onPrev} aria-label="Previous paragraph" title="Previous paragraph">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM18 5v14L9 12z"/></svg>
+      </button>
+    )}
     <button
       type="button"
       className="bm-audio-play"
@@ -106,6 +123,13 @@ export function AudioPlayer({src, autoPlay = false, label = 'Scene audio', onPro
         ? <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.2"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
         : <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a1 1 0 0 0 1.52.85l11.2-7.2a1 1 0 0 0 0-1.7L8.52 3.95A1 1 0 0 0 7 4.8Z"/></svg>}
     </button>
+    {onNext && (
+      <button type="button" className="bm-audio-step" disabled={!hasNext} onClick={onNext} aria-label="Next paragraph" title="Next paragraph">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM6 5l9 7-9 7z"/></svg>
+      </button>
+    )}
+
+    {caption && <span className="bm-audio-caption">{caption}</span>}
 
     <span className="bm-audio-time">{formatTime(currentTime)}</span>
 

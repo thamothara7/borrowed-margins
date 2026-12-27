@@ -20,7 +20,8 @@
     {"source": "/api/voices/delete", "destination": "/api/sarvam?op=voices-delete"},
     {"source": "/api/voices/clone", "destination": "/api/sarvam?op=voices-clone"},
     {"source": "/api/ocr/parse", "destination": "/api/sarvam?op=ocr-parse"},
-    {"source": "/api/ocr/status", "destination": "/api/sarvam?op=ocr-status"}
+    {"source": "/api/ocr/status", "destination": "/api/sarvam?op=ocr-status"},
+    {"source": "/api/recap", "destination": "/api/sarvam?op=recap"}
   ],
   "headers": [
     {

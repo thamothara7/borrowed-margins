@@ -402,6 +402,8 @@ test('Sarvam Bulbul v3 text-to-speech synthesizes scene audio with caching and v
     assert.equal(body.model, 'bulbul:v3');
     assert.equal(body.language_code, 'ta-IN');
     assert.equal(body.speaker, 'priya');
+    assert.equal(body.speech_sample_rate, 24000);
+    assert(body.temperature >= 0.4 && body.temperature <= 1);
     assert.equal(body.output_audio_codec, 'mp3');
     return Response.json({audios: ['SUQzBAAAAAA=']});
   };
@@ -473,6 +475,7 @@ test('Sarvam 105B explains passages with caching and cleans dot leaders before T
     cleanTextForSpeech('## 12. Future of Data Systems............ 489\n- [x] Read carefully'),
     '12. Future of Data Systems,\nRead carefully'
   );
+  assert.equal(cleanTextForSpeech('Wait... what happened?'), 'Wait… what happened?');
   assert(!cleanTextForSpeech('Chapter 1.......... 12').includes('...'));
 
   let calls = 0;
@@ -517,7 +520,7 @@ test('Sarvam /api/translate-and-speak chains translation + 16kHz MP3 TTS in one 
     }
     if (url === 'https://api.sarvam.ai/text-to-speech') {
       ttsCalls++;
-      assert.equal(body.speech_sample_rate, 16000);
+      assert.equal(body.speech_sample_rate, 24000);
       assert.equal(body.language_code, 'ta-IN');
       assert.equal(body.text, 'நண்பா வணக்கம்.');
       return Response.json({audios: ['SUQzBAAAAAA=']});
@@ -621,7 +624,7 @@ test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache 
       const body = JSON.parse(options.body);
       assert.equal(body.voice_id, voiceId);
       assert.equal(body.output_audio_codec, 'mp3');
-      assert.equal(body.speech_sample_rate, 16000);
+      assert.equal(body.speech_sample_rate, 24000);
       return Response.json({audios: [fakeMp3]});
     }
     if (url === `https://api.sarvam.ai/voices/delete/${voiceId}` && options.method === 'DELETE') {
@@ -696,5 +699,19 @@ test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache 
     sarvam('/api/voices/list', Buffer.from('{}'), 'application/json', 'secret-key', async () => new Response('secret-key', {status: 403})),
     e => e.status === 403 && /beta access/i.test(e.message) && !e.message.includes('secret-key')
   );
+
+  // Story recap (spoiler-free summary, cached)
+  let recapCalls = 0;
+  const recapPayload = Buffer.from(JSON.stringify({text: 'Rani sat by the window on the evening train.', language: 'en-IN', bookTitle: 'The Window Seat'}));
+  const rc1 = await sarvam('/api/recap', recapPayload, 'application/json', 'k', async (url, options) => {
+    recapCalls++;
+    assert.equal(url, 'https://api.sarvam.ai/v2/chat/completions');
+    return Response.json({choices: [{message: {content: 'Rani found a quiet seat by the window as the evening train pulled out.'}}]});
+  });
+  assert(rc1.recap.includes('Rani'));
+  assert.equal(recapCalls, 1);
+  const rc2 = await sarvam('/api/recap', recapPayload, 'application/json', 'k', async () => { recapCalls++; return Response.json({}); });
+  assert.equal(rc2.cached, true);
+  assert.equal(recapCalls, 1);
   await closeCache();
 });

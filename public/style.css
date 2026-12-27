@@ -1010,6 +1010,19 @@ button.reading-record:hover{border-color:var(--green)}
 .sarvam-models .model-name{font-size:.75rem;color:var(--green)}
 .sarvam-panel .sarvam-models :is(small,button,p){grid-column:1/-1;margin:0}
 .sarvam-models button{justify-self:start}
+.passage.is-speaking{position:relative}
+.passage.is-speaking::before{content:"";position:absolute;left:-14px;top:4px;bottom:4px;width:3px;border-radius:99px;background:var(--green)}
+.passage-controls{display:flex;flex-direction:column;align-items:center;gap:2px;flex-shrink:0}
+.passage-play{opacity:0;transition:opacity .16s ease,color .16s ease}
+.passage:hover .passage-play,.passage:focus-within .passage-play,.passage.is-speaking .passage-play{opacity:.85}
+.bm-audio-step{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:99px;border:0;background:transparent;color:var(--muted);cursor:pointer;flex-shrink:0}
+.bm-audio-step:hover:not(:disabled){background:var(--sage);color:var(--green)}
+.bm-audio-step:disabled{opacity:.35;cursor:not-allowed}
+.bm-audio-caption{font-size:.76rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;padding:0 2px}
+.scene-audio-style{min-width:124px;max-width:150px}
+.recap-card{margin:0 0 18px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--paper);display:grid;gap:10px}
+.recap-card p{margin:0;font-size:.96rem;line-height:1.58;color:var(--ink)}
+.recap-card>button{justify-self:start;min-height:36px;padding:0 14px;font-size:.86rem}
 .voice-manager{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 .voice-manager summary{cursor:pointer;font-weight:600;color:var(--green);font-size:.94rem}
 .voice-manager-body{display:grid;gap:12px;margin-top:10px}

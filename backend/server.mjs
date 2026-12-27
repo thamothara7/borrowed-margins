@@ -198,7 +198,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           '/api/transcribe', '/api/theme', '/api/translate', '/api/speak', '/api/explain',
           '/api/translate-and-speak', '/api/detect-language', '/api/transliterate',
           '/api/voices/list', '/api/voices/create', '/api/voices/delete', '/api/voices/clone',
-          '/api/ocr/parse', '/api/ocr/status'
+          '/api/ocr/parse', '/api/ocr/status', '/api/recap'
         ]);
         if (!check && !allowedSarvam.has(path)) bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
