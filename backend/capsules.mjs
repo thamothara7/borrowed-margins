@@ -110,7 +110,7 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
     await upsertUser(account).catch(() => {});
     const id = new URL(request.url).searchParams.get('id') || '';
     const ownKey = ownerCacheKey(provider, owner);
-    const inboxKey = email ? emailCacheKey(email) : '';
+    const inboxKey = `capsules:account-inbox:${provider}:${owner}`;
 
     if (request.method === 'PUT') {
       if (!uuidPattern.test(id)) {
@@ -136,9 +136,9 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
 
       if (record.replyTo) {
         const recipient = await replyRecipient({capsuleId: record.replyTo, provider, owner, email});
-        record.recipientEmail = recipient || record.recipientEmail;
-        if (!record.recipientEmail) {
-          return json({error: 'Add the original reader’s email to send this imported note’s reply.'}, 400);
+        if(recipient){record.recipientProvider=recipient.provider;record.recipientOwner=recipient.owner;record.recipientEmail=null;}
+        if (!record.recipientOwner && !record.recipientEmail) {
+          return json({error: 'The original note has no synced sender account yet. Ask its author to sign in and sync their capsules, then try again.'}, 400);
         }
       }
 
@@ -153,9 +153,10 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
       }
       const keysToClear = [ownKey];
       if (record.recipientEmail) keysToClear.push(emailCacheKey(record.recipientEmail));
+      if (record.recipientOwner) keysToClear.push(`capsules:account-inbox:${record.recipientProvider}:${record.recipientOwner}`);
       await cacheDel(...keysToClear);
       return Response.json(
-        {saved: true, id: record.capsuleId, delivered: Boolean(record.recipientEmail)},
+        {saved: true, id: record.capsuleId, delivered: Boolean(record.recipientEmail || record.recipientOwner)},
         {headers: {'Cache-Control': 'no-store', ...rlHeaders}}
       );
     }
@@ -177,7 +178,7 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
 
     // GET capsules (own + received inbox)
     const cachedOwn = await cacheGetJson(ownKey);
-    const cachedInbox = inboxKey ? await cacheGetJson(inboxKey) : [];
+    const cachedInbox = await cacheGetJson(inboxKey);
     if (cachedOwn !== null && cachedInbox !== null) {
       return Response.json(
         {own: cachedOwn, inbox: cachedInbox},

@@ -79,12 +79,12 @@ async function pullCloudCapsules({quiet=false}={}){
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id&&n.box==='outgoing');
         if(local && !local.synced){local.synced=true;added++;}
-        if(local?.replyTo && item.recipientEmail && !local.delivered){local.delivered=true;added++;}
+        if(local?.replyTo && item.delivered && !local.delivered){local.delivered=true;added++;}
         continue;
       }
       try{
         const parsed=readPacket(item.packet,state.books);
-        state.notes.push({...parsed,box:item.box||'outgoing',synced:true,...(parsed.replyTo&&item.recipientEmail?{delivered:true}:{}),...(item.recipientEmail?{recipientEmail:item.recipientEmail}:{}),...(item.where?{where:item.where}:{})});
+        state.notes.push({...parsed,box:item.box||'outgoing',synced:true,...(parsed.replyTo&&item.delivered?{delivered:true}:{}),...(item.recipientEmail?{recipientEmail:item.recipientEmail}:{}),...(item.where?{where:item.where}:{})});
         known.add(key);
         added++;
       }catch{}
@@ -334,7 +334,7 @@ function compose(anchor=null,replyTo=null){
   <p>${replyTo?'Leave a text or voice reply to '+safe(parent?.from || 'the reader')+'’s note.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
   ${parent?.anchor?`<blockquote class="pinned-quote">${safe(parent.anchor.line)}</blockquote>`: ''}
   <label for="sender">Your name</label><input id="sender" value="${safe(defaultName)}" maxlength="40" placeholder="First name or nickname" autocomplete="off">
-  ${canCloudSend&&!anchor&&(!replyTo||!parent?.senderEmail)?`<label for="capsule-recipient">${replyTo?'Send reply to':'Send to friend’s email (optional)'}</label><input id="capsule-recipient" value="${safe(parent?.senderEmail||'')}" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
+  ${canCloudSend&&!anchor&&!replyTo?`<label for="capsule-recipient">${replyTo?'Send reply to':'Send to friend’s email (optional)'}</label><input id="capsule-recipient" value="${safe(parent?.senderEmail||'')}" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
   <div class="row record"><div id="rec">${btn('record',ico('mic')+'Record voice','primary')}</div>
     <input hidden type="file" id="audiofile" accept="audio/*"><button class="textbtn" id="upload" data-a="upload">${ico('upload',17)} Audio file</button></div>
   <div id="clip"></div><small id="micinfo" aria-live="polite">Up to 20 seconds. You can also leave just text.</small>
@@ -482,7 +482,7 @@ async function seal(){
   if(!from)throw Error('Add your name or a nickname.');
   if(!body&&!voice)throw Error('Record something or write a message.');
   if(!draft.replyTo&&!draft.anchor&&!validTheme(theme))throw Error('Choose a moment for your note.');
-  const recipientEmail=$('#capsule-recipient')?.value.trim().toLowerCase()||(draft.replyTo && state.notes.find(note=>note.id===draft.replyTo && note.box==='open')?.senderEmail)||'';
+  const recipientEmail=$('#capsule-recipient')?.value.trim().toLowerCase()||'';
   if(recipientEmail && $('#capsule-recipient') && !$('#capsule-recipient').validity.valid)throw Error('Enter a valid recipient email.');
   const n={id:id(),box:'outgoing',from,body,audio:voice?.data,theme,...(recipientEmail?{recipientEmail}:{}),...draft};
   const rawPacket=packet(n,state.books);
@@ -533,7 +533,7 @@ function openNote(k){
     ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div></div>`:''}
     ${!n.replyTo?state.notes.map((reply,index)=>reply.replyTo===n.id?btn('view',safe(reply.box==='outgoing'?'Your reply':'Reply from '+reply.from),'outline full',index):'').join(''):''}
     ${original?`<details><summary>Original note</summary>${original.anchor?`<blockquote>${safe(original.anchor.line)}</blockquote>`:''}${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
-    ${sent&&n.replyTo?(n.delivered?'<p>Reply delivered</p>':`<label for="reply-recipient">Original reader’s email (for imported notes)</label><input id="reply-recipient" type="email" value="${safe(n.recipientEmail||original?.senderEmail||'')}" placeholder="friend@example.com">${btn('sendreply','Send reply','primary full',k)}`):''}
+    ${sent&&n.replyTo?(n.delivered?'<p>Reply delivered</p>':`<p>Your reply will return to the original reader’s account.</p>${btn('sendreply','Send reply','primary full',k)}`):''}
     ${sent?`<p>${safe(n.anchor?'Pinned to “'+n.anchor.line+'”':themes[n.theme]||'Reply to a friend')}</p><small>Exported files contain the message in clear text and the recording when present.</small>${btn('export',ico('download')+'Export file',n.replyTo?'outline full':'primary full',k)}
       ${n.anchor&&allBooks().some(b=>b.id===n.anchor.book)?btn('share','Share with book','outline full',n.anchor.book):''}
       ${n.replyTo||state.notes.some(m=>m.id===n.id&&m.box!=='outgoing')?'':btn('try','Try it here','outline full',k)}`:
@@ -821,9 +821,7 @@ async function action(a,v,el){
     case 'discard':resetClip();break;
     case 'sendreply':{
       if(!activeUser() || !libraryEnabled())throw Error('Sign in to send your reply.');
-      const field=$('#reply-recipient');
-      if(!field.validity.valid)throw Error('Enter a valid recipient email.');
-      const recipientEmail=field.value.trim().toLowerCase();
+      const recipientEmail='';
       const button=dlg.querySelector('[data-a="sendreply"]');
       button.disabled=true;button.textContent='Sending…';
       try{

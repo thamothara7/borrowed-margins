@@ -99,6 +99,11 @@ export async function ensureSchema() {
         updated_at timestamptz NOT NULL DEFAULT now()
       );
 
+      ALTER TABLE bm_capsules ADD COLUMN IF NOT EXISTS recipient_provider text;
+      ALTER TABLE bm_capsules ADD COLUMN IF NOT EXISTS recipient_owner text;
+      CREATE INDEX IF NOT EXISTS bm_capsules_account_recipient_idx
+        ON bm_capsules (recipient_provider, recipient_owner);
+
       CREATE INDEX IF NOT EXISTS bm_capsules_sender_idx
         ON bm_capsules (sender_provider, sender_owner, updated_at DESC);
 
@@ -198,16 +203,19 @@ export async function getShareRecord(shareId) {
 export async function replyRecipient({capsuleId, provider, owner, email}) {
   const db = await ensureSchema();
   const {rows} = await db.query(`
-    SELECT sender_email AS email FROM bm_capsules
-    WHERE capsule_id = $1 AND lower(recipient_email) = lower($2)
-      AND NOT (sender_provider = $3 AND sender_owner = $4)
+    SELECT sender_provider AS provider, sender_owner AS owner FROM bm_capsules
+    WHERE capsule_id = $1 AND (
+      recipient_email IS NULL OR lower(recipient_email) = lower($2)
+      OR (recipient_provider = $3 AND recipient_owner = $4)
+      OR (sender_provider = $3 AND sender_owner = $4)
+    )
   `, [capsuleId, email || '', provider, owner]);
-  return rows[0]?.email || null;
+  return rows[0] || null;
 }
 
 export async function saveCapsule({
   capsuleId, senderProvider, senderOwner, senderEmail = null, senderName,
-  recipientEmail = null, box = 'outgoing', theme = null, replyTo = null,
+  recipientEmail = null, recipientProvider = null, recipientOwner = null, box = 'outgoing', theme = null, replyTo = null,
   bookId = null, foundIn = null, foundOn = null, whereLabel = null, packet
 }) {
   const db = await ensureSchema();
@@ -215,10 +223,12 @@ export async function saveCapsule({
     INSERT INTO bm_capsules (
       capsule_id, sender_provider, sender_owner, sender_email, sender_name,
       recipient_email, box, theme, reply_to, book_id, found_in, found_on,
-      where_label, packet, updated_at
+      where_label, packet, recipient_provider, recipient_owner, updated_at
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now())
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now())
     ON CONFLICT (capsule_id) DO UPDATE SET
+      recipient_provider = COALESCE(excluded.recipient_provider, bm_capsules.recipient_provider),
+      recipient_owner = COALESCE(excluded.recipient_owner, bm_capsules.recipient_owner),
       sender_email = COALESCE(excluded.sender_email, bm_capsules.sender_email),
       recipient_email = COALESCE(excluded.recipient_email, bm_capsules.recipient_email),
       box = excluded.box,
@@ -233,7 +243,7 @@ export async function saveCapsule({
   `, [
     capsuleId, senderProvider, senderOwner, senderEmail || null, senderName,
     recipientEmail ? recipientEmail.toLowerCase() : null, box, theme, replyTo,
-    bookId, foundIn, Number.isInteger(foundOn) ? foundOn : null, whereLabel, packet
+    bookId, foundIn, Number.isInteger(foundOn) ? foundOn : null, whereLabel, packet, recipientProvider, recipientOwner
   ]);
   return result.rowCount > 0;
 }
@@ -243,6 +253,7 @@ export async function listCapsulesForAccount({provider, owner, email = ''}) {
   const cleanEmail = email ? email.trim().toLowerCase() : '';
   const {rows: ownRows} = await db.query(`
     SELECT capsule_id AS id, sender_name AS "senderName", sender_email AS "senderEmail",
+           (recipient_email IS NOT NULL OR recipient_owner IS NOT NULL) AS delivered,
            recipient_email AS "recipientEmail", box, theme, reply_to AS "replyTo",
            book_id AS "bookId", found_in AS "foundIn", found_on AS "foundOn",
            where_label AS "where", packet, updated_at AS "updatedAt"
@@ -252,22 +263,18 @@ export async function listCapsulesForAccount({provider, owner, email = ''}) {
     LIMIT 200
   `, [provider, owner]);
 
-  let inboxRows = [];
-  if (cleanEmail) {
-    const res = await db.query(`
+  const res = await db.query(`
       SELECT capsule_id AS id, sender_name AS "senderName", sender_email AS "senderEmail",
              recipient_email AS "recipientEmail", 'waiting' AS box, theme, reply_to AS "replyTo",
              book_id AS "bookId", NULL AS "foundIn", NULL AS "foundOn",
              NULL AS "where", packet, created_at AS "updatedAt"
       FROM bm_capsules
-      WHERE lower(recipient_email) = $1
-        AND NOT (sender_provider = $2 AND sender_owner = $3)
+      WHERE (($1 <> '' AND lower(recipient_email) = $1)
+        OR (recipient_provider = $2 AND recipient_owner = $3))
       ORDER BY created_at DESC
       LIMIT 100
     `, [cleanEmail, provider, owner]);
-    inboxRows = res.rows;
-  }
-  return {own: ownRows, inbox: inboxRows};
+  return {own: ownRows, inbox: res.rows};
 }
 
 export async function deleteCapsule({provider, owner, email = '', capsuleId}) {
