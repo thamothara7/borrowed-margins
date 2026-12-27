@@ -552,6 +552,14 @@ function StyledText({text, pins, marks = [], activeRange = null}) {
   });
 }
 
+function isChapterHeading(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length > 64 || trimmed.includes('\n')) return false;
+  return /^(?:CHAPTER|BOOK|PART|VOLUME)\s+[IVXLC\d]+\.?$/i.test(trimmed)
+    || /^[IVXLC]{1,6}\.\s+[A-Z0-9][A-Z0-9\s,'"’-]{2,48}$/.test(trimmed)
+    || /^[IVXLC]{1,6}\.$/.test(trimmed);
+}
+
 function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   const type = style?.type || 'p';
   const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks} activeRange={activeRange}/></span>;
@@ -564,6 +572,7 @@ function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   if (type === 'quote') return <p className="md-quote">{content}</p>;
   if (type === 'list') return <p className="md-list">{content}</p>;
   if (type === 'table') return <p className="md-table">{content}</p>;
+  if (isChapterHeading(text)) return <p className="prose-chapter-head">{content}</p>;
   return <p>{content}</p>;
 }
 
@@ -581,10 +590,12 @@ function rememberNarration(key, audio) {
   recentNarrationSize += audio.length;
 }
 
-function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFavorite}) {
+function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFavorite, onJump}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpValue, setJumpValue] = useState(String(page + 1));
   const [detectedLang, setDetectedLang] = useState(book.language || '');
   const bookLang = detectedLang || book.language || 'en-IN';
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
@@ -1348,6 +1359,18 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const eyebrow = page === 0
     ? `${book.author || book.sourceFormat || 'Opening'} · Scene 1 of ${book.scenes.length}`
     : `${book.title} · Scene ${page + 1} of ${book.scenes.length}`;
+  const totalScenes = book.scenes.length;
+  const pctRead = Math.round(((page + 1) / totalScenes) * 100);
+  const totalWords = book.words || countWords(book.scenes);
+  const remainingWords = Math.max(0, Math.round(totalWords * ((totalScenes - page - 1) / totalScenes)));
+  const remainingMins = Math.max(0, Math.round(remainingWords / 220));
+  const etaLabel = page >= totalScenes - 1
+    ? 'Final scene'
+    : remainingMins >= 60
+      ? `~${Math.floor(remainingMins / 60)}h ${remainingMins % 60 ? `${remainingMins % 60}m ` : ''}left`
+      : remainingMins > 0
+        ? `~${remainingMins} min left`
+        : '<1 min left';
 
   return <>
     <header>
@@ -1374,11 +1397,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <Button action="compose" icon="mic" className="icon" label="Leave a note"/>
         </div>
       </div>
-      <div className="meter"><div style={{width: `${(page + 1) / book.scenes.length * 100}%`}}/></div>
+      <div className="meter" aria-hidden="true"><div style={{width: `${(page + 1) / totalScenes * 100}%`}}/></div>
     </header>
     <main className={`paper margin-${margin}`}>
       <FadeContent resetKey={`${book.id}/${page}`} blur duration={240}>
-        <div className="over">{eyebrow}</div>
+        <div className="scene-meta-row">
+          <div className="over">{eyebrow}</div>
+          <span className="scene-progress-meta">{pctRead}% · {etaLabel}</span>
+        </div>
         <h1><BlurText text={page === 0 ? book.title : book.location || `Scene ${page + 1}`} delay={30}/></h1>
         {aiEnabled && <>
           <div className="reader-toolbar-wrap">
@@ -1735,8 +1761,37 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       </div>}
       {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}
+      <div className="scene-divider" aria-hidden="true"><span/><span/><span/></div>
       <div className="pager">
-        {page > 0 ? <Button action="prev" icon="left" className="textbtn" aria-keyshortcuts="ArrowLeft">Previous <kbd className="kbd">←</kbd></Button> : <span/>}
+        {page > 0 ? <Button action="prev" icon="left" className="textbtn" aria-keyshortcuts="ArrowLeft">Previous <kbd className="kbd">←</kbd></Button> : <span className="pager-spacer"/>}
+        {totalScenes > 2 && onJump && (
+          jumpOpen ? (
+            <form className="pager-jump-form" onSubmit={event => {
+              event.preventDefault();
+              const target = Math.max(1, Math.min(totalScenes, Math.floor(Number(jumpValue) || 1))) - 1;
+              setJumpOpen(false);
+              if (target !== page) onJump(target);
+            }}>
+              <input
+                type="number"
+                min={1}
+                max={totalScenes}
+                autoFocus
+                aria-label="Jump to scene number"
+                value={jumpValue}
+                onChange={event => setJumpValue(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setJumpOpen(false); } }}
+              />
+              <button type="submit" className="pager-jump-go">Go</button>
+            </form>
+          ) : (
+            <button type="button" className="pager-position" aria-label={`Scene ${page + 1} of ${totalScenes}. Click to jump`}
+              title="Jump to scene"
+              onClick={() => { setJumpValue(String(page + 1)); setJumpOpen(true); }}>
+              {page + 1} / {totalScenes}
+            </button>
+          )
+        )}
         <Button action="next" className="primary" aria-keyshortcuts="ArrowRight Enter">{page === book.scenes.length - 1 ? 'Finish story' : 'Finish scene'} <kbd className="kbd kbd-primary">→</kbd></Button>
       </div>
       <p className="footnote">

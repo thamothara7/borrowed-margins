@@ -299,6 +299,19 @@ function render(){
       entry.favorite=Boolean(fav);
       entry.favoriteAt=Date.now();
       save();render();
+    },
+    onJump:targetPage=>{
+      if(!book||!Number.isInteger(targetPage))return;
+      const clamped=Math.max(0,Math.min(book.scenes.length-1,targetPage));
+      page=clamped;
+      const progress=state.reading[book.id]||={};
+      progress.page=clamped;
+      progress.lastReadAt=Date.now();
+      save();
+      render();
+      window.scrollTo({top:0,behavior:'instant'});
+      const h=document.querySelector('main h1');
+      if(h){h.tabIndex=-1;h.focus({preventScroll:true});}
     }
   });
   const nextPage=reading?`${screen}:${book.id}:${page}`:screen;
