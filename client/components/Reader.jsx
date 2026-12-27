@@ -350,12 +350,28 @@ function selectedPassage(prose, book, page) {
  * Splits scene paragraphs into ordered sentence spans with character-weight cumulative sums
  * for smooth O(n) audio-narration and keyboard line tracking.
  */
+// Estimate relative spoken duration accounting for Indic combining marks and natural punctuation pauses.
+function acousticWeight(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  // Ignore combining vowel marks/viramas so Indic scripts track syllables closer to speech.
+  const baseChars = s.replace(/[\u0300-\u036f\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963\u0b82\u0bbe-\u0bcd\u0bd7\u0c00-\u0c04\u0c3e-\u0c56\u0c81-\u0c83\u0cbc-\u0cd6\u0d00-\u0d03\u0d3b-\u0d4d\u0d57]/g, '').length;
+  const minorPauses = (s.match(/[,;:]/g) || []).length * 6;
+  const breathPauses = (s.match(/[…—–]/g) || []).length * 10;
+  const endPause = /[.!?।]["'”’)\]]*$/.test(s) ? 9 : 0;
+  // Short interjections still take a minimum spoken beat.
+  return Math.max(10, baseChars + minorPauses + breathPauses + endPause);
+}
+
+const ABBREV_RE = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|No|Vol|Ch|vs|etc|e\.g|i\.e)\.$/i;
+
 function splitSceneSentences(paragraphs = []) {
   const items = [];
   let total = 0;
   paragraphs.forEach((raw, paragraph) => {
     const text = String(raw || '');
-    const regex = /[^.!?\u0964\n]+(?:[.!?\u0964]+["'”’)\]]*|$)/g;
+    const regex = /[^.!?\u0964…\n]+(?:[.!?\u0964…]+["'”’)\]]*|$)/g;
+    const merged = [];
     let match;
     while ((match = regex.exec(text)) !== null) {
       const slice = match[0];
@@ -364,12 +380,45 @@ function splitSceneSentences(paragraphs = []) {
       const lead = slice.length - slice.trimStart().length;
       const start = match.index + lead;
       const end = start + trimmed.length;
-      const weight = Math.max(8, trimmed.length);
-      total += weight;
-      items.push({paragraph, start, end, cumWeight: total});
+      const prev = merged[merged.length - 1];
+      if (prev && (ABBREV_RE.test(text.slice(prev.start, prev.end)) || /^[A-Z]\.$/.test(text.slice(prev.start, prev.end)))) {
+        prev.end = end;
+      } else {
+        merged.push({paragraph, start, end});
+      }
+    }
+    let paraTotal = 0;
+    for (const seg of merged) {
+      const w = acousticWeight(text.slice(seg.start, seg.end));
+      total += w;
+      paraTotal += w;
+      items.push({...seg, weight: w, cumWeight: total, paraCumWeight: paraTotal});
+    }
+    // Backfill paragraph total so per-paragraph playback maps with exact weighted precision.
+    for (let i = items.length - merged.length; i < items.length; i++) {
+      items[i].paraTotal = paraTotal;
     }
   });
   return {items, total};
+}
+
+function sentenceAtParagraphProgress(items, paragraphIdx, ratio) {
+  let firstIdx = -1;
+  let lastIdx = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].paragraph === paragraphIdx) {
+      if (firstIdx < 0) firstIdx = i;
+      lastIdx = i;
+    }
+  }
+  if (firstIdx < 0) return null;
+  const paraTotal = items[firstIdx].paraTotal || 0;
+  if (!paraTotal) return firstIdx;
+  const target = Math.max(0, Math.min(1, ratio)) * paraTotal;
+  for (let i = firstIdx; i <= lastIdx; i++) {
+    if (target <= items[i].paraCumWeight) return i;
+  }
+  return lastIdx;
 }
 
 function sentenceAtProgress(indexData, ratio) {
@@ -1206,13 +1255,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 onProgress={info => {
                   if (!lineTrackingEnabled) return;
                   if (!info) { setTrackedIndex(null); return; }
-                  if (info.duration > 0 && activeAudio.paragraphs) {
-                    const paraItems = sentenceIndexData.items.filter(s => s.paragraph === activeAudio.index);
-                    if (paraItems.length) {
-                      const local = Math.min(paraItems.length - 1, Math.floor((info.currentTime / info.duration) * paraItems.length));
-                      const globalIdx = sentenceIndexData.items.indexOf(paraItems[local]);
-                      if (globalIdx >= 0) setTrackedIndex(prev => prev === globalIdx ? prev : globalIdx);
-                    }
+                  if (info.duration > 0) {
+                    // Trim small leading/trailing silence padding typical of TTS clips.
+                    const padStart = Math.min(0.08, info.duration * 0.04);
+                    const padEnd = Math.min(0.14, info.duration * 0.06);
+                    const span = Math.max(0.05, info.duration - padStart - padEnd);
+                    const ratio = Math.max(0, Math.min(1, (info.currentTime - padStart) / span));
+                    const next = sentenceAtParagraphProgress(sentenceIndexData.items, activeAudio.index, ratio);
+                    if (next !== null) setTrackedIndex(prev => prev === next ? prev : next);
                   }
                 }}
               />

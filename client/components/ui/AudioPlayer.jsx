@@ -32,6 +32,25 @@ export function AudioPlayer({
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
   const [speedIndex, setSpeedIndex] = useState(0);
+  const progressCbRef = useRef(onProgress);
+  progressCbRef.current = onProgress;
+
+  // High-frequency sync while playing (native timeupdate only fires ~4 Hz).
+  useEffect(() => {
+    if (!playing) return;
+    let rafId = 0;
+    const step = () => {
+      const el = audioRef.current;
+      if (el && !el.paused && !el.ended) {
+        const ct = el.currentTime || 0;
+        const dur = el.duration || 0;
+        progressCbRef.current?.({currentTime: ct, duration: dur, playing: true});
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, src]);
 
   useEffect(() => {
     const el = audioRef.current;
