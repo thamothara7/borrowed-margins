@@ -17,6 +17,14 @@ const models = [
     where: 'Hear the original passage or its translation read aloud.'
   },
   {
+    id: 'lid', label: 'Detect book language', model: 'Language ID',
+    where: 'Automatically detects an imported book’s language and script so Listen and Translate pick smart defaults.'
+  },
+  {
+    id: 'translit', label: 'Read phonetically', model: 'Transliteration',
+    where: 'Toggles Tamil, Hindi, Telugu, and other Indian-script scenes into readable Roman script while keeping native audio.'
+  },
+  {
     id: '105b', label: 'Understand a passage', model: 'Sarvam 105B',
     where: 'Explain selected lines or match a memory to a story theme.'
   }
@@ -49,7 +57,7 @@ export function SarvamPanel({configured, localCheck = false}) {
         return <section key={id}>
           <h3>{label}</h3><span className="model-name">{model}</span>
           <small>{where}</small>
-          {localCheck && id !== 'mayura' && id !== 'bulbul' && (
+          {localCheck && (id === 'saaras' || id === '105b') && (
             <button type="button" className="outline" disabled={!configured || state?.pending} onClick={() => check(id)}>
               {state?.pending ? 'Checking…' : 'Test ' + model}
             </button>

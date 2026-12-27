@@ -194,14 +194,14 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           bad(403, 'Open the app on this computer.');
         }
         const check = /^\/api\/sarvam\/check\/(saaras|105b)$/.exec(path)?.[1];
-        if (!check && path !== '/api/transcribe' && path !== '/api/theme' && path !== '/api/translate' && path !== '/api/speak' && path !== '/api/explain' && path !== '/api/translate-and-speak') bad(404, 'Unknown operation.');
+        if (!check && path !== '/api/transcribe' && path !== '/api/theme' && path !== '/api/translate' && path !== '/api/speak' && path !== '/api/explain' && path !== '/api/translate-and-speak' && path !== '/api/detect-language' && path !== '/api/transliterate') bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
         if (!await enforceLimit(check ? 'sarvam-check' : 'sarvam', clientIp)) return;
         if (check) {
           await bytes(req, 0);
           return json(200, await checkSarvam(check, apiKey, transport));
         }
-        const limit = path === '/api/transcribe' ? maxAudio : (path === '/api/translate' || path === '/api/speak' || path === '/api/explain' || path === '/api/translate-and-speak' ? 16384 : 8192);
+        const limit = path === '/api/transcribe' ? maxAudio : (['/api/translate', '/api/speak', '/api/explain', '/api/translate-and-speak', '/api/detect-language', '/api/transliterate'].includes(path) ? 16384 : 8192);
         const buf = await bytes(req, limit);
         const options = path === '/api/transcribe'
           ? {

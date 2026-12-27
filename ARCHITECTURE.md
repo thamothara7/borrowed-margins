@@ -37,9 +37,9 @@ flowchart LR
 | Isomorphic domain | `shared/` | Core capsule/streak/stats logic (`core.js`), `.marginbook` codec (`exchange.js`), Markdown AST parser (`markdown.js`), 11-language registry (`languages.js`), story themes (`stories.js`) |
 | Frontend client | `client/` | Shell (`app.js`), React 19 views (`components/`), shadcn-style UI (`components/ui/`), plain-CSS React Bits motion (`components/reactbits/`), PDF/EPUB/DOCX/MD importers, IndexedDB v2 (`lib/library-store.js`), OAuth (`lib/cloud.js`) |
 | Backend services | `backend/` | HTTP server (`server.mjs`), shared CSRF/CSP/body helpers (`http.mjs`), PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), sliding-window limiter (`rate-limit.mjs`), Sarvam adapter (`sarvam.mjs`), library/capsules/shares handlers |
-| Serverless adapters | `api/` | Thin Vercel handlers (`cloud-config`, `health`, `library`, `capsules`, `shares`, `transcribe`, `translate`, `speak`, `explain`, `theme`) delegating directly to `backend/` |
+| Serverless adapters | `api/` | Thin Vercel handlers (`cloud-config`, `health`, `library`, `capsules`, `shares`, `transcribe`, `translate`, `speak`, `translate-and-speak`, `detect-language`, `transliterate`, `explain`, `theme`) delegating directly to `backend/` |
 | Expiring share relay | `relay/` | Rust/Axum microservice storing encrypted-free UUID snapshots in Redis (`SET book:<uuid> NX EX 86400`) |
-| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 43 Node tests |
+| Build & tests | `scripts/`, `test/` | esbuild client bundler, portable single-file HTML generator, preview assembler, and 45 Node tests |
 
 ---
 
@@ -53,7 +53,10 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | --- | --- | --- | --- |
 | `POST /api/transcribe` | `1.5 MB` audio | `/speech-to-text` (`saaras:v4`, `codemix` or `translate`) + optional Mayura chaining | `{transcript, originalTranscript?, sourceLanguage?, targetLanguage?}` |
 | `POST /api/translate` | `16 KB` JSON (≤ 2,000 chars) | `/translate` (`mayura:v1`, `modern-colloquial` or `formal`) | `{translatedText, sourceLanguage, targetLanguage}` · 24 h cache |
-| `POST /api/speak` | `16 KB` JSON (≤ 2,500 chars) | `/text-to-speech` (`bulbul:v3`, `mp3`, 6 curated voices, pre-cleaned text) | `{audio, mime, languageCode, speaker}` · 1 h cache (≤ 800 KB) |
+| `POST /api/speak` | `16 KB` JSON (≤ 2,500 chars) | `/text-to-speech` (`bulbul:v3`, 16 kHz `mp3`, 6 curated voices, pre-cleaned text) | `{audio, mime, languageCode, speaker}` · 1 h cache (≤ 800 KB) |
+| `POST /api/translate-and-speak` | `16 KB` JSON (≤ 2,000 chars) | `/translate` + `/text-to-speech` in one round trip | `{translatedText, sourceLanguage, targetLanguage, audio, mime, speaker}` |
+| `POST /api/detect-language` | `16 KB` JSON (≤ 1,000 char sample) | `/text-lid` | `{languageCode, scriptCode?}` · 24 h cache |
+| `POST /api/transliterate` | `16 KB` JSON (≤ 4,000 chars, parallel 900-char chunks) | `/transliterate` | `{transliteratedText, sourceLanguage, targetLanguage}` · 24 h cache |
 | `POST /api/explain` | `16 KB` JSON (≤ 1,000 chars) | `/v2/chat/completions` (`sarvam-105b`, spoiler-free 2–3 sentences) | `{explanation, languageCode}` · 24 h cache |
 | `POST /api/theme` | `8 KB` JSON (≤ 650 note / 1,250 scene) | `/v2/chat/completions` (`sarvam-105b`, strict JSON schema) | `{match: {theme, quote} \| null}` — quote verified verbatim on both server & client |
 | `POST /api/sarvam/check/:model` | Empty body (local author server only) | Built-in demo clip/scene for `saaras` or `105b` | Connection health check |
@@ -85,6 +88,8 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `bm:capsules:own:<provider>:<owner>` | 25 s | Cleared on `PUT` / `DELETE /api/capsules` |
 | `bm:capsules:inbox:<sha256(email)>` | 25 s | Cleared when a capsule is delivered to or deleted for that email |
 | `bm:tr:<target>:<mode>:<sha256(text)>` | 24 h | Mayura v1 translations |
+| `bm:lid:<sha256(sample)>` | 24 h | Sarvam Language ID (`/text-lid`) detections |
+| `bm:tl:<src>:<target>:<sha256(text)>` | 24 h | Sarvam Transliteration (`/transliterate`) phonetic conversions |
 | `bm:tts:<lang>:<speaker>:<pace>:<sha256(text)>` | 1 h | Bulbul v3 MP3 data URLs (≤ 800 KB) |
 | `bm:ex:<lang>:<sha256(text\|book)>` | 24 h | Sarvam 105B passage explanations |
 | `bm:rl:<scope>:<sha256>:<bucket>` | `2 × window` | Atomic Redis Lua sliding-window counter (isolated in-memory log fallback) |
@@ -96,7 +101,7 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 
 | Scope | Endpoints | Limit | Key |
 | --- | --- | --- | --- |
-| `sarvam` | `/api/transcribe`, `/api/translate`, `/api/speak`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
+| `sarvam` | `/api/transcribe`, `/api/translate`, `/api/speak`, `/api/translate-and-speak`, `/api/detect-language`, `/api/transliterate`, `/api/explain`, `/api/theme` | 15 / 60 s | Client IP |
 | `sarvam-check` | `/api/sarvam/check/*` | 6 / 60 s | Client IP |
 | `share-create` | `POST /api/shares` | 10 / 60 s | Client IP |
 | `share-read` | `GET /api/shares/:id` | 60 / 60 s | Client IP |

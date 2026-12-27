@@ -412,9 +412,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
-  const [targetLang, setTargetLang] = useState('ta-IN');
+  const [detectedLang, setDetectedLang] = useState(book.language || '');
+  const bookLang = detectedLang || book.language || 'en-IN';
+  const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
+  const [transliterations, setTransliterations] = useState({});
   const [showTranslated, setShowTranslated] = useState(false);
+  const [showRoman, setShowRoman] = useState(false);
+  const [transliterating, setTransliterating] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
   const [speaker, setSpeaker] = useState('shubh');
@@ -484,11 +489,69 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
 
   const transKey = `${book.id}:${page}:${targetLang}`;
   const translatedParagraphs = showTranslated ? translations[transKey] : null;
-  const spokenLang = translatedParagraphs ? targetLang : 'en-IN';
-  const spokenText = translatedParagraphs ? translatedParagraphs.join('\n\n') : book.scenes[page].join('\n\n');
-  const displayParagraphs = translatedParagraphs || book.scenes[page];
-  const sentenceIndexData = React.useMemo(() => splitSceneSentences(displayParagraphs), [book.id, page, showTranslated, targetLang, translations]);
+  const activeLang = translatedParagraphs ? targetLang : bookLang;
+  const activeNativeText = translatedParagraphs ? translatedParagraphs.join('\n\n') : book.scenes[page].join('\n\n');
+  const romanKey = `${book.id}:${page}:${activeLang}:Latn`;
+  const romanParagraphs = showRoman && activeLang !== 'en-IN' ? transliterations[romanKey] : null;
+  const canRomanize = activeLang !== 'en-IN';
+  const spokenLang = activeLang;
+  const spokenText = activeNativeText;
+  const displayParagraphs = romanParagraphs || translatedParagraphs || book.scenes[page];
+  const sentenceIndexData = React.useMemo(() => splitSceneSentences(displayParagraphs), [book.id, page, showTranslated, showRoman, targetLang, translations, transliterations]);
   const activeSentence = lineTrackingEnabled && trackedIndex !== null ? sentenceIndexData.items[trackedIndex] || null : null;
+
+  useEffect(() => {
+    setDetectedLang(book.language || '');
+    if (!aiEnabled || book.language || !book.scenes?.length) return;
+    const sample = book.scenes.slice(0, 2).flat().join(' ').slice(0, 700).trim();
+    if (sample.length < 16) return;
+    let active = true;
+    fetch('/api/detect-language', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+      body: JSON.stringify({text: sample}),
+      signal: AbortSignal.timeout(9000)
+    }).then(res => res.ok ? res.json() : null).then(data => {
+      if (!active || !data?.languageCode) return;
+      setDetectedLang(data.languageCode);
+      if (data.languageCode === 'ta-IN') setTargetLang(curr => curr === 'ta-IN' ? 'en-IN' : curr);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [book.id, aiEnabled]);
+
+  async function toggleRomanScript() {
+    if (showRoman) {
+      setShowRoman(false);
+      return;
+    }
+    if (transliterations[romanKey]) {
+      setShowRoman(true);
+      return;
+    }
+    setTranslateError('');
+    setTransliterating(true);
+    try {
+      const response = await fetch('/api/transliterate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
+        body: JSON.stringify({
+          text: cleanForTranslate(activeNativeText).slice(0, 4000),
+          source: activeLang,
+          target: 'en-IN'
+        }),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not transliterate this scene.');
+      const parts = String(data.transliteratedText || '').split(/\n{2,}/).filter(Boolean);
+      setTransliterations(prev => ({...prev, [romanKey]: parts.length ? parts : [data.transliteratedText]}));
+      setShowRoman(true);
+    } catch (err) {
+      setTranslateError(err.message || 'Transliteration failed.');
+    } finally {
+      setTransliterating(false);
+    }
+  }
 
   function stopSceneAudio() {
     speakTicketRef.current++;
@@ -620,6 +683,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     if (showTranslated && !translations[`${book.id}:${page}:en-IN`]) {
       setShowTranslated(false);
     }
+    setShowRoman(false);
     const enText = translations[`${book.id}:${page}:en-IN`]?.join('\n\n') || book.scenes[page].join('\n\n');
     await speakCurrentScene(nextSpeaker, 'en-IN', enText);
   }
@@ -699,6 +763,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
     clearTimeout(prefetchTimerRef.current);
     helperTicketRef.current++;
     setShowTranslated(false);
+    setShowRoman(false);
     setTranslateError('');
     setHelper(null);
     setTrackedIndex(null);
@@ -835,12 +900,23 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
               </div>
               <span className="reader-toolbar-divider" aria-hidden="true"/>
               {translatedParagraphs ? (
-                <button type="button" className="reader-tool-btn is-active" onClick={() => { stopSceneAudio(); setShowTranslated(false); }}>
+                <button type="button" className="reader-tool-btn is-active" onClick={() => { stopSceneAudio(); setShowRoman(false); setShowTranslated(false); }}>
                   Show original
                 </button>
               ) : (
                 <button type="button" className="reader-tool-btn" disabled={translating} onClick={() => translateCurrentScene(targetLang)}>
                   {translating ? 'Translating…' : 'Translate'}
+                </button>
+              )}
+              {canRomanize && (
+                <button
+                  type="button"
+                  className={`reader-tool-btn ${showRoman ? 'is-active' : ''}`}
+                  disabled={transliterating || translating}
+                  onClick={toggleRomanScript}
+                  title="Toggle phonetic Roman script"
+                >
+                  {transliterating ? 'Converting…' : showRoman ? 'Native' : 'Roman'}
                 </button>
               )}
               <button
@@ -888,9 +964,9 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection}) {
           </div>}
         </>}
         {page === 0 && !translatedParagraphs && <p className="passage-help">Select text to add a note, or bookmark a whole paragraph.</p>}
-        {translatedParagraphs ? (
-          <div ref={prose} className="prose translated-prose" style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
-            {translatedParagraphs.map((text, i) => {
+        {romanParagraphs || translatedParagraphs ? (
+          <div ref={prose} className={`prose translated-prose ${romanParagraphs ? 'roman-prose' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
+            {(romanParagraphs || translatedParagraphs).map((text, i) => {
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
               return <div key={i} className="passage"><p><span data-passage={i}><StyledText text={text} pins={[]} activeRange={activeRange}/></span></p></div>;
             })}

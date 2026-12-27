@@ -637,15 +637,38 @@ function newBook(){
     onImportPacket: shared => receiveBook(shared)
   });
 }
+function detectBookLanguage(entry){
+  if(!ai || !entry?.scenes?.length || entry.language)return;
+  const sample=entry.scenes.slice(0,2).flat().join(' ').slice(0,800).trim();
+  if(sample.length<12)return;
+  fetch('/api/detect-language',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-BM-Request':'1'},
+    body:JSON.stringify({text:sample}),
+    signal:AbortSignal.timeout(10000)
+  }).then(async res=>{
+    if(!res.ok)return;
+    const data=await res.json().catch(()=>null);
+    if(!data?.languageCode)return;
+    const target=state.books.find(b=>b.id===entry.id);
+    if(!target)return;
+    target.language=data.languageCode;
+    if(data.scriptCode)target.script=data.scriptCode;
+    save();render();
+  }).catch(()=>{});
+}
+
 function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
   const scenes=precomputed?.scenes || paginateBook(text);
   if(!scenes.length)throw Error('Enter some readable book text.');
   const styles=precomputed?.styles;
-  state.books.unshift({
+  const created={
     id:id(),title,author,scenes,...(styles?{styles}:{}),
     thumbnail,sourceFormat,words:countWords(scenes),intro:bookIntro(scenes),genre:'Imported book'
-  });
+  };
+  state.books.unshift(created);
   save();go('shelf');tell('Book added to your bookshelf.');
+  detectBookLanguage(created);
 }
 async function importBook(element){
   const file=$('#book-file').files[0];

@@ -40,6 +40,8 @@ Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`)
 | **Mayura v1** | `POST /api/translate` | Translates scenes, margin notes, highlighted passages, and voice transcripts (`modern-colloquial` or `formal`), cached 24 h. |
 | **Bulbul v3** | `POST /api/speak` | Narrates original or translated scenes aloud as cached MP3 audio (1 h TTL) with 6 curated voices (`shubh`, `ritu`, `priya`, `aditya`, `kavya`, `rahul`) and dot-leader/Markdown cleanup. Clicking **Listen** in a non-English language translates automatically before speaking. |
 | **Sarvam 105B** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
+| **Language ID** | `POST /api/detect-language` | Automatically detects an imported book’s language and script (`/text-lid`, cached 24 h) so **Listen** and **Translate** pick accurate defaults. |
+| **Transliteration** | `POST /api/transliterate` | Converts Indian-script scenes into phonetic Roman script (`Roman` / `Native` toggle, parallel chunking, cached 24 h) while keeping native audio narration. |
 
 All Sarvam requests run strictly through the backend (`SARVAM_API_KEY` is never exposed to the browser) with same-origin CSRF checks (`Origin` + `X-BM-Request: 1`) and sliding-window rate limiting.
 

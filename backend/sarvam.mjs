@@ -10,8 +10,41 @@ const ext = ['webm', 'm4a', 'ogg', 'mp3', 'wav', 'wav', 'm4a', 'aac'];
 const demoText = 'When I had nowhere to sit, Rani moved her bag and made room for me on the bench.';
 const TRANSLATE_CACHE_TTL = 86400;
 const EXPLAIN_CACHE_TTL = 86400;
+const LID_CACHE_TTL = 86400;
+const TRANSLIT_CACHE_TTL = 86400;
 const TTS_CACHE_TTL = 3600;
 const MAX_TTS_CACHE_CHARS = 800_000;
+
+function splitForLimit(text, maxLen = 900) {
+  const chunks = [];
+  let current = '';
+  for (const part of String(text).split(/(\n{2,})/)) {
+    if (!part) continue;
+    if ((current + part).length <= maxLen) {
+      current += part;
+      continue;
+    }
+    if (current.trim()) {
+      chunks.push(current.trim());
+      current = '';
+    }
+    if (part.length <= maxLen) {
+      current = part;
+      continue;
+    }
+    // Fall back to word-boundary split for a single oversized paragraph.
+    let rest = part.trim();
+    while (rest.length > maxLen) {
+      const cut = rest.slice(0, maxLen).search(/\s+\S*$/u);
+      const end = cut > maxLen / 2 ? cut : maxLen;
+      chunks.push(rest.slice(0, end).trim());
+      rest = rest.slice(end).trim();
+    }
+    current = rest;
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
 
 export function cleanTextForSpeech(text = '') {
   return String(text)
@@ -41,6 +74,67 @@ async function callSarvam(endpoint, headers, body, transport) {
   if (!resp.ok) bad(502, 'Sarvam could not complete that request (' + resp.status + '). Try again or continue manually.');
   try { return await resp.json(); }
   catch { bad(502, 'Sarvam returned an unreadable response. Try again.'); }
+}
+
+export async function detectLanguage(text, apiKey, transport = fetch) {
+  if (typeof text !== 'string' || !text.trim()) {
+    bad(400, 'Provide text to detect its language.');
+  }
+  const sample = text.trim().slice(0, 1000);
+  const cacheKey = `lid:${createHash('sha256').update(sample).digest('hex').slice(0, 24)}`;
+  const cached = await cacheGetJson(cacheKey);
+  if (cached?.languageCode) return {...cached, cached: true};
+
+  const json = await callSarvam(
+    'text-lid',
+    {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+    JSON.stringify({input: sample}),
+    transport
+  );
+  const languageCode = typeof json?.language_code === 'string' && isValidLanguageCode(json.language_code)
+    ? json.language_code
+    : 'en-IN';
+  const scriptCode = typeof json?.script_code === 'string' ? json.script_code : '';
+  const result = {languageCode, ...(scriptCode ? {scriptCode} : {})};
+  await cacheSet(cacheKey, result, LID_CACHE_TTL);
+  return result;
+}
+
+export async function transliterateText(text, sourceLanguage, targetLanguage, apiKey, transport = fetch) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 4000) {
+    bad(400, 'Choose text up to 4,000 characters to transliterate.');
+  }
+  if (!isValidLanguageCode(sourceLanguage) || !isValidLanguageCode(targetLanguage)) {
+    bad(400, 'Choose supported source and target languages.');
+  }
+  const cacheKey = `tl:${sourceLanguage}:${targetLanguage}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
+  const cached = await cacheGetJson(cacheKey);
+  if (cached?.transliteratedText) return {...cached, cached: true};
+
+  const chunks = splitForLimit(text, 900);
+  const parts = await Promise.all(chunks.map(async chunk => {
+    const json = await callSarvam(
+      'transliterate',
+      {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
+      JSON.stringify({
+        input: chunk,
+        source_language_code: sourceLanguage,
+        target_language_code: targetLanguage
+      }),
+      transport
+    );
+    if (typeof json?.transliterated_text !== 'string' || !json.transliterated_text.trim()) {
+      bad(502, 'Sarvam did not return a transliteration. Try again.');
+    }
+    return json.transliterated_text.trim();
+  }));
+  const result = {
+    transliteratedText: parts.join('\n\n'),
+    sourceLanguage,
+    targetLanguage
+  };
+  await cacheSet(cacheKey, result, TRANSLIT_CACHE_TTL);
+  return result;
 }
 
 export async function translateText(text, targetLanguage, apiKey, transport = fetch, {sourceLanguage = 'auto', mode = 'modern-colloquial'} = {}) {
@@ -169,6 +263,20 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
 
 export async function sarvam(path, content, type, apiKey, transport = fetch, options = {}) {
   const headers = {'api-subscription-key': apiKey};
+
+  if (path === '/api/detect-language') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return detectLanguage(data?.text, apiKey, transport);
+  }
+
+  if (path === '/api/transliterate') {
+    if (type !== 'application/json') bad(415, 'Expected JSON.');
+    let data;
+    try { data = JSON.parse(content.toString()); } catch { bad(400, 'Invalid JSON.'); }
+    return transliterateText(data?.text, data?.source, data?.target || 'en-IN', apiKey, transport);
+  }
 
   if (path === '/api/explain') {
     if (type !== 'application/json') bad(415, 'Expected JSON.');

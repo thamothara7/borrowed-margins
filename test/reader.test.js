@@ -520,3 +520,53 @@ test('Sarvam /api/translate-and-speak chains translation + 16kHz MP3 TTS in one 
   assert.equal(ttsCalls, 1);
   await closeCache();
 });
+
+test('Sarvam /api/detect-language and /api/transliterate chunk text, cache results, and validate input', async () => {
+  let lidCalls = 0;
+  let tlCalls = 0;
+  const mockTransport = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (url === 'https://api.sarvam.ai/text-lid') {
+      lidCalls++;
+      assert(typeof body.input === 'string' && body.input.length > 0);
+      return Response.json({language_code: 'ta-IN', script_code: 'Taml'});
+    }
+    if (url === 'https://api.sarvam.ai/transliterate') {
+      tlCalls++;
+      assert.equal(body.source_language_code, 'ta-IN');
+      assert.equal(body.target_language_code, 'en-IN');
+      assert(body.input.length <= 900);
+      return Response.json({transliterated_text: 'vanakkam ' + tlCalls, source_language_code: 'ta-IN'});
+    }
+    throw Error('Unexpected URL ' + url);
+  };
+
+  // Language detection + cache hit
+  const lidPayload = Buffer.from(JSON.stringify({text: 'வணக்கம் நண்பா எப்படி இருக்கிறீர்கள்?'}));
+  const lid1 = await sarvam('/api/detect-language', lidPayload, 'application/json', 'k', mockTransport);
+  assert.equal(lid1.languageCode, 'ta-IN');
+  assert.equal(lid1.scriptCode, 'Taml');
+  assert.equal(lidCalls, 1);
+  const lid2 = await sarvam('/api/detect-language', lidPayload, 'application/json', 'k', mockTransport);
+  assert.equal(lid2.cached, true);
+  assert.equal(lidCalls, 1);
+
+  // Transliteration splits > 900 chars into parallel chunks + caches result
+  const longText = `${'வணக்கம் '.repeat(110)}\n\n${'நண்பா '.repeat(120)}`.trim();
+  assert(longText.length > 1000);
+  const tlPayload = Buffer.from(JSON.stringify({text: longText, source: 'ta-IN', target: 'en-IN'}));
+  const tl1 = await sarvam('/api/transliterate', tlPayload, 'application/json', 'k', mockTransport);
+  assert(tlCalls >= 2);
+  assert(tl1.transliteratedText.includes('vanakkam'));
+  const prevCalls = tlCalls;
+  const tl2 = await sarvam('/api/transliterate', tlPayload, 'application/json', 'k', mockTransport);
+  assert.equal(tl2.cached, true);
+  assert.equal(tlCalls, prevCalls);
+
+  // Reject invalid language code
+  await assert.rejects(
+    sarvam('/api/transliterate', Buffer.from(JSON.stringify({text: 'abc', source: 'xx-XX', target: 'en-IN'})), 'application/json', 'k', mockTransport),
+    e => e.status === 400
+  );
+  await closeCache();
+});
