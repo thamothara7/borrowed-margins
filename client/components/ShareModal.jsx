@@ -1,6 +1,7 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {bookPacket, readBookPacket} from '../../shared/exchange.js';
+import {FoldSend} from './reactbits/FoldSend.jsx';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle, downloadDropboxShare,
   downloadGoogleShare, getAccount, getCloudSettings, hasGoogleDriveScope, pickGoogleSharedFile, prepareGoogle,
@@ -31,6 +32,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
+  const pendingShareRef = useRef(null);
 
   const settings = getCloudSettings();
   const cloudOk = cloudSupported();
@@ -116,6 +118,31 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     } finally { setBusy(''); }
   }
 
+  async function shareGoogleResult() {
+    setError('');
+    setBusy('google');
+    try {
+      if (mode === 'person' && !receiverId.trim()) {
+        throw Error('Enter a friend’s email, or switch to “Anyone with link”.');
+      }
+      const signed = await ensureGoogle();
+      const meta = buildShareMeta('google', signed);
+      const raw = bookPacket(book, selected, meta);
+      const result = await shareViaGoogle({
+        fileName: fileName(),
+        title: cleanTitle,
+        raw,
+        sender: {id: meta.from, name: meta.fromName || signed.name || ''},
+        receiverEmail: meta.to || '',
+        sendEmail
+      });
+      pendingShareRef.current = {link: result.url, externalUrl: result.driveUrl};
+    } catch (err) {
+      setError(err.message || 'Could not share through Google Drive.');
+      throw err;
+    } finally { setBusy(''); }
+  }
+
   async function shareDropbox() {
     setError('');
     setBusy('dropbox');
@@ -175,6 +202,47 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     } catch (e) {
       setError(e.message || 'Sharing failed. Try downloading the book.');
     } finally { setBusy(''); }
+  }
+
+  async function createRelayResult() {
+    setError('');
+    if (mode === 'person' && !receiverId.trim()) {
+      const err = Error('Enter a friend’s email, or switch to “Anyone with link”.');
+      setError(err.message);
+      throw err;
+    }
+    const meta = buildShareMeta('relay');
+    const raw = bookPacket(book, selected, meta);
+    setBusy('relay');
+    try {
+      const authSession = getAccount('google') || getAccount('dropbox');
+      const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
+      const response = await fetch('/api/shares', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-BM-Request': '1',
+          ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
+        },
+        body: raw,
+        signal: AbortSignal.timeout(25000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Could not create a link.');
+      pendingShareRef.current = {link: data.url, externalUrl: ''};
+    } catch (e) {
+      setError(e.message || 'Sharing failed. Try downloading the book.');
+      throw e;
+    } finally { setBusy(''); }
+  }
+
+  function revealPendingShare() {
+    const ready = pendingShareRef.current;
+    if (!ready) return;
+    pendingShareRef.current = null;
+    setLink(ready.link);
+    setExternalUrl(ready.externalUrl || '');
+    setCopied(false);
   }
 
   // Prefer one-click server share link (Postgres/Redis) so recipients open in one click without Google Picker.
@@ -243,14 +311,46 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
 
     {!link && <div className="share-actions">
       {primaryProvider === 'relay' && (
-        <button type="button" className="primary full" disabled={Boolean(busy)} onClick={() => shareRelay(true)}>
-          {busy === 'relay' ? 'Creating share link…' : 'Create one-click share link'}
-        </button>
+        <div className="share-fold-wrap">
+          <FoldSend
+            onSend={createRelayResult}
+            onSuccess={revealPendingShare}
+            label="Create share link"
+            pendingLabel="Creating link"
+            successLabel="Link ready"
+            retryLabel="Try again"
+            background="var(--green)"
+            color="var(--call)"
+            successColor="var(--call)"
+            errorColor="var(--call)"
+            width={240}
+            height={48}
+            radius={10}
+            resetDelay={700}
+            disabled={Boolean(busy) && busy !== 'relay'}
+          />
+        </div>
       )}
       {primaryProvider === 'google' && cloudOk && settings.google && (
-        <button type="button" className="primary full" disabled={Boolean(busy) || (!googleConnected && !googleReady)} onClick={shareGoogle}>
-          {busy === 'google' ? 'Creating Google Drive link…' : googleConnected ? 'Create Google Drive link' : 'Sign in with Google & share'}
-        </button>
+        <div className="share-fold-wrap">
+          <FoldSend
+            onSend={shareGoogleResult}
+            onSuccess={revealPendingShare}
+            label={googleConnected ? 'Create Drive link' : 'Sign in & share'}
+            pendingLabel="Creating link"
+            successLabel="Link ready"
+            retryLabel="Try again"
+            background="var(--green)"
+            color="var(--call)"
+            successColor="var(--call)"
+            errorColor="var(--call)"
+            width={240}
+            height={48}
+            radius={10}
+            resetDelay={700}
+            disabled={(Boolean(busy) && busy !== 'google') || (!googleConnected && !googleReady)}
+          />
+        </div>
       )}
       {primaryProvider === 'dropbox' && cloudOk && settings.dropbox && (
         <button type="button" className="primary full" disabled={Boolean(busy)} onClick={shareDropbox}>
