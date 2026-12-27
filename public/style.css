@@ -1070,7 +1070,7 @@ button.reading-record:hover{border-color:var(--green)}
 .book-fav-btn[data-liked=true] .pulse-heart__pill,.readbar-fav[data-liked=true] .pulse-heart__pill{background:transparent}
 .book-fav-btn[data-liked=true] .pulse-heart__heart,.readbar-fav[data-liked=true] .pulse-heart__heart{filter:none;color:var(--green)}
 .book-fav-btn .pulse-heart__heart svg,.readbar-fav .pulse-heart__heart svg{stroke-width:1.75}
-@media(hover:hover){.book-fav-btn:hover .pulse-heart__pill,.readbar-fav:hover .pulse-heart__pill{background:var(--sage)}.book-fav-btn:hover .pulse-heart__heart,.readbar-fav:hover .pulse-heart__heart{color:var(--green)}}
+@media(hover:hover){.book-fav-btn:hover .pulse-heart__pill,.readbar-fav:hover .pulse-heart__pill{background:transparent}.book-fav-btn:hover .pulse-heart__heart,.readbar-fav:hover .pulse-heart__heart{color:var(--green)}}
 .book-fav-btn{margin-left:auto}
 .book-fav-btn+.share-icon{margin-left:0}
 @media(prefers-contrast:more){.pulse-heart__pill{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ph-text) 25%,transparent)}}
