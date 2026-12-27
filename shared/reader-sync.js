@@ -39,6 +39,7 @@ export function extractReaderSyncPayload(state = {}) {
   }
   return {
     format: STATE_SYNC_FORMAT,
+    syncVersion: Number.isInteger(state.syncVersion) && state.syncVersion >= 0 ? state.syncVersion : 0,
     updatedAt: Number.isFinite(state.stateUpdatedAt) ? Math.floor(state.stateUpdatedAt) : Date.now(),
     activity: normalizeActivity(state.activity),
     reading,
@@ -47,12 +48,19 @@ export function extractReaderSyncPayload(state = {}) {
   };
 }
 
+export function withNextSyncVersion(payload, baseVersion = 0) {
+  const prev = Number.isInteger(payload?.syncVersion) && payload.syncVersion >= 0 ? payload.syncVersion : 0;
+  const base = Number.isInteger(baseVersion) && baseVersion >= 0 ? baseVersion : 0;
+  return {...payload, syncVersion: Math.max(prev, base) + 1};
+}
+
 export function parseReaderSyncPayload(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_STATE_SYNC_BYTES) return null;
   try {
     const data = JSON.parse(raw);
     if (!data || data.format !== STATE_SYNC_FORMAT) return null;
     return extractReaderSyncPayload({
+      syncVersion: data.syncVersion,
       stateUpdatedAt: data.updatedAt,
       activity: data.activity,
       reading: data.reading,
@@ -66,10 +74,13 @@ export function parseReaderSyncPayload(raw) {
 
 export function mergeReaderState(localState, remotePayload) {
   if (!remotePayload || remotePayload.format !== STATE_SYNC_FORMAT) {
-    return {nextState: localState, changed: false, shouldPush: false};
+    return {nextState: localState, changed: false, shouldPush: false, conflicts: 0, baseVersion: 0};
   }
   let changed = false;
   let shouldPush = false;
+  let conflicts = 0;
+  const localSyncVersion = Number.isInteger(localState.syncVersion) && localState.syncVersion >= 0 ? localState.syncVersion : 0;
+  const remoteSyncVersion = Number.isInteger(remotePayload.syncVersion) && remotePayload.syncVersion >= 0 ? remotePayload.syncVersion : 0;
 
   // 1. Reading streaks (activity.days[YYYY-MM-DD]): monotonic max per day so devices never lose progress.
   const localActivity = normalizeActivity(localState.activity);
@@ -119,6 +130,9 @@ export function mergeReaderState(localState, remotePayload) {
     }
     const lTime = l.lastReadAt || 0;
     const rTime = r.lastReadAt || 0;
+    if (l.page !== undefined && r.page !== undefined && l.page !== r.page && lTime && rTime && lTime !== rTime) {
+      conflicts++;
+    }
     const base = rTime > lTime ? {...l, ...r} : {...r, ...l};
     // Preserve earliest finished timestamp if either device finished the book.
     if (l.finished || r.finished) {
@@ -159,8 +173,16 @@ export function mergeReaderState(localState, remotePayload) {
     shouldPush = true;
   }
 
+  if (remoteUpdatedAt > localUpdatedAt && localUpdatedAt > 0 && (
+    (typeof remotePayload.bio === 'string' && remotePayload.bio !== nextBio) ||
+    Object.keys(cleanPrefs(remotePayload.prefs)).length > 0
+  )) {
+    conflicts++;
+  }
+  const nextSyncVersion = Math.max(localSyncVersion, remoteSyncVersion);
   const nextState = changed ? {
     ...localState,
+    syncVersion: nextSyncVersion,
     activity: mergedActivity,
     reading: mergedReading,
     bio: nextBio,
@@ -168,5 +190,5 @@ export function mergeReaderState(localState, remotePayload) {
     stateUpdatedAt: Math.max(localUpdatedAt, remoteUpdatedAt)
   } : localState;
 
-  return {nextState, changed, shouldPush};
+  return {nextState, changed, shouldPush, conflicts, baseVersion: nextSyncVersion};
 }

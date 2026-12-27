@@ -20,11 +20,20 @@ export function isSameOriginRequest(request) {
 export async function healthPayload() {
   const [db, cache] = await Promise.all([databaseStatus(), cacheStatus()]);
   const config = publicCloudConfig();
+  const rateBackend = cache.backend === 'redis' && cache.connected
+    ? 'redis'
+    : db.connected
+      ? 'postgres'
+      : 'memory';
   return {
     ok: !db.configured || db.connected,
     services: {
       database: db,
       cache,
+      rateLimit: {
+        backend: rateBackend,
+        distributed: rateBackend === 'redis' || rateBackend === 'postgres'
+      },
       relay: {configured: config.relay},
       oauth: {google: Boolean(config.oauth.google), dropbox: Boolean(config.oauth.dropbox)},
       ai: {configured: config.ai}

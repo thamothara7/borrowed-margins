@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {cacheSlidingWindow} from './cache.mjs';
+import {databaseFixedWindow} from './db.mjs';
 
 export const RATE_LIMITS = {
   'sarvam':         {limit: 15,  windowSeconds: 60},
@@ -145,10 +146,13 @@ export async function checkRateLimit(scope, rawKey, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const key = `${scope}:${hashKey(rawKey)}`;
 
-  // Use deterministic memory window when explicit nowMs is supplied (unit tests) or Redis is unavailable.
+  // Use deterministic memory window when explicit nowMs is supplied (unit tests).
+  // Otherwise prefer Redis sliding window, then atomic PostgreSQL fixed window, then memory fallback.
   if (options.nowMs === undefined) {
     const redisResult = await cacheSlidingWindow(key, windowSeconds, limit, nowMs);
     if (redisResult) return {...redisResult, windowSeconds};
+    const dbResult = await databaseFixedWindow(key, windowSeconds, limit, nowMs);
+    if (dbResult) return {...dbResult, windowSeconds};
   }
   return memorySlidingWindow(key, limit, windowSeconds, nowMs);
 }

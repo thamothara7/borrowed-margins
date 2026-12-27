@@ -60,3 +60,24 @@ test('cached database share expires with its link', {skip: !localTestDatabase}, 
     await closeDatabase();
   }
 });
+
+test('databaseFixedWindow enforces atomic cross-instance rate limits', {skip: !localTestDatabase}, async () => {
+  process.env.DATABASE_URL = url;
+  const {databaseFixedWindow, getPool, closeDatabase} = await import('../backend/db.mjs');
+  const key = `test-rl-${randomUUID()}`;
+  try {
+    const fixedNow = Date.now();
+    const r1 = await databaseFixedWindow(key, 60, 2, fixedNow);
+    const r2 = await databaseFixedWindow(key, 60, 2, fixedNow);
+    const r3 = await databaseFixedWindow(key, 60, 2, fixedNow);
+    assert.equal(r1.backend, 'postgres');
+    assert.equal(r1.allowed, true);
+    assert.equal(r2.allowed, true);
+    assert.equal(r3.allowed, false);
+    assert.equal(r3.remaining, 0);
+    assert(r3.retryAfter >= 1);
+  } finally {
+    await getPool().query('DELETE FROM bm_rate_limits WHERE rate_key = $1', [key]);
+    await closeDatabase();
+  }
+});

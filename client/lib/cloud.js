@@ -561,67 +561,121 @@ export function canSyncReaderState(provider){
   return provider==='dropbox';
 }
 
-async function findGoogleStateFileId(){
+async function findGoogleStateFileMeta(){
   const cached=stateFileIds.get('google');
-  if(cached)return cached;
+  if(cached){
+    try{
+      const res=await googleRequest(fileApi+'/'+encodeURIComponent(cached)+'?fields=id,headRevisionId,trashed');
+      const meta=await res.json();
+      if(meta?.id && !meta.trashed)return {id:meta.id,rev:meta.headRevisionId||''};
+    }catch{
+      stateFileIds.delete('google');
+    }
+  }
   const params=new URLSearchParams({
     q:"trashed = false and appProperties has { key='bm' and value='state' }",
-    fields:'files(id,modifiedTime)',pageSize:'5',orderBy:'modifiedTime desc'
+    fields:'files(id,headRevisionId,modifiedTime)',pageSize:'5',orderBy:'modifiedTime desc'
   });
   const json=await (await googleRequest(fileApi+'?'+params)).json();
-  const found=json.files?.[0]?.id||'';
-  if(found)stateFileIds.set('google',found);
-  return found;
+  const found=json.files?.[0];
+  if(found?.id){
+    stateFileIds.set('google',found.id);
+    return {id:found.id,rev:found.headRevisionId||''};
+  }
+  return null;
 }
 
-export async function loadCloudReaderState(provider){
+export async function loadCloudReaderStateWithMeta(provider){
   if(!canSyncReaderState(provider))return null;
   if(provider==='dropbox'){
     try{
       const data=await dropboxRequest(api=>api.filesDownload({path:'/'+STATE_SYNC_FILE}));
       if(!data.fileBlob||data.fileBlob.size>MAX_STATE_SYNC_BYTES)return null;
-      return parseReaderSyncPayload(await data.fileBlob.text());
+      const payload=parseReaderSyncPayload(await data.fileBlob.text());
+      return payload?{payload,rev:data.rev||''}:null;
     }catch(err){
       if(err?.status===409 || /not_found/i.test(String(err?.message||'')))return null;
       throw err;
     }
   }
-  const fileId=await findGoogleStateFileId();
-  if(!fileId)return null;
-  const response=await googleRequest(fileApi+'/'+encodeURIComponent(fileId)+'?alt=media');
+  const meta=await findGoogleStateFileMeta();
+  if(!meta?.id)return null;
+  const response=await googleRequest(fileApi+'/'+encodeURIComponent(meta.id)+'?alt=media');
   const text=await response.text();
-  return parseReaderSyncPayload(text);
+  const payload=parseReaderSyncPayload(text);
+  return payload?{payload,rev:meta.rev}:null;
 }
 
-export async function saveCloudReaderState(provider,payload){
-  if(!canSyncReaderState(provider)||!payload)return false;
+export async function loadCloudReaderState(provider){
+  const loaded=await loadCloudReaderStateWithMeta(provider);
+  return loaded?.payload||null;
+}
+
+export async function saveCloudReaderState(provider,payload,{expectedRev=''}={}){
+  if(!canSyncReaderState(provider)||!payload)return {ok:false,conflict:false,rev:''};
   const raw=JSON.stringify(payload);
-  if(raw.length>MAX_STATE_SYNC_BYTES)return false;
+  if(raw.length>MAX_STATE_SYNC_BYTES)return {ok:false,conflict:false,rev:''};
   if(provider==='dropbox'){
     const file=new Blob([raw],{type:'application/json'});
-    await dropboxRequest(api=>api.filesUpload({
-      path:'/'+STATE_SYNC_FILE,contents:file,mode:{'.tag':'overwrite'},mute:true
-    }));
-    return true;
-  }
-  const existingId=await findGoogleStateFileId();
-  if(existingId){
+    // When expectedRev is known, Dropbox enforces atomic CAS via mode:'update'.
+    const mode=expectedRev ? {'.tag':'update',update:expectedRev} : {'.tag':'overwrite'};
     try{
-      await googleRequest(uploadApi+'/'+encodeURIComponent(existingId)+'?uploadType=media',{
+      const res=await dropboxRequest(api=>api.filesUpload({
+        path:'/'+STATE_SYNC_FILE,contents:file,mode,mute:true
+      }));
+      return {ok:true,conflict:false,rev:res?.rev||''};
+    }catch(err){
+      if(err?.status===409 || /conflict|wrong_revision/i.test(String(err?.message||''))){
+        return {ok:false,conflict:true,rev:''};
+      }
+      throw err;
+    }
+  }
+  const existing=await findGoogleStateFileMeta();
+  if(existing?.id){
+    // Google Drive v3 does not enforce atomic If-Match on media PATCH; re-check headRevisionId
+    // to shrink concurrent-write races and trigger a clean re-merge when another device wrote first.
+    if(expectedRev && existing.rev && existing.rev!==expectedRev){
+      return {ok:false,conflict:true,rev:existing.rev};
+    }
+    try{
+      const res=await googleRequest(uploadApi+'/'+encodeURIComponent(existing.id)+'?uploadType=media&fields=id,headRevisionId',{
         method:'PATCH',
         headers:{'Content-Type':'application/json'},
         body:raw
       });
-      return true;
+      const updated=await res.json().catch(()=>null);
+      return {ok:true,conflict:false,rev:updated?.headRevisionId||''};
     }catch(err){
-      // File may have been manually deleted in Drive; clear cached ID and recreate once.
       stateFileIds.delete('google');
       if(!/404|not found/i.test(String(err?.message||'')))throw err;
     }
   }
   const created=await uploadGoogleFile(STATE_SYNC_FILE,raw,{bm:'state'});
   if(created?.id)stateFileIds.set('google',created.id);
-  return true;
+  return {ok:true,conflict:false,rev:''};
+}
+
+export async function runReaderStateSync({loadRemote,saveRemote,getLocal,onMerged,merge,nextVersion,maxRetries=3}){
+  for(let attempt=0;attempt<maxRetries;attempt++){
+    const remote=await loadRemote();
+    const local=getLocal();
+    if(!remote){
+      const payload=nextVersion(local,0);
+      const saved=await saveRemote(payload,'');
+      if(saved?.ok)return {status:'created',syncVersion:payload.syncVersion};
+      if(!saved?.conflict)return {status:'failed'};
+      continue;
+    }
+    const merged=merge(local,remote.payload);
+    if(merged.changed)await onMerged(merged.nextState);
+    if(!merged.shouldPush)return {status:merged.changed?'pulled':'clean',conflicts:merged.conflicts||0};
+    const payload=nextVersion(merged.nextState,merged.baseVersion);
+    const saved=await saveRemote(payload,remote.rev||'');
+    if(saved?.ok)return {status:'pushed',syncVersion:payload.syncVersion,conflicts:merged.conflicts||0};
+    if(!saved?.conflict)return {status:'failed'};
+  }
+  return {status:'conflict'};
 }
 
 export function buildShareHash({kind,fileId,url,name,title,from,fromName,to}){

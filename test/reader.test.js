@@ -813,6 +813,69 @@ test('reader-sync merges streaks, progress, favorites, and profile safely across
   assert.equal(nextState.prefs.margin, 'medium');
 });
 
+test('runReaderStateSync retries on conflict, re-merges concurrent remote edits, and increments syncVersion', async () => {
+  const {mergeReaderState, withNextSyncVersion, extractReaderSyncPayload} = await import('../shared/reader-sync.js');
+  const {runReaderStateSync} = await import('../client/lib/cloud.js');
+
+  let local = {
+    rev: 1,
+    syncVersion: 2,
+    stateUpdatedAt: 2000,
+    activity: {days: {'2026-12-27': 3}, totalScenes: 3, dailyGoal: 2},
+    reading: {b1: {page: 4, lastReadAt: 2000}},
+    bio: 'Local bio',
+    prefs: {size: 1}
+  };
+  let remote = {
+    rev: 'r1',
+    payload: extractReaderSyncPayload({
+      syncVersion: 2,
+      stateUpdatedAt: 1500,
+      activity: {days: {'2026-12-26': 2}, totalScenes: 2, dailyGoal: 2},
+      reading: {b2: {page: 7, lastReadAt: 1500}},
+      bio: 'Old bio',
+      prefs: {size: 1}
+    })
+  };
+  let saveAttempts = 0;
+  const result = await runReaderStateSync({
+    loadRemote: async () => remote,
+    getLocal: () => local,
+    merge: mergeReaderState,
+    nextVersion: (state, baseVersion) => withNextSyncVersion(extractReaderSyncPayload(state), baseVersion),
+    onMerged: async next => { local = {...next, rev: local.rev}; },
+    saveRemote: async (payload, expectedRev) => {
+      saveAttempts++;
+      if (saveAttempts === 1 && expectedRev === 'r1') {
+        // Simulate another device writing first before our upload lands.
+        remote = {
+          rev: 'r2',
+          payload: extractReaderSyncPayload({
+            syncVersion: 3,
+            stateUpdatedAt: 2500,
+            activity: {days: {'2026-12-26': 2, '2026-12-27': 5}, totalScenes: 7, dailyGoal: 2},
+            reading: {b2: {page: 9, lastReadAt: 2500, finished: 2500}},
+            bio: 'Phone bio',
+            prefs: {size: 2}
+          })
+        };
+        return {ok: false, conflict: true, rev: 'r2'};
+      }
+      remote = {rev: 'r3', payload};
+      return {ok: true, conflict: false, rev: 'r3'};
+    }
+  });
+
+  assert.equal(saveAttempts, 2);
+  assert.equal(result.status, 'pushed');
+  assert.equal(result.syncVersion, 4);
+  assert.equal(remote.payload.activity.days['2026-12-27'], 5);
+  assert.equal(remote.payload.activity.days['2026-12-26'], 2);
+  assert.equal(remote.payload.reading.b1.page, 4);
+  assert.equal(remote.payload.reading.b2.finished, 2500);
+  assert.equal(remote.payload.bio, 'Phone bio');
+});
+
 test('createApp supports Render/proxy hosted mode with host, HTTPS origin, and ALLOWED_ORIGINS checks', async () => {
   const {request: httpRequest} = await import('node:http');
   const app = createApp({
@@ -844,6 +907,9 @@ test('createApp supports Render/proxy hosted mode with host, HTTPS origin, and A
 
     const internalHealth = await call('/api/health', {headers: {Host: `10.0.0.1:${port}`}});
     assert.equal(internalHealth.status, 200);
+    const healthJson = JSON.parse(internalHealth.body);
+    assert.equal(typeof healthJson.services?.rateLimit?.distributed, 'boolean');
+    assert(['redis', 'postgres', 'memory'].includes(healthJson.services?.rateLimit?.backend));
 
     const html = await call('/', {headers: {Host: 'borrowed-margins.onrender.com', 'X-Forwarded-Proto': 'https'}});
     assert.equal(html.status, 200);

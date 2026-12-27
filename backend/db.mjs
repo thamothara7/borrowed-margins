@@ -116,6 +116,17 @@ export async function ensureSchema() {
         recipient_owner text NOT NULL,
         PRIMARY KEY (capsule_id, recipient_provider, recipient_owner)
       );
+
+      CREATE TABLE IF NOT EXISTS bm_rate_limits (
+        rate_key text NOT NULL,
+        bucket bigint NOT NULL,
+        count integer NOT NULL DEFAULT 1,
+        expires_at timestamptz NOT NULL,
+        PRIMARY KEY (rate_key, bucket)
+      );
+
+      CREATE INDEX IF NOT EXISTS bm_rate_limits_expires_idx
+        ON bm_rate_limits (expires_at);
     `);
   })().catch(error => {
     schemaPromise = null;
@@ -313,6 +324,41 @@ export async function deleteCapsule({provider, owner, email = '', capsuleId}) {
   `, [capsuleId, provider, owner]);
   return {deleted: result.rowCount > 0, recipientEmail: result.rows[0]?.recipientEmail || null,
     recipientProvider: result.rows[0]?.recipientProvider || null, recipientOwner: result.rows[0]?.recipientOwner || null};
+}
+
+export async function databaseFixedWindow(key, windowSeconds, limit, nowMs = Date.now()) {
+  if (!isDatabaseConfigured()) return null;
+  const winSec = Math.max(1, Math.floor(windowSeconds));
+  const winMs = winSec * 1000;
+  const bucket = Math.floor(nowMs / winMs);
+  const resetAt = (bucket + 1) * winSec;
+  const expiresAt = new Date((bucket + 2) * winMs).toISOString();
+  try {
+    const db = await ensureSchema();
+    const res = await db.query(`
+      INSERT INTO bm_rate_limits (rate_key, bucket, count, expires_at)
+      VALUES ($1, $2, 1, $3)
+      ON CONFLICT (rate_key, bucket)
+      DO UPDATE SET count = bm_rate_limits.count + 1
+      RETURNING count
+    `, [key, bucket, expiresAt]);
+    const count = Number(res.rows[0]?.count || 1);
+    if (Math.random() < 0.02) {
+      db.query('DELETE FROM bm_rate_limits WHERE expires_at < now()').catch(() => {});
+    }
+    const allowed = count <= limit;
+    return {
+      allowed,
+      count,
+      remaining: Math.max(0, limit - count),
+      limit,
+      resetAt,
+      retryAfter: allowed ? 0 : Math.max(1, resetAt - Math.floor(nowMs / 1000)),
+      backend: 'postgres'
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function databaseStatus() {
