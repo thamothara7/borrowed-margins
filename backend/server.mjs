@@ -135,11 +135,14 @@ export function createApp({
       const port = req.socket.localPort;
       const hostHeader = String(req.headers.host || '').toLowerCase();
       const bareHost = hostHeader.replace(/:(80|443)$/, '');
+      const portSuffix = ':' + port;
+      const hostWithoutPort = hostHeader.endsWith(portSuffix) ? hostHeader.slice(0, -portSuffix.length) : '';
       const validHost = recipientOnly
         ? req.headers.host === recipient?.host
         : ['localhost:' + port, '127.0.0.1:' + port].includes(hostHeader) ||
           hostAllowlist.has(hostHeader) ||
-          hostAllowlist.has(bareHost);
+          hostAllowlist.has(bareHost) ||
+          (hostWithoutPort && hostAllowlist.has(hostWithoutPort));
       if (!validHost) bad(403, 'Unknown reader address.');
 
       const proto = requestProto(req);
