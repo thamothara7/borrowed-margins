@@ -421,6 +421,91 @@ function sentenceAtParagraphProgress(items, paragraphIdx, ratio) {
   return lastIdx;
 }
 
+function splitParagraphWords(raw = '') {
+  const text = String(raw || '');
+  const words = [];
+  let total = 0;
+  const re = /\S+/gu;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const weight = acousticWeight(match[0]);
+    total += weight;
+    words.push({text: match[0], norm: match[0].toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), start, end, weight, cumWeight: total});
+  }
+  return {words, total};
+}
+
+function wordAtWeightedRatio(wordData, ratio) {
+  if (!wordData?.words?.length || !wordData.total) return null;
+  const target = Math.max(0, Math.min(1, ratio)) * wordData.total;
+  for (let i = 0; i < wordData.words.length; i++) {
+    if (target <= wordData.words[i].cumWeight) return wordData.words[i];
+  }
+  return wordData.words[wordData.words.length - 1];
+}
+
+function wordAtAlignedTime(wordData, alignedWords, currentTime) {
+  if (!wordData?.words?.length || !alignedWords?.length) return null;
+  let aIdx = -1;
+  for (let i = 0; i < alignedWords.length; i++) {
+    const w = alignedWords[i];
+    if (currentTime >= w.start && currentTime <= w.end + 0.08) {
+      aIdx = i;
+      break;
+    }
+    if (currentTime < w.start) {
+      aIdx = i > 0 ? i - 1 : 0;
+      break;
+    }
+  }
+  if (aIdx < 0) aIdx = alignedWords.length - 1;
+  const aligned = alignedWords[aIdx];
+  const approx = Math.round((aIdx / Math.max(1, alignedWords.length - 1)) * (wordData.words.length - 1));
+  const normTarget = String(aligned.text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (normTarget) {
+    const lo = Math.max(0, approx - 3);
+    const hi = Math.min(wordData.words.length - 1, approx + 3);
+    for (let i = lo; i <= hi; i++) {
+      if (wordData.words[i].norm === normTarget) return wordData.words[i];
+    }
+  }
+  return wordData.words[Math.max(0, Math.min(wordData.words.length - 1, approx))];
+}
+
+function decodeAudioDataUrl(dataUrl) {
+  const [header, b64] = String(dataUrl || '').split(',');
+  if (!b64) return null;
+  const mime = /^data:([^;]+);base64$/.exec(header)?.[1] || 'audio/mpeg';
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], {type: mime});
+}
+
+function createTextRange(container, startOffset, endOffset) {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let offset = 0;
+  let startFound = false;
+  let node;
+  while ((node = walker.nextNode())) {
+    const len = node.textContent.length;
+    const end = offset + len;
+    if (!startFound && startOffset < end) {
+      range.setStart(node, Math.max(0, startOffset - offset));
+      startFound = true;
+    }
+    if (startFound && endOffset <= end) {
+      range.setEnd(node, Math.min(len, endOffset - offset));
+      return range;
+    }
+    offset = end;
+  }
+  return null;
+}
+
 function sentenceAtProgress(indexData, ratio) {
   if (!indexData?.items?.length || !indexData.total) return null;
   const clamped = Math.max(0, Math.min(1, ratio));
@@ -508,7 +593,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [recapLoading, setRecapLoading] = useState(false);
   const [helper, setHelper] = useState(null);
   const [trackedIndex, setTrackedIndex] = useState(null);
+  const [trackedWord, setTrackedWord] = useState(null);
   const audioCacheRef = useRef(new Map());
+  const wordAlignCacheRef = useRef(new Map());
+  const wordAlignFlightRef = useRef(new Set());
   const inFlightRef = useRef(new Map());
   const prefetchTimerRef = useRef(null);
   const speakTicketRef = useRef(0);
@@ -632,6 +720,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const spokenText = activeNativeText;
   const displayParagraphs = romanParagraphs || translatedParagraphs || book.scenes[page];
   const sentenceIndexData = React.useMemo(() => splitSceneSentences(displayParagraphs), [book.id, page, showTranslated, showRoman, targetLang, translations, transliterations]);
+  const paragraphWordsData = React.useMemo(() => displayParagraphs.map(p => splitParagraphWords(p)), [book.id, page, showTranslated, showRoman, targetLang, translations, transliterations]);
   const activeSentence = lineTrackingEnabled && trackedIndex !== null ? sentenceIndexData.items[trackedIndex] || null : null;
 
   useEffect(() => {
@@ -721,6 +810,32 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     setNarrateIdx(null);
     setSpeakError('');
     setTrackedIndex(null);
+    setTrackedWord(null);
+  }
+
+  function ensureWordAlignment(audioUrl, lang, cacheKey, paraText) {
+    if (!aiEnabled || !audioUrl || !cacheKey || showRoman) return;
+    if (wordAlignCacheRef.current.has(cacheKey) || wordAlignFlightRef.current.has(cacheKey)) return;
+    if (String(paraText || '').trim().split(/\s+/u).length < 2) return;
+    const blob = decodeAudioDataUrl(audioUrl);
+    if (!blob) return;
+    wordAlignFlightRef.current.add(cacheKey);
+    fetch('/api/align-words', {
+      method: 'POST',
+      headers: {
+        'Content-Type': blob.type || 'audio/mpeg',
+        'X-BM-Request': '1',
+        'X-BM-Language': lang || 'unknown'
+      },
+      body: blob,
+      signal: AbortSignal.timeout(22000)
+    }).then(res => res.ok ? res.json() : null).then(data => {
+      if (Array.isArray(data?.words) && data.words.length) {
+        wordAlignCacheRef.current.set(cacheKey, data.words);
+      }
+    }).catch(() => {}).finally(() => {
+      wordAlignFlightRef.current.delete(cacheKey);
+    });
   }
 
   function paragraphAudioKey(idx, lang, spk, styleId) {
@@ -787,7 +902,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     const cached = audioCacheRef.current.get(key);
     if (cached) {
       setNarrateIdx(idx);
-      setActiveAudio({url: cached, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+      setActiveAudio({url: cached, key, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+      ensureWordAlignment(cached, nextLang, key, paraText);
       prefetchParagraphs(idx, paragraphs, nextLang, nextSpeaker, nextStyle);
       return;
     }
@@ -797,7 +913,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     try {
       const url = await fetchParagraphAudio(paraText, nextLang, nextSpeaker, nextStyle, key);
       if (speakTicketRef.current === ticket) {
-        setActiveAudio({url, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+        setActiveAudio({url, key, lang: nextLang, speaker: nextSpeaker, style: nextStyle, index: idx, total: paragraphs.length, paragraphs});
+        ensureWordAlignment(url, nextLang, key, paraText);
         prefetchParagraphs(idx, paragraphs, nextLang, nextSpeaker, nextStyle);
       }
     } catch (err) {
@@ -1021,46 +1138,45 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     return () => clearTimeout(prefetchTimerRef.current);
   }, [book.id, page]);
 
-  // Keep narration highlighting separate from the document's text structure.
+  // Keep sentence and word narration highlights separate from the document's text structure.
   useEffect(() => {
-    const highlights=globalThis.CSS?.highlights;
+    const highlights = globalThis.CSS?.highlights;
     highlights?.delete('bm-tracking');
-    if(!activeSentence || !prose.current)return;
-    const passage=prose.current.querySelector(`[data-passage="${activeSentence.paragraph}"]`);
-    if(!passage)return;
-    let target=passage;
-    if(highlights && globalThis.Highlight){
-      const walker=document.createTreeWalker(passage,NodeFilter.SHOW_TEXT);
-      const range=document.createRange();
-      let offset=0,startFound=false,node;
-      while((node=walker.nextNode())){
-        const end=offset+node.textContent.length;
-        if(!startFound && activeSentence.start<end){
-          range.setStart(node,activeSentence.start-offset);
-          startFound=true;
+    highlights?.delete('bm-word');
+    if (!activeSentence || !prose.current) return;
+    const passage = prose.current.querySelector(`[data-passage="${activeSentence.paragraph}"]`);
+    if (!passage) return;
+    let target = passage;
+    if (highlights && globalThis.Highlight) {
+      const sentRange = createTextRange(passage, activeSentence.start, activeSentence.end);
+      if (sentRange) {
+        highlights.set('bm-tracking', new Highlight(sentRange));
+        const rect = sentRange.getBoundingClientRect();
+        // Scroll only when the sentence has actually left the reading viewport.
+        if (rect.top < 90 || rect.bottom > innerHeight - 50) {
+          window.scrollBy({top: rect.top < 90 ? rect.top - 100 : rect.bottom - innerHeight + 60,
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
         }
-        if(startFound && activeSentence.end<=end){
-          range.setEnd(node,activeSentence.end-offset);
-          highlights.set('bm-tracking',new Highlight(range));
-          break;
-        }
-        offset=end;
       }
-      const rect=range.getBoundingClientRect();
-      // Scroll only when the sentence has actually left the reading viewport.
-      if(rect.top<90 || rect.bottom>innerHeight-50){
-        window.scrollBy({top:rect.top<90?rect.top-100:rect.bottom-innerHeight+60,
-          behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      if (trackedWord && trackedWord.paragraph === activeSentence.paragraph) {
+        const wordRange = createTextRange(passage, trackedWord.start, trackedWord.end);
+        if (wordRange) highlights.set('bm-word', new Highlight(wordRange));
       }
-      return ()=>highlights.delete('bm-tracking');
-    }else{
-      target=passage.querySelector('.bm-active-line')||passage;
-      const rect=target.getBoundingClientRect();
-      if(rect.top>=90 && rect.bottom<=innerHeight-50)return;
+      return () => {
+        highlights.delete('bm-tracking');
+        highlights.delete('bm-word');
+      };
+    } else {
+      target = passage.querySelector('.bm-active-line') || passage;
+      const rect = target.getBoundingClientRect();
+      if (rect.top >= 90 && rect.bottom <= innerHeight - 50) return;
     }
-    target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-    return ()=>highlights?.delete('bm-tracking');
-  }, [activeSentence, showTranslated, targetLang]);
+    target.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    return () => {
+      highlights?.delete('bm-tracking');
+      highlights?.delete('bm-word');
+    };
+  }, [activeSentence, trackedWord, showTranslated, showRoman, targetLang]);
 
   // Optional keyboard line tracker: ArrowDown / ArrowUp steps sentence-by-sentence when enabled.
   useEffect(() => {
@@ -1254,15 +1370,30 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 }}
                 onProgress={info => {
                   if (!lineTrackingEnabled) return;
-                  if (!info) { setTrackedIndex(null); return; }
+                  if (!info) { setTrackedIndex(null); setTrackedWord(null); return; }
                   if (info.duration > 0) {
-                    // Trim small leading/trailing silence padding typical of TTS clips.
+                    const pIdx = activeAudio.index;
                     const padStart = Math.min(0.08, info.duration * 0.04);
                     const padEnd = Math.min(0.14, info.duration * 0.06);
                     const span = Math.max(0.05, info.duration - padStart - padEnd);
                     const ratio = Math.max(0, Math.min(1, (info.currentTime - padStart) / span));
-                    const next = sentenceAtParagraphProgress(sentenceIndexData.items, activeAudio.index, ratio);
-                    if (next !== null) setTrackedIndex(prev => prev === next ? prev : next);
+                    const pWords = paragraphWordsData[pIdx];
+                    const aligned = !showRoman && activeAudio.key ? wordAlignCacheRef.current.get(activeAudio.key) : null;
+                    const nextWord = aligned
+                      ? wordAtAlignedTime(pWords, aligned, info.currentTime)
+                      : wordAtWeightedRatio(pWords, ratio);
+                    if (nextWord) {
+                      setTrackedWord(prev => (
+                        prev && prev.paragraph === pIdx && prev.start === nextWord.start && prev.end === nextWord.end
+                          ? prev
+                          : {paragraph: pIdx, start: nextWord.start, end: nextWord.end}
+                      ));
+                      const sentIdx = sentenceIndexData.items.findIndex(s => s.paragraph === pIdx && nextWord.start >= s.start && nextWord.start <= s.end);
+                      if (sentIdx >= 0) setTrackedIndex(prev => prev === sentIdx ? prev : sentIdx);
+                    } else {
+                      const next = sentenceAtParagraphProgress(sentenceIndexData.items, pIdx, ratio);
+                      if (next !== null) setTrackedIndex(prev => prev === next ? prev : next);
+                    }
                   }
                 }}
               />

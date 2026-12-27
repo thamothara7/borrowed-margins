@@ -613,6 +613,33 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
   return result;
 }
 
+export async function alignWords(content, type, apiKey, transport = fetch, {language = 'unknown'} = {}) {
+  if (!allowedAudio.includes(type) || !content.byteLength) bad(415, 'Provide a supported audio clip for word alignment.');
+  const lang = isValidLanguageCode(language) ? language : 'unknown';
+  const cacheKey = `align:${lang}:${createHash('sha256').update(content).digest('hex').slice(0, 24)}`;
+  const cached = await cacheGetJson(cacheKey);
+  if (Array.isArray(cached?.words)) return {...cached, cached: true};
+
+  const body = new FormData();
+  body.set('file', new Blob([content], {type}), 'narration.' + ext[allowedAudio.indexOf(type)]);
+  body.set('model', 'saaras:v4');
+  body.set('mode', 'verbatim');
+  body.set('language_code', lang);
+  body.set('timestamp_granularity', 'word');
+  const json = await callSarvam('speech-to-text', {'api-subscription-key': apiKey}, body, transport, {timeoutMs: 22000});
+  const words = Array.isArray(json?.words)
+    ? json.words
+      .filter(w => w && typeof w.text === 'string' && w.text.trim() && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)) && Number(w.end) >= Number(w.start))
+      .map(w => ({text: w.text.trim(), start: Number(w.start), end: Number(w.end)}))
+    : [];
+  const result = {
+    words,
+    languageCode: typeof json?.language_code === 'string' ? json.language_code : lang
+  };
+  if (words.length) await cacheSet(cacheKey, result, TTS_CACHE_TTL);
+  return result;
+}
+
 export async function sarvam(path, content, type, apiKey, transport = fetch, options = {}) {
   const headers = {'api-subscription-key': apiKey};
 
@@ -742,6 +769,12 @@ export async function sarvam(path, content, type, apiKey, transport = fetch, opt
     return translateText(data?.text, data?.target, apiKey, transport, {
       sourceLanguage: data?.source || 'auto',
       mode: data?.mode
+    });
+  }
+
+  if (path === '/api/align-words') {
+    return alignWords(content, type, apiKey, transport, {
+      language: options.language || 'unknown'
     });
   }
 

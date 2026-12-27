@@ -713,5 +713,33 @@ test('Sarvam Instant Voice Cloning and Vision OCR routes validate inputs, cache 
   const rc2 = await sarvam('/api/recap', recapPayload, 'application/json', 'k', async () => { recapCalls++; return Response.json({}); });
   assert.equal(rc2.cached, true);
   assert.equal(recapCalls, 1);
+
+  // Word alignment via Saaras v4 timestamp_granularity="word" with caching + validation
+  let alignCalls = 0;
+  const alignAudio = Buffer.from('mp3-narration-bytes');
+  const al1 = await sarvam('/api/align-words', alignAudio, 'audio/mpeg', 'k', async (url, options) => {
+    alignCalls++;
+    assert.equal(url, 'https://api.sarvam.ai/speech-to-text');
+    assert.equal(options.body.get('model'), 'saaras:v4');
+    assert.equal(options.body.get('mode'), 'verbatim');
+    assert.equal(options.body.get('timestamp_granularity'), 'word');
+    return Response.json({
+      language_code: 'en-IN',
+      words: [
+        {text: 'Rani', start: 0.1, end: 0.4},
+        {text: 'smiled', start: 0.45, end: 0.9},
+        {text: 'bad', start: 2, end: 1}
+      ]
+    });
+  }, {language: 'en-IN'});
+  assert.equal(al1.words.length, 2, 'invalid negative-duration word must be filtered out');
+  assert.equal(alignCalls, 1);
+  const al2 = await sarvam('/api/align-words', alignAudio, 'audio/mpeg', 'k', async () => { alignCalls++; return Response.json({}); }, {language: 'en-IN'});
+  assert.equal(al2.cached, true);
+  assert.equal(alignCalls, 1);
+  await assert.rejects(
+    sarvam('/api/align-words', Buffer.from('bad'), 'text/plain', 'k', mockTransport),
+    e => e.status === 415
+  );
   await closeCache();
 });

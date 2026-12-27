@@ -198,7 +198,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           '/api/transcribe', '/api/theme', '/api/translate', '/api/speak', '/api/explain',
           '/api/translate-and-speak', '/api/detect-language', '/api/transliterate',
           '/api/voices/list', '/api/voices/create', '/api/voices/delete', '/api/voices/clone',
-          '/api/ocr/parse', '/api/ocr/status', '/api/recap'
+          '/api/ocr/parse', '/api/ocr/status', '/api/recap', '/api/align-words'
         ]);
         if (!check && !allowedSarvam.has(path)) bad(404, 'Unknown operation.');
         if (!apiKey) bad(503, 'No Sarvam key is configured. Add it locally and restart the reader.');
@@ -208,7 +208,7 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
           return json(200, await checkSarvam(check, apiKey, transport));
         }
         const limit = path === '/api/ocr/parse' ? 4_000_000
-          : (path === '/api/transcribe' || path === '/api/voices/create') ? maxAudio
+          : (path === '/api/transcribe' || path === '/api/voices/create' || path === '/api/align-words') ? maxAudio
           : path === '/api/theme' ? 8192
           : 16384;
         const buf = await bytes(req, limit);
@@ -217,6 +217,10 @@ export function createApp({apiKey = process.env.SARVAM_API_KEY, transport = fetc
             mode: typeof req.headers['x-bm-mode'] === 'string' ? req.headers['x-bm-mode'] : 'codemix',
             target: typeof req.headers['x-bm-target'] === 'string' ? req.headers['x-bm-target'] : ''
           }
+          : path === '/api/align-words'
+            ? {
+              language: typeof req.headers['x-bm-language'] === 'string' ? req.headers['x-bm-language'] : 'unknown'
+            }
           : path === '/api/voices/create'
             ? {
               name: typeof req.headers['x-bm-name'] === 'string' ? req.headers['x-bm-name'] : '',
