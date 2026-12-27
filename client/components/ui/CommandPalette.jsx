@@ -46,6 +46,7 @@ export function CommandPalette({books = [], reading = {}, screen, night = false,
 
     const actions = [
       {id: 'act:add', group: 'Actions', label: 'Import book', meta: 'PDF, EPUB, DOCX, TXT, MD', icon: 'plus', keywords: 'import upload add book file', run: () => onSelect({type: 'action', name: 'add'})},
+      {id: 'act:discover', group: 'Actions', label: 'Discover books', meta: 'Starter library & classics', icon: 'book', keywords: 'discover starter classics gutenberg sample alice pride sherlock window seat', run: () => onSelect({type: 'action', name: 'discover'})},
       {id: 'act:shelf', group: 'Navigation', label: 'Go to Bookshelf', meta: `${books.length} ${books.length === 1 ? 'book' : 'books'}`, icon: 'book', keywords: 'library home bookshelf', run: () => onSelect({type: 'action', name: 'shelf'})},
       {id: 'act:notes', group: 'Navigation', label: 'Open Capsules', meta: 'Sealed, discovered & created', icon: 'inbox', keywords: 'capsules notes inbox', run: () => onSelect({type: 'action', name: 'notes'})},
       {id: 'act:theme', group: 'Actions', label: night ? 'Switch to light mode' : 'Switch to dark mode', meta: 'Appearance', icon: night ? 'sun' : 'moon', keywords: 'dark light theme night mode appearance', run: () => onSelect({type: 'action', name: 'theme'})},

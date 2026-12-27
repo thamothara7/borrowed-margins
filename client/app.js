@@ -582,6 +582,22 @@ function importNote(note){
   else hint(note);
 }
 
+function formatGutenbergBook(raw){
+  const startRe=/\*\*\*\s*START OF (?:THE )?PROJECT GUTENBERG EBOOK[^\r\n]*\*\*\*/i;
+  const endRe=/\*\*\*\s*END OF (?:THE )?PROJECT GUTENBERG EBOOK[^\r\n]*\*\*\*/i;
+  const startMatch=startRe.exec(raw);
+  if(!startMatch)return raw;
+  const endMatch=endRe.exec(raw.slice(startMatch.index+startMatch[0].length));
+  const bodyStart=startMatch.index+startMatch[0].length;
+  const bodyEnd=endMatch?bodyStart+endMatch.index:raw.length;
+  const header=raw.slice(0,startMatch.index).trim();
+  const body=raw.slice(bodyStart,bodyEnd).trim();
+  const footer=endMatch?raw.slice(bodyEnd).trim():'';
+  // Start reading straight at Chapter I while keeping the full Project Gutenberg license at the end.
+  const license=[header,footer].filter(Boolean).join('\n\n');
+  return license?`${body}\n\n${license}`:body;
+}
+
 function discover(){
   shareView('Discover books',DiscoverBooks,{
     books:state.books,
@@ -591,16 +607,18 @@ function discover(){
       let scenes;
       if(entry.sample)scenes=sampleBook.scenes;
       else{
+        let text='';
         const bundled=document.getElementById('starter-books');
-        let text;
-        if(bundled)text=JSON.parse(bundled.textContent)[entry.file];
-        else{
+        if(bundled){
+          try{text=JSON.parse(bundled.textContent)?.[entry.file]||'';}catch{text='';}
+        }
+        if(!text){
           const response=await fetch('/books/'+entry.file,{signal:AbortSignal.timeout(20000)});
           if(!response.ok)throw Error('Could not download this book. Please try again.');
           text=await response.text();
         }
         if(!text.includes('*** START OF THE PROJECT GUTENBERG EBOOK'))throw Error('This book file is unavailable. Please try again.');
-        scenes=paginateBook(text);
+        scenes=paginateBook(formatGutenbergBook(text));
       }
       if(!scenes.length)throw Error('This book has no readable text.');
       if(state.books.some(item=>item.id===entry.id))return;
