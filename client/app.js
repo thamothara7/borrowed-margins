@@ -47,6 +47,12 @@ function isPlaceholderName(name){
   return !name || ['Google reader', 'Dropbox reader', 'google-user', 'dropbox-user'].includes(name.trim());
 }
 
+function isOrphanedSampleNote(note, books){
+  if(note.sample)return true;
+  if(note.box!=='waiting' || note.id!==sampleBookNote.id)return false;
+  return !(books||[]).some(item=>item.id===sampleBook.id);
+}
+
 function hydrateState(loaded){
   const base=seed();
   const next={
@@ -65,11 +71,7 @@ function hydrateState(loaded){
   }
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
-  next.notes=(next.notes||[]).filter(note=>!note.sample);
-  const hasSampleBook=(next.books||[]).some(item=>item.id===sampleBook.id);
-  if(!hasSampleBook){
-    next.notes=next.notes.filter(note=>!(note.id===sampleBookNote.id && note.box==='waiting'));
-  }
+  next.notes=(next.notes||[]).filter(note=>!isOrphanedSampleNote(note,next.books));
   return next;
 }
 
@@ -142,6 +144,7 @@ async function pullCloudCapsules({quiet=false}={}){
     }
     let inboxAdded=0;
     for(const item of inbox){
+      if(item.id===sampleBookNote.id && !state.books.some(b=>b.id===sampleBook.id))continue;
       const key=`${item.id}:in`;
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id && n.box!=='outgoing');
@@ -158,7 +161,7 @@ async function pullCloudCapsules({quiet=false}={}){
     }
     // Push any local-only outgoing capsules up to PostgreSQL so nothing stays stuck locally.
     for(const local of state.notes){
-      if(local.box!=='outgoing' || remoteOwnIds.has(local.id))continue;
+      if(local.box!=='outgoing' || local.id===sampleBookNote.id || remoteOwnIds.has(local.id))continue;
       try{
         const raw=packet(local,state.books);
         await saveCloudCapsule(user.provider,{
@@ -193,7 +196,9 @@ function syncAccountName(user=activeUser()){
 async function init(){
   try{
     storage=await openLibrary();
+    const loadedCount=storage.initial?.notes?.length||0;
     state=hydrateState(storage.initial);
+    if(state.notes.length<loadedCount)save({skipCloudPush:true});
   }catch{
     inMemory=true;
     state=hydrateState(null);
