@@ -888,6 +888,8 @@ function receiveBook({book:incoming,notes:incomingNotes,share},{quiet=false}={})
 function shareView(title,component,props){
   modal(title,'<div id="share-view"></div>');
   unmountShare=mountShare($('#share-view'),component,props);
+  dlg.scrollTop=0;
+  requestAnimationFrame(()=>{dlg.scrollTop=0;});
 }
 function openCommandPalette(){
   shareView('Quick search',CommandPalette,{
