@@ -80,24 +80,84 @@ async function readEpub(file) {
   const cover = [...items.values()].find(item=>item.getAttribute('properties')?.split(/\s+/u).includes('cover-image'))
     ?? items.get(legacyCover);
   const thumbnail = cover ? await epubCover(archive,cover,packageUrl).catch(()=>undefined) : undefined;
+  const tocMap = new Map();
+  const addTocEntry = (href, label, baseUrl) => {
+    const cleanLabel = String(label || '').replace(/\s+/gu, ' ').trim();
+    if (!href || !cleanLabel) return;
+    try {
+      const path = archivePath(href.split('#')[0], baseUrl);
+      if (path && !tocMap.has(path)) tocMap.set(path, cleanLabel.slice(0, 96));
+    } catch {}
+  };
+  // Parse EPUB 3 nav document (`properties="nav"`).
+  const navItem = [...items.values()].find(item => item.getAttribute('properties')?.split(/\s+/u).includes('nav'));
+  if (navItem?.getAttribute('href')) {
+    try {
+      const navPath = archivePath(navItem.getAttribute('href'), packageUrl);
+      const navDoc = parseXml(files, navPath, true);
+      const navBase = new URL(navPath, documentBase);
+      for (const nav of navDoc.getElementsByTagNameNS('*', 'nav')) {
+        const epubType = nav.getAttribute('epub:type') || nav.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '';
+        if (epubType && !epubType.split(/\s+/u).includes('toc')) continue;
+        for (const link of nav.getElementsByTagNameNS('*', 'a')) {
+          addTocEntry(link.getAttribute('href'), link.textContent, navBase);
+        }
+        if (tocMap.size) break;
+      }
+    } catch {}
+  }
+  // Fallback to EPUB 2 NCX (`toc.ncx`).
+  if (!tocMap.size) {
+    const spineTocId = manifest.getElementsByTagNameNS('*', 'spine')[0]?.getAttribute('toc');
+    const ncxItem = (spineTocId && items.get(spineTocId))
+      || [...items.values()].find(item => item.getAttribute('media-type') === 'application/x-dtbncx+xml');
+    if (ncxItem?.getAttribute('href')) {
+      try {
+        const ncxPath = archivePath(ncxItem.getAttribute('href'), packageUrl);
+        const ncxDoc = parseXml(files, ncxPath, true);
+        const ncxBase = new URL(ncxPath, documentBase);
+        for (const point of ncxDoc.getElementsByTagNameNS('*', 'navPoint')) {
+          const labelEl = [...point.children].find(el => el.localName === 'navLabel');
+          const contentEl = [...point.children].find(el => el.localName === 'content');
+          addTocEntry(contentEl?.getAttribute('src'), labelEl?.textContent, ncxBase);
+        }
+      } catch {}
+    }
+  }
+
   const chapters = [];
+  const allScenes = [];
+  const tocEntries = [];
   let length = 0;
   for (const entry of manifest.getElementsByTagNameNS('*','itemref')) {
     if (entry.getAttribute('linear') === 'no') continue;
     const href = items.get(entry.getAttribute('idref'))?.getAttribute('href');
     if (!href) throw Error('The EPUB refers to a missing chapter.');
-    const chapter = parseXml(files, archivePath(href, packageUrl), true);
+    const resolvedPath = archivePath(href, packageUrl);
+    const chapter = parseXml(files, resolvedPath, true);
     const body = chapter.body || chapter.getElementsByTagNameNS('*','body')[0];
     if (!body) continue;
     const text = chapterText(body);
     length += text.length + 2;
     if (length > maxBookText) throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
-    if (text) chapters.push(text);
+    if (!text) continue;
+    const headingEl = body.querySelector('h1, h2');
+    const headingText = headingEl?.textContent?.replace(/\s+/gu, ' ').trim();
+    const chapterLabel = tocMap.get(resolvedPath) || (headingText && headingText.length <= 96 ? headingText : '');
+    const startPage = allScenes.length;
+    const sectionScenes = paginateBook(text);
+    if (!sectionScenes.length) continue;
+    if (chapterLabel) tocEntries.push({page: startPage, label: chapterLabel});
+    allScenes.push(...sectionScenes);
+    chapters.push(text);
   }
   return {
     title: manifest.getElementsByTagNameNS('*','title')[0]?.textContent.trim(),
     author: manifest.getElementsByTagNameNS('*','creator')[0]?.textContent.trim().slice(0,120),
-    thumbnail, text: chapters.join('\n\n')
+    thumbnail,
+    text: chapters.join('\n\n'),
+    ...(allScenes.length ? {scenes: allScenes} : {}),
+    ...(tocEntries.length ? {chapters: tocEntries} : {})
   };
 }
 

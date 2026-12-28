@@ -1,10 +1,10 @@
-const CHAPTER_LABEL = '(?:CHAPTER|CH\\.?|BOOK|PART|VOLUME|VOL\\.?|ACT|SECTION|LETTER)';
+const CHAPTER_LABEL = '(?:CHAPTER|CH\\.?|BOOK|PART|VOLUME|VOL\\.?|ACT|LETTER)';
 const NUMERAL = '(?:[IVXLC]+|\\d+)';
 const LABELED_RE = new RegExp(
   `^${CHAPTER_LABEL}\\s+${NUMERAL}(?:\\.?$|\\s*[:\\u2014\\u2013-]\\s*\\S.{0,72}$|\\s+\\d{1,3}$)`,
   'i'
 );
-const NAMED_SECTION_RE = /^(?:PROLOGUE|EPILOGUE|PRELUDE|INTERLUDE|AFTERMATH|FOREWORD|AFTERWORD|PREFACE|INTRODUCTION|CONCLUSION|APPENDIX)(?:\s*[:\u2014\u2013-]\s*.{1,72})?$/i;
+const NAMED_SECTION_RE = /^(?:PROLOGUE|EPILOGUE|PRELUDE|FOREWORD|AFTERWORD|PREFACE|INTRODUCTION|CONCLUSION|APPENDIX)(?:\s*[:\u2014\u2013-]\s*[A-Za-z0-9][^\n]{0,60})?$/i;
 
 export function isChapterHeading(text) {
   const raw = String(text || '').trim();
@@ -19,14 +19,15 @@ export function isChapterHeading(text) {
     return false;
   }
   if (/\.{3}|…/.test(first)) return false;
+  // Reject dangling separators ("Interlude:", "Aftermath: Albus Dumbledore and -") and long sentences.
+  if (/[:\u2014\u2013-]\s*$/.test(first)) return false;
   if (/[!?]$/.test(first) && first.split(/\s+/).length > 8) return false;
 
   // Labeled headings: "CHAPTER I.", "Chapter 1: A Day of Very Low Probability", "Part II — ...", "Letter 4"
   if (LABELED_RE.test(first)) return true;
 
-  // Named structural sections: "Prologue", "Epilogue: Five Years Later", "Interlude with the Confessor"
-  if (NAMED_SECTION_RE.test(first)) return true;
-  if (/^(?:Interlude|Omake)\b/i.test(first) && first.length <= 64 && !/[.!?]$/.test(first)) return true;
+  // Named structural sections (skip trailing sentence periods like "Preface: Some text.")
+  if (NAMED_SECTION_RE.test(first) && !(first.includes(':') && /\.$/.test(first))) return true;
 
   // Numbered or Roman numeral titles: "I.", "I. A SCANDAL IN BOHEMIA", "I. A Scandal in Bohemia", "12. The Letter"
   if (/^[IVXLC]{1,6}\.$/.test(first)) return true;
@@ -38,9 +39,17 @@ export function isChapterHeading(text) {
 }
 
 export function detectChapters(book) {
-  const found = [];
-  if (!Array.isArray(book?.scenes)) return found;
+  if (!Array.isArray(book?.scenes) || !book.scenes.length) return [];
 
+  // Prefer native EPUB Table of Contents / heading metadata when captured at import time.
+  if (Array.isArray(book.chapters) && book.chapters.length) {
+    const valid = book.chapters
+      .filter(ch => ch && Number.isInteger(ch.page) && ch.page >= 0 && ch.page < book.scenes.length && typeof ch.label === 'string' && ch.label.trim())
+      .map(ch => ({page: ch.page, label: ch.label.trim().slice(0, 96)}));
+    if (valid.length) return valid;
+  }
+
+  const found = [];
   for (let p = 0; p < book.scenes.length; p++) {
     const scene = book.scenes[p];
     if (!Array.isArray(scene)) continue;
@@ -53,7 +62,7 @@ export function detectChapters(book) {
       const text = String(scene[i] || '').trim();
       if (!text) continue;
       if (styleType === 'h1' || styleType === 'h2') {
-        candidates.push({page: p, label: text.replace(/\n+/g, ' · ').slice(0, 72)});
+        candidates.push({page: p, label: text.replace(/\n+/g, ' · ').slice(0, 80)});
         continue;
       }
       if (isChapterHeading(text)) {
@@ -69,7 +78,6 @@ export function detectChapters(book) {
     }
 
     if (candidates.length >= 1 && candidates.length <= 3) {
-      // Avoid listing redundant duplicate entries like a Part header and Chapter right inside one scene.
       found.push(candidates[0]);
     }
   }

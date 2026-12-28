@@ -165,7 +165,7 @@ export function ImportModal({onImportBook, onImportPacket, aiEnabled = false}) {
         author: parsed.author,
         thumbnail: parsed.thumbnail,
         sourceFormat: ext,
-        precomputed: parsed.scenes ? {scenes: parsed.scenes, styles: parsed.styles} : undefined
+        precomputed: parsed.scenes ? {scenes: parsed.scenes, styles: parsed.styles, chapters: parsed.chapters} : undefined
       });
     } catch (err) {
       const msg = err.message || 'Could not import this file.';

@@ -830,8 +830,9 @@ function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
   const scenes=precomputed?.scenes || paginateBook(text);
   if(!scenes.length)throw Error('Enter some readable book text.');
   const styles=precomputed?.styles;
+  const chapters=precomputed?.chapters;
   const created={
-    id:id(),title,author,scenes,...(styles?{styles}:{}),
+    id:id(),title,author,scenes,...(styles?{styles}:{}),...(chapters?.length?{chapters}:{}),
     thumbnail,sourceFormat,words:countWords(scenes),intro:bookIntro(scenes),genre:'Imported book'
   };
   state.books.unshift(created);
@@ -849,9 +850,9 @@ async function importBook(element){
       const shared=readBookPacket(await file.text());
       if(ticket===recSession)receiveBook(shared);
     } else {
-      const {title,text,author,thumbnail,scenes,styles}=await readBookFile(file);
+      const {title,text,author,thumbnail,scenes,styles,chapters}=await readBookFile(file);
       const ext=file.name.split('.').at(-1).toUpperCase();
-      if(ticket===recSession)addBook(title,text,author,thumbnail,ext==='MD'?'MARKDOWN':ext,scenes?{scenes,styles}:undefined);
+      if(ticket===recSession)addBook(title,text,author,thumbnail,ext==='MD'?'MARKDOWN':ext,scenes?{scenes,styles,chapters}:undefined);
     }
   } catch(error){
     if(ticket===recSession)warn(error.message);

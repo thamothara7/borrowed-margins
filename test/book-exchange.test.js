@@ -259,7 +259,11 @@ test('detectChapters finds labeled, titled, named, and markdown headings while s
   assert.equal(isChapterHeading('CHAPTER I.\nDown the Rabbit-Hole'), true);
   assert.equal(isChapterHeading('I. A Scandal in Bohemia'), true);
   assert.equal(isChapterHeading('Prologue'), true);
-  assert.equal(isChapterHeading('Interlude with the Confessor'), true);
+  assert.equal(isChapterHeading('Interlude with the Confessor'), false);
+  assert.equal(isChapterHeading('Interlude:'), false);
+  assert.equal(isChapterHeading('Aftermath: Harry Potter.'), false);
+  assert.equal(isChapterHeading('Aftermath: Albus Dumbledore and -'), false);
+  assert.equal(isChapterHeading('OMAKE FILES #4:'), false);
   assert.equal(isChapterHeading('“Chapter 1 was terrible,” she said.'), false);
   assert.equal(isChapterHeading('Part 2 was much harder than he expected.'), false);
   assert.equal(isChapterHeading('I. think this is just prose.'), false);
@@ -279,4 +283,14 @@ test('detectChapters finds labeled, titled, named, and markdown headings while s
     {page: 3, label: 'Part II — Everything Changes'},
     {page: 4, label: 'Epilogue: Afterward'}
   ]);
+
+  // Native EPUB chapters metadata overrides text heuristics.
+  const withNativeToc = {
+    scenes: [['Opening'], ['Chapter text'], ['More text']],
+    chapters: [
+      {page: 0, label: '1. A Day of Very Low Probability'},
+      {page: 2, label: '2. Everything I Believe Is False'}
+    ]
+  };
+  assert.deepEqual(detectChapters(withNativeToc), withNativeToc.chapters);
 });
