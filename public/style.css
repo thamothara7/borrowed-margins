@@ -1259,7 +1259,7 @@ button.reading-record:hover{border-color:var(--green)}
 
 /* Focus reading mode */
 .paper.is-focus{padding-top:clamp(48px,9vh,96px);padding-bottom:clamp(56px,10vh,112px)}
-.paper.has-audio{padding-bottom:118px}
+.paper.has-audio{padding-bottom:136px}
 .focus-exit-pill{position:fixed;top:16px;right:18px;z-index:20;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(10px);color:var(--muted);font-family:var(--sans);font-size:.78rem;font-weight:600;opacity:.45;cursor:pointer;transition:opacity .18s ease,color .18s ease,border-color .18s ease}
 .focus-exit-pill:hover,.focus-exit-pill:focus-visible{opacity:1;color:var(--green);border-color:var(--green)}
 .readbar .icon.is-active{color:var(--green);background:var(--sage)}
@@ -1282,12 +1282,15 @@ button.reading-record:hover{border-color:var(--green)}
 /* Compact floating bottom audio pill */
 .floating-audio-dock{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:14;width:min(620px,calc(100vw - 24px));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 .floating-audio-dock>*{pointer-events:auto}
-.floating-audio-pill{width:100%;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(14px);box-shadow:0 14px 36px -12px rgba(9,21,53,.28)}
+.floating-audio-pill{position:relative;z-index:1;width:100%;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(14px);box-shadow:0 14px 36px -12px rgba(9,21,53,.28)}
 .dark .floating-audio-pill{box-shadow:0 16px 40px -12px rgba(0,0,0,.62)}
 .floating-audio-pill .bm-audio-player{flex:1;min-width:0;border:0;background:transparent;padding:0;box-shadow:none}
 .floating-audio-count{padding:0 4px}
 .floating-audio-tune.is-active{color:var(--green);background:var(--sage)}
-.floating-audio-popover{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:8px 10px;border-radius:14px;border:1px solid var(--line);background:var(--paper);box-shadow:0 14px 34px -14px rgba(9,21,53,.3)}
+.floating-audio-popover{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:8px 10px;border-radius:14px;border:1px solid var(--line);background:var(--paper);box-shadow:0 14px 34px -14px rgba(9,21,53,.3)}
+.floating-audio-popover .ui-select-menu{top:auto;bottom:calc(100% + 8px);left:0;right:auto;min-width:max(100%,186px);max-height:min(260px,46dvh)}
+.floating-audio-popover .ui-select-trigger .ui-select-chevron{transform:rotate(180deg)}
+.floating-audio-popover .ui-select.is-open .ui-select-chevron{transform:rotate(0deg)}
 @media(max-width:520px){
   .floating-audio-pill{border-radius:18px;padding:8px 10px}
   .floating-audio-count{display:none}
