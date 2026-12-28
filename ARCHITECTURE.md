@@ -125,7 +125,7 @@ Redis uses an atomic sliding-window counter. If Redis is unavailable and `DATABA
 ### Local Persistence (`client/lib/library-store.js`)
 
 - **IndexedDB v2** stores each book as its own record (`books` object store) and keeps reading order, notes, progress, preferences, profile, and reading streak activity in `shelf`.
-- Revision-checked atomic transactions protect against cross-tab overwrites; if storage fails, the app drops into a visible temporary session so users can export before closing.
+- IndexedDB transactions compare the last aligned revision and merge independent tab edits into the latest saved shelf. Other tabs see the combined shelf on reload. A failed write leaves a retry action available.
 - In-progress **Leave a note** drafts persist in `localStorage` (`bm-note-draft`) and clear automatically when sealed.
 - OAuth access tokens (`bm-oauth-sessions`) stay in `localStorage` only until expiry or sign-out, syncing across tabs via the `storage` event; any `401` disconnects immediately.
 
@@ -167,7 +167,7 @@ sequenceDiagram
   Reader->>Reader: Resolve exact anchor, then unique normalized match
 ```
 
-The account capsule sync and provider reader-state merge are separate channels. IndexedDB's revision check prevents a stale tab from silently committing a write; provider revision checks detect some cloud conflicts but do not guarantee atomic Google Drive writes or recovery of every interrupted upload. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and open work.
+The account capsule sync and provider reader-state merge are separate channels. IndexedDB compares revisions and applies local changes to the latest shelf; provider revision checks detect some cloud conflicts but do not guarantee atomic Google Drive writes or recovery of every interrupted upload. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and open work.
 
 ---
 

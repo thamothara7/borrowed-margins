@@ -2,7 +2,7 @@ import {pipeline} from 'node:stream/promises';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {bookPacket, maxBookPacket, readBookPacket} from '../shared/exchange.js';
+import {maxBookPacket} from '../shared/exchange.js';
 import {maxAudio} from '../shared/core.js';
 import {sarvam, checkSarvam} from './sarvam.mjs';
 import {bad} from './http-error.mjs';
@@ -10,7 +10,7 @@ import {publicCloudConfig} from './cloud-config.mjs';
 import {libraryRequest, maxBackupBytes} from './library.mjs';
 import {capsulesRequest, maxCapsuleBytes} from './capsules.mjs';
 import {isDatabaseConfigured, recordShareMetadata} from './db.mjs';
-import {sharesRequest} from './shares.mjs';
+import {parseSharePacket, sharesRequest} from './shares.mjs';
 import {checkRateLimit, clientIpFromNode, rateLimitHeaders} from './rate-limit.mjs';
 import {CSP, healthPayload} from './http.mjs';
 
@@ -226,22 +226,21 @@ export function createApp({
           if (create) {
             if (req.headers['content-type']?.split(';')[0] !== 'application/json') bad(415, 'Expected a book package.');
             const raw = await bytes(req, maxBookPacket);
-            let parsed, canonical;
+            let packet;
             try {
-              parsed = readBookPacket(raw.toString('utf8'));
-              canonical = bookPacket(parsed.book, parsed.notes, parsed.share);
+              packet = parseSharePacket(raw.toString('utf8'));
             } catch { bad(400, 'Invalid book package.'); }
-            const result = await transport(relayUrl + '/books', {...options, method: 'POST', body: canonical});
+            const result = await transport(relayUrl + '/books', {...options, method: 'POST', body: packet.canonical});
             if (result.status !== 201) bad(503, 'Link storage is unavailable. Try downloading the book.');
             const id = await result.text();
             if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) bad(502, 'Invalid link response.');
             await recordShareMetadata({
               shareId: id,
-              provider: parsed.share?.provider || 'relay',
-              senderId: parsed.share?.from || null,
-              receiverId: parsed.share?.to || null,
-              bookId: parsed.book.id,
-              title: parsed.book.title,
+              provider: packet.shareMeta?.provider || 'relay',
+              senderId: packet.shareMeta?.from || null,
+              receiverId: packet.shareMeta?.to || null,
+              bookId: packet.parsed?.book.id || 'encrypted',
+              title: packet.parsed?.book.title || 'Encrypted book share',
               expiresAt: new Date(Date.now() + 86400 * 1000).toISOString()
             }).catch(() => {});
             return json(201, {url: recipient.origin + '/#book=' + id});

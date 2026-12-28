@@ -23,7 +23,7 @@ const models = [
   },
   {
     id: 'lid', label: 'Detect book language', model: 'Language ID',
-    where: 'Automatically detects an imported book’s language and script so Listen and Translate pick smart defaults.'
+    where: 'Detects a book’s language and script on request from Book language in its shelf options so Listen and Translate pick smart defaults.'
   },
   {
     id: 'translit', label: 'Read phonetically', model: 'Transliteration',

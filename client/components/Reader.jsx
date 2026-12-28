@@ -589,7 +589,6 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [jumpValue, setJumpValue] = useState(String(page + 1));
   const [focusMode, setFocusMode] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
-  const [detectedLang, setDetectedLang] = useState(book.language || '');
 
   useEffect(() => {
     const onKeyDown = event => {
@@ -616,7 +615,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [focusMode, audioMenuOpen]);
-  const bookLang = detectedLang || book.language || 'en-IN';
+  const bookLang = book.language || 'en-IN';
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
   const [transliterations, setTransliterations] = useState({});
@@ -775,25 +774,6 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const paragraphWordsData = React.useMemo(() => displayParagraphs.map(p => splitParagraphWords(p)), [book.id, page, showTranslated, showRoman, targetLang, translations, transliterations]);
   const activeSentence = lineTrackingEnabled && trackedIndex !== null ? sentenceIndexData.items[trackedIndex] || null : null;
 
-  useEffect(() => {
-    setDetectedLang(book.language || '');
-    if (!aiEnabled || book.language || !book.scenes?.length) return;
-    const sample = book.scenes.slice(0, 2).flat().join(' ').slice(0, 700).trim();
-    if (sample.length < 16) return;
-    let active = true;
-    fetch('/api/detect-language', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-BM-Request': '1'},
-      body: JSON.stringify({text: sample}),
-      signal: AbortSignal.timeout(9000)
-    }).then(res => res.ok ? res.json() : null).then(data => {
-      if (!active || !data?.languageCode) return;
-      setDetectedLang(data.languageCode);
-      if (data.languageCode !== 'en-IN') setTargetLang(curr => curr === data.languageCode ? 'en-IN' : curr);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [book.id, aiEnabled]);
-
   function showNativeScript() {
     translitTicketRef.current++;
     setTransliterating(false);
@@ -900,7 +880,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       if(index>=0){
         const filename='window-'+page+'-'+index+'.mp3';
         const embedded=document.getElementById(filename);
-        return embedded ? 'data:audio/mpeg;base64,'+embedded.textContent : '/books/narration/'+filename;
+        return embedded ? 'data:audio/mpeg;base64,'+embedded.textContent : new URL('books/narration/'+filename, document.baseURI).href;
       }
     }
     const replayKey = JSON.stringify([book.id, text, lang, spk, styleId]);
@@ -1879,6 +1859,7 @@ function App(props) {
   const waiting = props.state.notes.filter(note => note.box === 'waiting');
   const streak = computeReadingStats(props.state).streak;
   return <>
+    {props.saveStatus === 'error' && !props.inMemory && <div className="alert" role="alert">Changes are unsaved. <button type="button" data-a="retrysave">Retry save</button></div>}
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
       <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account} streakDays={streak.current} night={Boolean(props.state.prefs.night)}/>

@@ -200,6 +200,8 @@ async function init(){
     inMemory=true;
     state=hydrateState(null);
   }
+  render();
+  upgradeStarterBooks();
   onAuthChange(()=>{
     syncAccountName();
     render();
@@ -227,7 +229,6 @@ async function init(){
     }catch{}
   }
   render();
-  upgradeStarterBooks();
   if(activeUser() && libraryEnabled()){
     syncAccountName();
     pullCloudCapsules({quiet:true});
@@ -248,23 +249,22 @@ async function init(){
   }
 }
 
-function save({skipCloudPush=false}={}){
+function save({skipCloudPush=false,reset=false}={}){
   if(inMemory){saveStatus='error';return Promise.resolve();}
   saveStatus='saving';
   if(!skipCloudPush)state.stateUpdatedAt=Date.now();
-  const revision=state.rev;state.rev++;
+  state.rev++;
   const value={...structuredClone({...state,books:undefined}),books:state.books.slice()};
   commits=commits.then(async()=>{
     if(inMemory)return;
     try {
-      await storage.write(value,revision);
+      await storage.write(value,{reset});
       saveStatus='saved';
       lastSavedAt=Date.now();
       render();
     } catch {
-      inMemory=true;
       saveStatus='error';
-      tell('Could not save. Check storage or another tab. Back up new books before leaving.');
+      tell('Could not save to this browser. Free up storage and retry, or export your changes before leaving.');
       render();
     }
   });
@@ -744,7 +744,7 @@ async function loadStarterText(file){
   if(bundled){
     try{const hit=JSON.parse(bundled.textContent)?.[file];if(hit)return hit;}catch{}
   }
-  const response=await fetch('/books/'+file,{signal:AbortSignal.timeout(20000)});
+  const response=await fetch(new URL('books/'+file,document.baseURI),{signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error('Could not download this book. Please try again.');
   return response.text();
 }
@@ -805,25 +805,29 @@ function newBook(){
     onImportPacket: shared => receiveBook(shared)
   });
 }
-function detectBookLanguage(entry){
-  if(!ai || !entry?.scenes?.length || entry.language)return;
+function setBookLanguage(entry,language,script){
+  if(!SARVAM_LANGUAGES.some(item=>item.code===language))throw Error('Choose a supported language.');
+  const index=state.books.findIndex(item=>item.id===entry.id);
+  if(index<0)return;
+  const updated={...state.books[index],language};
+  if(script)updated.script=script;
+  else delete updated.script;
+  state.books[index]=updated;
+  if(book?.id===entry.id)book=updated;
+  save();render();
+}
+
+async function detectBookLanguage(entry,button){
   const sample=entry.scenes.slice(0,2).flat().join(' ').slice(0,800).trim();
-  if(sample.length<12)return;
-  fetch('/api/detect-language',{
-    method:'POST',
-    headers:{'Content-Type':'application/json','X-BM-Request':'1'},
-    body:JSON.stringify({text:sample}),
-    signal:AbortSignal.timeout(10000)
-  }).then(async res=>{
-    if(!res.ok)return;
-    const data=await res.json().catch(()=>null);
-    if(!data?.languageCode)return;
-    const target=state.books.find(b=>b.id===entry.id);
-    if(!target)return;
-    target.language=data.languageCode;
-    if(data.scriptCode)target.script=data.scriptCode;
-    save();render();
-  }).catch(()=>{});
+  if(sample.length<12)throw Error('This book needs more text for language detection. Choose its language manually.');
+  button.disabled=true;
+  try{
+    const data=await post('detect-language',{text:sample});
+    if(!button.isConnected)return;
+    setBookLanguage(entry,data.languageCode,data.scriptCode);
+    options(state.books.find(item=>item.id===entry.id));
+    tell('Book language updated.');
+  }finally{button.disabled=false;}
 }
 
 function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
@@ -836,7 +840,6 @@ function addBook(title,text,author,thumbnail,sourceFormat,precomputed){
   };
   state.books.unshift(created);
   save();go('shelf');tell('Book added to your bookshelf.');
-  detectBookLanguage(created);
 }
 async function importBook(element){
   const file=$('#book-file').files[0];
@@ -1012,6 +1015,10 @@ function options(b){
   modal(safe(b.title),`<p>${safe(b.intro)}</p><small>${b.scenes.length} scenes · ${p.finished?'Completed':'Scene '+((p.page||0)+1)}${p.total?' · Last recall '+p.result+'/'+p.total:''}</small>
     ${btn('read',p.finished?'Read again':'Read story','primary full',b.id)}
     ${p.finished?btn('review','Recall story','outline full',b.id):p.page?btn('restart','Start over','outline full',b.id):''}
+    <details><summary>Book language</summary><label for="book-language">Original language</label>
+    <select id="book-language">${langOptions(b.language||'en-IN')}</select>
+    ${btn('setbooklang','Save language','outline full',b.id)}
+    ${ai?`<p class="muted">Detection sends up to 800 characters from this book to Sarvam.</p>${btn('detectbooklang','Detect language with Sarvam','outline full',b.id)}`:''}</details>
     ${cloudSupported()?btn('cloud','Back up book','outline full',b.id):''}
     ${btn('dropbook','Remove book','danger full',b.id)}`)
 }
@@ -1037,6 +1044,7 @@ async function action(a,v,el){
   const b=allBooks().find(x=>x.id===v);
   const n=state.notes[Number(v)];
   switch(a){
+    case 'retrysave':await save();break;
     case 'close':close();break;
     case 'shelf':if(screen==='reader'&&history.state?.bmScreen==='reader'&&(history.state?.bmFrom||'shelf')==='shelf')leaveReader();else go('shelf');break;
     case 'discover':discover();break;
@@ -1063,6 +1071,8 @@ async function action(a,v,el){
       const progress=state.reading[bid]?.page||0;
       startRead(story,progress>(target??0)?0:progress);break
     }
+    case 'setbooklang':if(b){setBookLanguage(b,$('#book-language').value);close();tell('Book language updated.');}break;
+    case 'detectbooklang':if(b && ai)await detectBookLanguage(b,el);break;
     case 'options':if(b)options(b);break;
     case 'restart':if(b){state.reading[b.id]={page:0};save();startRead(b,0);}break;
     case 'prev':move(-1);break;
@@ -1143,7 +1153,7 @@ async function action(a,v,el){
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
     case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);state.notes=state.notes.filter(note=>!(note.box==='waiting'&&note.anchor?.book===v));delete state.reading[v];deleteBookTranslationCache(v);save();go('shelf')}break;
     case 'remove':if(confirm('Delete this copy of the capsule?')){const removed=state.notes.splice(Number(v),1)[0];save();render();const u=activeUser();if(removed&&u&&libraryEnabled())deleteCloudCapsule(u.provider,removed.id).catch(()=>{});}break;
-    case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save();book=null;draft=null;voice=null;go('shelf')}break;
+    case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save({reset:true});book=null;draft=null;voice=null;go('shelf')}break;
   }
 }
 

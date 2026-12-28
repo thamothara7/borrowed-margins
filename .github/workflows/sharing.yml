@@ -12,6 +12,9 @@ jobs:
           node-version: 24
       - run: docker compose up --build --wait
       - run: node scripts/check-sharing.mjs
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/check-share-reader.mjs http://localhost:4180
       - run: docker compose exec -T web node --input-type=module < scripts/check-library.mjs
       - if: always()
         run: docker compose down -v
