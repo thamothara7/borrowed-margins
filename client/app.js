@@ -207,7 +207,7 @@ async function init(){
     if(activeUser()&&canSyncReaderState(activeUser().provider))pullCloudReaderState();
   });
   try {
-    const response=await fetch('/api/cloud-config',{signal:AbortSignal.timeout(3500)});
+    const response=await fetch('/api/cloud-config',{signal:AbortSignal.timeout(6000)});
     if(response.ok){
       const config=await response.json();
       setRuntimeCloudDefaults(config.oauth,config.library===true);

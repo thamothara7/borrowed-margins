@@ -236,7 +236,8 @@ test('encrypted packets support random-key and passphrase AES-256-GCM round-trip
   assert.equal(isEncryptedPacket(keyed.envelope), true);
   assert.equal(keyed.envelope.includes('Secret Note Book'), false);
   assert.equal(await decryptPacket(keyed.envelope, {key: keyed.key}), plain);
-  await assert.rejects(() => decryptPacket(keyed.envelope, {key: keyed.key.slice(0, -1) + (keyed.key.endsWith('A') ? 'B' : 'A')}));
+  const wrongKey = (keyed.key.startsWith('A') ? 'B' : 'A') + keyed.key.slice(1);
+  await assert.rejects(() => decryptPacket(keyed.envelope, {key: wrongKey}));
 
   const tampered = JSON.parse(keyed.envelope);
   tampered.ct = tampered.ct.slice(0, -2) + (tampered.ct.endsWith('AA') ? 'BB' : 'AA');

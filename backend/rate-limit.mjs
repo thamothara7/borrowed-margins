@@ -147,12 +147,15 @@ export async function checkRateLimit(scope, rawKey, options = {}) {
   const key = `${scope}:${hashKey(rawKey)}`;
 
   // Use deterministic memory window when explicit nowMs is supplied (unit tests).
-  // Otherwise prefer Redis sliding window, then atomic PostgreSQL fixed window, then memory fallback.
+  // Lightweight read-only 'public-config' skips PostgreSQL so page loads never stall on cold DB connects.
+  // All other scopes prefer Redis sliding window, then atomic PostgreSQL fixed window, then memory fallback.
   if (options.nowMs === undefined) {
     const redisResult = await cacheSlidingWindow(key, windowSeconds, limit, nowMs);
     if (redisResult) return {...redisResult, windowSeconds};
-    const dbResult = await databaseFixedWindow(key, windowSeconds, limit, nowMs);
-    if (dbResult) return {...dbResult, windowSeconds};
+    if (scope !== 'public-config') {
+      const dbResult = await databaseFixedWindow(key, windowSeconds, limit, nowMs);
+      if (dbResult) return {...dbResult, windowSeconds};
+    }
   }
   return memorySlidingWindow(key, limit, windowSeconds, nowMs);
 }
