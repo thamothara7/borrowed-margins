@@ -640,7 +640,6 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
   const [transliterations, setTransliterations] = useState({});
-  const [listenLanguage,setListenLanguage]=useState(null);
   const [showTranslated, setShowTranslated] = useState(false);
   const [showRoman, setShowRoman] = useState(false);
   const [transliterating, setTransliterating] = useState(false);
@@ -1508,7 +1507,6 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                   onChange={lang => {
                     showNativeScript();
                     setTargetLang(lang);
-                    setListenLanguage(lang);
                     if (activeAudio) {
                       stopSceneAudio();
                       listenInLanguage(lang, speaker);
@@ -1554,10 +1552,10 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
               )}
               <button
                 type="button"
-                title={`Listen in ${translatedParagraphs ? activeLang : listenLanguage || bookLang}`}
+                title={activeAudio ? 'Stop narration' : `Listen in ${SARVAM_LANGUAGES.find(l => l.code === targetLang)?.label || targetLang}`}
                 className={`reader-tool-btn reader-tool-listen ${activeAudio ? 'is-active' : ''}`}
                 disabled={speaking || translating}
-                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(translatedParagraphs ? activeLang : listenLanguage || bookLang, speaker, 0)}
+                onClick={() => activeAudio ? stopSceneAudio() : listenInLanguage(targetLang, speaker, 0)}
               >
                 <Icon name={activeAudio ? 'stop' : 'sound'} size={15}/>
                 <span>{translating && !showTranslated ? 'Translating…' : speaking ? 'Loading…' : activeAudio ? 'Stop' : 'Listen'}</span>
