@@ -1410,14 +1410,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         ? `~${remainingMins} min left`
         : '<1 min left';
 
-  const activeChapterPage = React.useMemo(() => {
-    let current = -1;
+  const activeChapter = React.useMemo(() => {
+    let current = null;
     for (const ch of chapters) {
-      if (ch.page <= page) current = ch.page;
+      if (ch.page <= page) current = ch;
       else break;
     }
     return current;
   }, [chapters, page]);
+  const activeChapterPage = activeChapter ? activeChapter.page : -1;
 
   return <>
     {!focusMode && <header>
@@ -1495,7 +1496,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <div className="over">{eyebrow}</div>
           <span className="scene-progress-meta">{pctRead}% · {etaLabel}</span>
         </div>
-        <h1>{page === 0 ? book.title : book.location || `Scene ${page + 1}`}</h1>
+        <h1>{page === 0 ? book.title : activeChapter?.label || book.location || `Scene ${page + 1}`}</h1>
         {aiEnabled && <>
           <div className="reader-toolbar-wrap">
             <div className="reader-translate-bar" aria-label="Scene translation and voice">
