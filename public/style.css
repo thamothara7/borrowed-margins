@@ -1288,8 +1288,6 @@ button.reading-record:hover{border-color:var(--green)}
 .floating-audio-count{padding:0 4px}
 .floating-audio-tune.is-active{color:var(--green);background:var(--sage)}
 .floating-audio-popover{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:8px 10px;border-radius:14px;border:1px solid var(--line);background:var(--paper);box-shadow:0 14px 34px -14px rgba(9,21,53,.3)}
-.share-encrypt-choice{margin:4px 0 6px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--sage) 40%,var(--paper))}
-.share-encrypt-choice code{font-family:var(--mono);font-size:.82em;color:var(--green)}
 @media(max-width:520px){
   .floating-audio-pill{border-radius:18px;padding:8px 10px}
   .floating-audio-count{display:none}

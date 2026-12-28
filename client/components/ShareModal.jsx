@@ -23,7 +23,7 @@ export function mountShare(container, component, props) {
 export function ShareBook({book, notes, origin, senderName, onDownload, onSignedIn, onOpenCloud}) {
   const [selected, setSelected] = useState(() => notes);
   const [mode, setMode] = useState('person'); // 'person' | 'anyone'
-  const [encryptLink, setEncryptLink] = useState(true);
+  const encryptLink = true;
   const [user, setUser] = useState(activeUser);
   const [customSender, setCustomSender] = useState(senderName || '');
   const [receiverId, setReceiverId] = useState('');
@@ -325,13 +325,6 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
         <span>Notify by email via Google Drive</span>
       </label>}
     </div> : <p className="muted share-hint">Anyone holding this link can open a copy of the book and selected notes.</p>}
-
-    {primaryProvider === 'relay' && (
-      <label className="share-choice share-encrypt-choice">
-        <input type="checkbox" checked={encryptLink} disabled={Boolean(busy)} onChange={e => { setEncryptLink(e.target.checked); resetResult(); }}/>
-        <span><b>End-to-end encrypt link</b><br/><small>AES-256-GCM key stays in the URL <code>#key=</code> fragment and is never sent to the server.</small></span>
-      </label>
-    )}
 
     {notes.length > 0 && <details className="share-notes-panel">
       <summary>
