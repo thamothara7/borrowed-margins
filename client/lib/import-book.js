@@ -116,7 +116,10 @@ async function readEpub(file) {
   if (!tocByPath.size) {
     const spineTocId = manifest.getElementsByTagNameNS('*', 'spine')[0]?.getAttribute('toc');
     const ncxItem = (spineTocId && items.get(spineTocId))
-      || [...items.values()].find(item => item.getAttribute('media-type') === 'application/x-dtbncx+xml');
+      || [...items.values()].find(item =>
+        item.getAttribute('media-type') === 'application/x-dtbncx+xml'
+        || /\.ncx$/i.test(item.getAttribute('href') || '')
+      );
     if (ncxItem?.getAttribute('href')) {
       try {
         const ncxPath = archivePath(ncxItem.getAttribute('href'), packageUrl);
@@ -167,7 +170,8 @@ async function readEpub(file) {
           const targetEl = [...body.getElementsByTagNameNS('*', '*')].find(
             el => el.getAttribute('id') === item.fragment || el.getAttribute('name') === item.fragment
           );
-          const snippet = targetEl?.textContent?.replace(/\s+/gu, ' ').trim().slice(0, 32);
+          const snippet = (targetEl?.textContent || targetEl?.nextElementSibling?.textContent || '')
+            .replace(/\s+/gu, ' ').trim().slice(0, 32);
           if (snippet) {
             const idx = sectionScenes.findIndex(scene => scene.join(' ').replace(/\s+/gu, ' ').includes(snippet));
             if (idx >= 0) matchedPage = startPage + idx;
