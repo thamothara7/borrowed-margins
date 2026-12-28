@@ -1468,12 +1468,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <div className="toc-head">
             <div>
               <strong>Chapters</strong>
-              <small>{chapters.length} detected · Scene {page + 1} of {totalScenes}</small>
+              <small>{book.chapters?.length ? `${chapters.length} chapters` : `${chapters.length} detected`} · Scene {page + 1} of {totalScenes}</small>
             </div>
             <button type="button" className="icon" aria-label="Close chapters" onClick={() => setTocOpen(false)}>
               <Icon name="close" size={18}/>
             </button>
           </div>
+          {!book.chapters?.length && book.sourceFormat === 'EPUB' && chapters.length <= 2 && (
+            <p className="toc-legacy-note">This EPUB was saved before chapter indexing. Remove and re-import the <code>.epub</code> file once to load its full Table of Contents.</p>
+          )}
           <ul className="toc-list">
             {chapters.map((chapter, idx) => {
               const active = chapter.page === activeChapterPage;
