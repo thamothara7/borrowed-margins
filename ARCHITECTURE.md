@@ -6,15 +6,15 @@ System architecture, security boundaries, caching strategy, and product design n
 
 ## 1. System Overview
 
-Borrowed Margins pairs a **local-first React 19 reader** (backed by IndexedDB v2) with a **stateless Node.js / Vercel serverless backend**, optional **PostgreSQL** persistence, **Redis** caching and rate limiting (with bounded in-memory fallback), and an optional **Rust/Axum** 24-hour expiring share relay for Docker Compose deployments.
+Borrowed Margins pairs a **local-first React 19 reader** (backed by IndexedDB v2) with a **stateless Node.js / Vercel serverless backend**, optional **PostgreSQL** persistence, **Redis** caching and rate limiting, a PostgreSQL rate-limit fallback, and an optional **Rust/Axum** 24-hour expiring share relay for Docker Compose deployments. If neither distributed limiter is available, limits are per process.
 
 ```mermaid
 flowchart LR
   U["Browser Reader (React 19 + IndexedDB v2)"]
   CDN["Static Site (Vercel site/ or local Node)"]
   API["Backend API (backend/server.mjs or api/*.mjs)"]
-  CACHE["Cache & Rate Limit (Redis or LRU 500/16 MB)"]
-  DB["PostgreSQL (users, library, capsules, hidden notes, shares)"]
+  CACHE["Redis cache and sliding-window limits; memory cache fallback"]
+  DB["PostgreSQL (users, library, capsules, shares, fixed-window limits)"]
   RELAY["Rust/Axum Relay (24 h Redis TTL)"]
   OAUTH["Google Drive / Dropbox OAuth"]
   AI["Sarvam AI (Saaras v4, Mayura v1, Bulbul v3, 105B)"]
@@ -34,7 +34,7 @@ flowchart LR
 | Layer | Path | Responsibility |
 | --- | --- | --- |
 | Static assets & styles | `public/` | `index.html`, `privacy.html`, `style.css`, `favicon.svg`, offline fonts (`Fraunces`, `DM Sans`), starter books (`public/books/*.txt`) |
-| Isomorphic domain | `shared/` | Core capsule/streak/stats logic (`core.js`), `.marginbook` codec (`exchange.js`), Markdown AST parser (`markdown.js`), 11-language registry (`languages.js`), story themes (`stories.js`) |
+| Isomorphic domain | `shared/` | Core capsule/streak/stats logic (`core.js`), `.marginbook` codec (`exchange.js`), optional packet crypto (`crypto.js`), reader sync merge (`reader-sync.js`), Markdown AST parser (`markdown.js`), 11-language registry (`languages.js`), story themes (`stories.js`) |
 | Frontend client | `client/` | Shell (`app.js`), React 19 views (`components/`), shadcn-style UI (`components/ui/`), plain-CSS React Bits motion (`components/reactbits/`), PDF/EPUB/DOCX/MD importers, IndexedDB v2 (`lib/library-store.js`), OAuth (`lib/cloud.js`) |
 | Backend services | `backend/` | HTTP server (`server.mjs`), shared CSRF/CSP/body helpers (`http.mjs`), PostgreSQL repository (`db.mjs`), Redis/LRU cache (`cache.mjs`), sliding-window limiter (`rate-limit.mjs`), Sarvam adapter (`sarvam.mjs`), library/capsules/shares handlers |
 | Serverless adapters | `api/` | 6 Vercel functions (`cloud-config`, `health`, `library`, `capsules`, `shares`, and consolidated `sarvam` router via `vercel.json` rewrites) delegating directly to `backend/` |
@@ -70,7 +70,7 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/health` | Public | Reports PostgreSQL, cache backend (`redis` / `memory`), relay, OAuth, and Sarvam readiness. |
+| `GET /api/health` | Public | Reports PostgreSQL, cache backend, distributed rate-limit backend, relay, OAuth, and Sarvam configuration. It does not test every model. |
 | `GET /api/cloud-config` | Public | Exposes public OAuth client IDs and feature flags (never secrets). |
 | `GET / PUT / DELETE /api/library` | Verified Bearer token (`X-BM-Provider`) | Per-account book snapshot backups (≤ 4 MB per book, cache-aside). |
 | `GET / PUT / DELETE /api/capsules` | Verified Bearer token (`X-BM-Provider`) | Syncs outgoing capsules and incoming notes. New notes can be addressed by email. Replies use the original capsule ID to resolve its author’s provider and account ID. |
@@ -82,7 +82,7 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 
 ### Cache-Aside Policy (`backend/cache.mjs`)
 
-- Connects to Redis when `REDIS_URL` is configured; otherwise falls back to a bounded in-memory LRU (**500 entries / 16 MB total cap** with per-entry size guard).
+- Connects to Redis when `REDIS_URL` is configured; otherwise falls back to a bounded in-memory LRU (**500 entries / 16 MB total cap** with per-entry size guard). Cache storage and rate limiting have separate fallback behavior.
 - Every key is prefixed with `bm:` in Redis.
 
 | Cache Key | TTL | Invalidation / Notes |
@@ -99,12 +99,12 @@ All `POST` Sarvam and share-creation routes enforce same-origin CSRF checks (`Or
 | `bm:tts:<lang>:<speaker>:<pace>:<sha256(text)>` | 1 h | Bulbul v3 MP3 data URLs (≤ 800 KB) |
 | `bm:vclone:<voiceId>:<lang>:<sha256(text)>` | 1 h | Instant Voice Cloning MP3 data URLs (≤ 800 KB) |
 | `bm:ex:<lang>:<sha256(text\|book)>` | 24 h | Sarvam 105B passage explanations |
-| `bm:rl:<scope>:<sha256>:<bucket>` | `2 × window` | Atomic Redis Lua sliding-window counter (isolated in-memory log fallback) |
+| `bm:rl:<scope>:<sha256>:<bucket>` | `2 × window` | Atomic Redis Lua sliding-window counter; PostgreSQL fixed-window fallback is in `bm_rate_limits`, then per-process memory |
 | `book:<uuid>` (relay) | 24 h | `SET NX EX 86400`, no-eviction 256 MB Redis instance |
 
-### Sliding-Window Rate Limits (`backend/rate-limit.mjs`)
+### Rate Limits (`backend/rate-limit.mjs`)
 
-All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `RateLimit-Policy`, and `Retry-After` headers. Keys are SHA-256 hashed; `X-Forwarded-For` is trusted only when `TRUST_PROXY=1` or running on Vercel.
+Redis uses an atomic sliding-window counter. If Redis is unavailable and `DATABASE_URL` is configured, an atomic PostgreSQL fixed-window counter provides distributed limits. Otherwise the fallback is an isolated per-process memory window. Responses include `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and `RateLimit-Policy`; rejected requests include `Retry-After`. Keys are SHA-256 hashed; `X-Forwarded-For` is trusted only when `TRUST_PROXY=1` or running on Vercel.
 
 | Scope | Endpoints | Limit | Key |
 | --- | --- | --- | --- |
@@ -131,11 +131,11 @@ All endpoints return `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`
 
 ### Reader state across devices
 
-With file access to Google Drive or Dropbox, the browser reads and writes `borrowed-margins-state.json` in the provider’s app folder. The client pulls the file when a session becomes available, merges it with local state, and schedules uploads after local saves. The `bm-state-1` format carries per-book progress, favorites, reading activity, preferences and profile bio. Restoring the corresponding book is a separate operation. See [the merge implementation](shared/reader-sync.js) and [provider file operations](client/lib/cloud.js).
+With file access to Google Drive or Dropbox, the browser reads and writes `borrowed-margins-state.json` in the provider’s app folder. The client pulls the file when a session becomes available, merges it with local state, and schedules uploads after local saves. The backward-compatible `bm-state-1` format carries `syncVersion`, per-book progress, favorites, reading activity, preferences, and profile bio. `runReaderStateSync` fetches, merges, and retries on detected conflicts. Dropbox upload uses an atomic revision check. Google Drive checks `headRevisionId` before media upload, which narrows but does not close the concurrent-write window. Restoring the corresponding book is a separate operation. See [the merge implementation](shared/reader-sync.js) and [provider file operations](client/lib/cloud.js).
 
 ### Starter catalog
 
-The Discover view searches the four bundled titles locally. Each entry has a stable book ID, which the bookshelf uses to offer **Read book** for an existing copy. Adding *The Window Seat* also installs its pinned sample note. On the web, the client loads the selected classic from `/books/`. The portable build embeds the same texts in the HTML so readers can add them offline. See [the catalog](client/lib/discover-books.js) and [portable build](scripts/bundle.mjs).
+The Discover view searches the four bundled titles locally. Each entry has a stable book ID, which the bookshelf uses to offer **Read book** for an existing copy. Adding *The Window Seat* does not insert a sample note into the user's Capsules inbox. On the web, the client loads the selected classic from `/books/`. The portable build embeds the same texts in the HTML so readers can add them offline. See [the catalog](client/lib/discover-books.js) and [portable build](scripts/bundle.mjs).
 
 ### Book & Capsule Codecs (`shared/exchange.js`, `shared/core.js`)
 
@@ -146,6 +146,9 @@ The Discover view searches the four bundled titles locally. Each entry has a sta
 - **Passage anchors**: new notes record an exact UTF-16 selection, a normalized quote fingerprint, 32-character prefix/suffix context, and a context-derived passage ID. Exact coordinates resolve first. If import normalization moves text, NFC/whitespace-normalized quote matching searches the book and only a single context-compatible candidate can relocate the note. Multiple matches are explicitly ambiguous and do not reveal a note. Legacy `bm1` files remain readable at their exact location; without context evidence they do not relocate after an exact miss. This is conservative recovery, not unrestricted fuzzy attachment.
 - **Capsule access**: a synced reply can address its parent author only when the caller's verified account or verified email is the parent recipient. A recipient deleting a note records a `bm_capsule_hidden` tombstone; only the original sender can delete the shared row. PostgreSQL integration coverage uses a disposable local database.
 - **Privacy limits**: account backups, notes, recordings, and shares are plaintext in PostgreSQL; portable files are plaintext JSON; expiring links are bearer links. OAuth access tokens persist in browser `localStorage` until expiration or sign-out. Sealing and spoiler controls are product behavior, not cryptographic confidentiality. Q&A and recap receive excerpts selected by the client; the server cannot independently establish read progress for a local-only book.
+- **Optional packet crypto**: `shared/crypto.js` implements a versioned `bm-enc-1` envelope with Web Crypto AES-256-GCM, either a random 256-bit key or a passphrase-derived key (PBKDF2-SHA256). It has round-trip and tamper-rejection tests. The current share/export paths do not call it; `bm1` and `bm-book-1` remain plaintext and compatible.
+- **Reader controls**: scene progress includes an estimated reading time, the scene number opens a jump control, and reader chrome stays in place across scene changes. These are client presentation behaviors and do not alter stored book or capsule formats.
+- **CSP parity**: `backend/http.mjs`, `backend/server.mjs`, and `vercel.json` share an identical Content Security Policy (tested automatically in `test/`), allowing Google Fonts, Google Identity Services, Google Picker, and Dropbox APIs with `object-src 'none'`, `base-uri 'none'`, and `frame-ancestors 'none'`.
 
 ### Passage and sync data flows
 
@@ -164,8 +167,7 @@ sequenceDiagram
   Reader->>Reader: Resolve exact anchor, then unique normalized match
 ```
 
-The account capsule sync and provider reader-state merge are separate channels. IndexedDB's revision check prevents a stale tab from silently committing a write; it does not automatically reconcile divergent tabs or interrupted cloud uploads. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and open work.
-- **CSP parity**: `backend/http.mjs`, `backend/server.mjs`, and `vercel.json` share an identical Content Security Policy (tested automatically in `test/`), allowing Google Fonts (`Newsreader` + `Plus Jakarta Sans`), Google Identity Services, Google Picker, and Dropbox APIs with `object-src 'none'`, `base-uri 'none'`, and `frame-ancestors 'none'`.
+The account capsule sync and provider reader-state merge are separate channels. IndexedDB's revision check prevents a stale tab from silently committing a write; provider revision checks detect some cloud conflicts but do not guarantee atomic Google Drive writes or recovery of every interrupted upload. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and open work.
 
 ---
 
@@ -173,8 +175,8 @@ The account capsule sync and provider reader-state merge are separate channels. 
 
 | Decision | Why | Tradeoff / Next Step |
 | --- | --- | --- |
-| **Zero-Tailwind custom CSS** | Full typographic control (`Newsreader` + `Plus Jakarta Sans`), strict CSP compliance, tiny bundle, clean light/dark archival tokens. | Maintain media queries carefully across breakpoints. |
+| **Zero-Tailwind custom CSS** | Full typographic control (`Newsreader` + `Plus Jakarta Sans`), CSP compatibility, and light/dark archival tokens. | Maintain media queries carefully across breakpoints; the uncompressed client bundle is about 901 KB. |
 | **Record-per-book IndexedDB v2** | Importing a 4M+ character novel writes once; page turns and streak updates stay instant. | Base64 audio inside JSON adds ~33% overhead; move media to object storage (R2/S3) if libraries grow media-heavy. |
 | **Narration tracking** | The reader uses word timestamps when available and estimates position from paragraph playback progress otherwise. Browsers with CSS Custom Highlight support paint sentence and word ranges over the existing text nodes, preserving wrapping and inline formatting. | Estimated timing can drift around pauses. Romanized text uses weighted timing. |
-| **Dual share backends** | Postgres `/api/shares` works seamlessly on Vercel (7-day TTL, ≤ 4 MB); Rust/Axum + Redis relay handles Docker self-hosting (24 h TTL, ≤ 30 MB). | Optional client-side AES-GCM encryption (key in URL `#fragment`) would add zero-knowledge sharing. |
-| **Backend-only configuration** | Prevents credential leaks and ensures consistent OAuth/DB/AI behavior across browsers. | Configure `REDIS_URL` (e.g. Upstash) on Vercel for globally shared cache and rate-limit state across cold starts. |
+| **Dual share backends** | Postgres `/api/shares` works on Vercel (7-day TTL, ≤ 4 MB); Rust/Axum + Redis relay handles Docker self-hosting (24 h TTL, ≤ 30 MB). | The crypto helper is not wired into sharing; links and stored packets remain plaintext bearer material. |
+| **Backend-only configuration** | Keeps the Sarvam key and database credentials out of the browser. | Redis enables shared caching and sliding-window limits; PostgreSQL provides a distributed fixed-window fallback when Redis is unavailable. |

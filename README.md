@@ -33,11 +33,13 @@ Lending a physical book is memorable because of the underlined sentences and not
 
 ## Read your first book
 
-1. Open **Discover books** on the landing page or bookshelf. Choose **The Window Seat** to try a two-scene story with a note pinned to the second scene.
+1. Open **Discover books** on the landing page or bookshelf. Choose **The Window Seat** to try a two-scene story. The sample book does not add a capsule to your inbox.
 2. Select **Add to library**, then **Read book**. You can also search the starter collection by title, author, or genre. Books you already added show **Read book**.
 3. To bring in another title, open **Explore more collections** in Discover, download an EPUB or text file from one of the linked archives, then choose **Import book** on your shelf. For your own writing, choose **Paste text** in the import dialog.
 
 To follow a passage, use the up and down arrow keys to highlight a sentence. Press `Esc` to clear the highlight. You can toggle line tracking in the reader’s **Aa** settings.
+
+The reader shows scene progress and an estimated reading time. Click the scene number in the footer to jump to another scene; the toolbar and page controls remain in place while scenes change.
 
 ---
 
@@ -57,7 +59,7 @@ Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`)
 | **Voice Cloning (Beta)** | `POST /api/voices/*` | Creates, lists, deletes, and narrates with saved custom voice profiles (`/voices/*`, 16 kHz MP3, cached 1 h) directly inside the reader's narrator menu. |
 | **Sarvam Vision OCR** | `POST /api/ocr/*` | Imports photographed pages (PNG/JPEG/WebP) and scanned PDFs (up to 4 MB, printed or handwritten) as readable Markdown books via `/doc-ai/v1`. |
 
-All Sarvam requests run strictly through the backend (`SARVAM_API_KEY` is never exposed to the browser) with same-origin CSRF checks (`Origin` + `X-BM-Request: 1`) and sliding-window rate limiting.
+All Sarvam requests run through the backend (`SARVAM_API_KEY` is never exposed to the browser) with same-origin CSRF checks (`Origin` + `X-BM-Request: 1`). Rate limits use Redis when available, PostgreSQL when Redis is unavailable, and a per-process memory fallback when neither distributed store is available. The PostgreSQL fallback uses fixed windows.
 
 ---
 
@@ -65,7 +67,7 @@ All Sarvam requests run strictly through the backend (`SARVAM_API_KEY` is never 
 
 ### Node.js (local reader + Sarvam AI)
 
-Requires **Node.js 22.13+**.
+The package declares **Node.js 22.x**, while CI and Docker currently use **Node.js 24**. Align these version declarations before relying on one supported runtime.
 
 ```sh
 npm ci
@@ -84,7 +86,8 @@ docker compose up --build --wait
 - **Recipient reader** (read-only link viewer, no Sarvam routes): `http://localhost:4181`
 - Optional smoke checks:
   - `node scripts/check-sharing.mjs` — verifies 24-hour relay exchange and expiration against Redis
-  - `node scripts/check-sarvam.mjs` — verifies live Sarvam endpoints
+  - `node scripts/check-sarvam.mjs` — checks the local Sarvam connection
+  - `npm run smoke:sarvam` — opt-in live checks for language detection, translation, speech, and explanation; uses API credits when a key is configured
 
 ### Static & Portable Builds
 
@@ -102,15 +105,15 @@ Configure variables in `.env` (local/Docker) or your hosting provider (Vercel). 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | Optional | Enables Saaras v4, Mayura v1, Bulbul v3, and Sarvam 105B routes. |
-| `DATABASE_URL` | Optional | PostgreSQL connection string for account backups (`bm_library`), synced capsules (`bm_capsules`), and 7-day share links (`bm_shares`). |
-| `REDIS_URL` | Optional | Shared Redis cache and atomic Lua sliding-window rate limiting (falls back to a bounded in-memory cache: 500 entries / 16 MB). |
+| `DATABASE_URL` | Optional | PostgreSQL connection string for account backups (`bm_library`), synced capsules (`bm_capsules`), 7-day share links (`bm_shares`), and distributed fixed-window limits (`bm_rate_limits`) when Redis is unavailable. |
+| `REDIS_URL` | Optional | Shared Redis cache and atomic Lua sliding-window limits. Cache data falls back to a bounded in-memory store (500 entries / 16 MB); rate limits fall back to PostgreSQL, then per-process memory. |
 | `BM_GOOGLE_CLIENT_ID` | Optional | Google OAuth Web client ID (`drive.file`, `openid`, `email`, `profile`). |
 | `BM_GOOGLE_API_KEY` / `BM_GOOGLE_APP_ID` | Optional | Required only for legacy Google Drive Picker imports. |
 | `BM_DROPBOX_APP_KEY` | Optional | Dropbox scoped PKCE app key (redirect URI must include exact trailing slash, e.g. `https://borrowed-margins.vercel.app/`). |
 | `READER_ORIGIN` | Optional | Public HTTPS origin for recipient links in Docker Compose (port `4181`). |
 | `TRUST_PROXY` | Optional | Set to `1` behind a trusted reverse proxy so `X-Forwarded-For` is used for rate limiting. |
 
-Check live backend readiness anytime at `GET /api/health`.
+Check live backend readiness at `GET /api/health`. The response distinguishes the cache backend from the rate-limit backend and reports whether limits are distributed.
 
 ---
 
@@ -121,7 +124,8 @@ Check live backend readiness anytime at `GET /api/health`.
 - **Passage recovery** — New notes store quote/context fingerprints alongside exact positions. An imported note can follow a uniquely matching passage after normalization or scene movement. Repeated or missing matches remain unresolved so the app cannot attach a private note to the wrong text.
 - **Privacy boundary** — “Sealed” controls when the reader displays a note. Capsule packets, account backups, recordings, and share packets are stored as plaintext by their respective storage providers. Share only with people you trust; see [the technical audit](TECHNICAL_AUDIT.md) for precise guarantees.
 - **Session persistence**: Short-lived Google/Dropbox OAuth tokens persist in `localStorage` (`bm-oauth-sessions`) across reloads and sync across tabs until expiry or explicit sign-out (`401` responses disconnect immediately).
-- **Reader sync** — With Google Drive or Dropbox file access, the app uses `borrowed-margins-state.json` to sync progress, streaks, favorites, profile bio, and reader preferences across devices. Book backups and share links contain the readable copy. See the [privacy notice](public/privacy.html) for storage details.
+- **Reader sync** — With Google Drive or Dropbox file access, the app uses `borrowed-margins-state.json` to sync progress, streaks, favorites, profile bio, and reader preferences across devices. The format remains `bm-state-1` and now carries a `syncVersion`; the client fetches, merges, and retries on detected conflicts. Dropbox uses an atomic revision check. Google Drive rechecks its revision before upload, but concurrent writes can still race. Book backups and share links contain the readable copy. See the [privacy notice](public/privacy.html) for storage details.
+- **Encryption status** — `shared/crypto.js` provides tested AES-256-GCM packet encryption helpers. The current share and export UI still writes plaintext `bm1` and `bm-book-1` packets; encryption is not active for user shares or account backups.
 
 ---
 
@@ -141,7 +145,7 @@ Check live backend readiness anytime at `GET /api/health`.
 ```text
 borrowed-margins/
 ├── public/              # Static assets: index.html, privacy.html, style.css, favicon.svg, fonts, starter books
-├── shared/              # Isomorphic domain logic: core.js, exchange.js, markdown.js, languages.js, stories.js
+├── shared/              # Isomorphic domain logic: core.js, exchange.js, crypto.js, reader-sync.js, markdown.js, languages.js, stories.js
 ├── client/
 │   ├── app.js           # App shell, IndexedDB persistence, shortcuts, dialogs, cloud sync
 │   ├── components/      # Reader, LandingHero, DiscoverBooks, ImportModal, ShareModal, CloudPanel, ProfileModal, Walkthrough, SarvamPanel
@@ -166,7 +170,7 @@ npm run build:preview    # verifies both portable bundle and Vercel site/ output
 BM_TEST_DATABASE_URL='postgres://...@127.0.0.1:5432/bm_audit_test' node --test test/database-access.test.js
 ```
 
-> **Note**: Unit tests exercise domain codecs, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. The PostgreSQL authorization test runs only with an explicitly supplied **local** `bm_audit_test` database. Live microphone recording, cross-device sharing, and Sarvam credit behavior remain manual checks. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for test limits and measured bundle size.
+> **Note**: Unit tests exercise domain codecs, encryption helpers, sync conflict handling, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. Three PostgreSQL integration tests run only with an explicitly supplied **local** `bm_audit_test` database. Browser recording and signed-in cross-device sharing still need manual checks. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and limits.
 
 ### Licenses & Credits
 
