@@ -80,72 +80,8 @@ async function readEpub(file) {
   const cover = [...items.values()].find(item=>item.getAttribute('properties')?.split(/\s+/u).includes('cover-image'))
     ?? items.get(legacyCover);
   const thumbnail = cover ? await epubCover(archive,cover,packageUrl).catch(()=>undefined) : undefined;
-  const tocByPath = new Map();
-  const addTocEntry = (href, label, baseUrl) => {
-    const cleanLabel = String(label || '').replace(/\s+/gu, ' ').trim();
-    if (!href || !cleanLabel) return;
-    try {
-      const [filePart, fragment = ''] = String(href).split('#');
-      const path = archivePath(filePart, baseUrl);
-      if (!path) return;
-      const list = tocByPath.get(path) || [];
-      if (!list.some(entry => entry.fragment === fragment && entry.label === cleanLabel)) {
-        list.push({fragment, label: cleanLabel.slice(0, 96)});
-        tocByPath.set(path, list);
-      }
-    } catch {}
-  };
-  // Parse EPUB 3 nav document (`properties="nav"`).
-  const navItem = [...items.values()].find(item => item.getAttribute('properties')?.split(/\s+/u).includes('nav'));
-  if (navItem?.getAttribute('href')) {
-    try {
-      const navPath = archivePath(navItem.getAttribute('href'), packageUrl);
-      const navDoc = parseXml(files, navPath, true);
-      const navBase = new URL(navPath, documentBase);
-      for (const nav of navDoc.getElementsByTagNameNS('*', 'nav')) {
-        const epubType = nav.getAttribute('epub:type') || nav.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '';
-        if (epubType && !epubType.split(/\s+/u).includes('toc')) continue;
-        for (const link of nav.getElementsByTagNameNS('*', 'a')) {
-          addTocEntry(link.getAttribute('href'), link.textContent, navBase);
-        }
-        if (tocByPath.size) break;
-      }
-    } catch {}
-  }
-  // Fallback to EPUB 2 NCX (`toc.ncx`).
-  if (!tocByPath.size) {
-    const spineTocId = manifest.getElementsByTagNameNS('*', 'spine')[0]?.getAttribute('toc');
-    const ncxItem = (spineTocId && items.get(spineTocId))
-      || [...items.values()].find(item =>
-        item.getAttribute('media-type') === 'application/x-dtbncx+xml'
-        || /\.ncx$/i.test(item.getAttribute('href') || '')
-      );
-    if (ncxItem?.getAttribute('href')) {
-      try {
-        const ncxPath = archivePath(ncxItem.getAttribute('href'), packageUrl);
-        const ncxDoc = parseXml(files, ncxPath, true);
-        const ncxBase = new URL(ncxPath, documentBase);
-        for (const point of ncxDoc.getElementsByTagNameNS('*', 'navPoint')) {
-          const labelEl = [...point.children].find(el => el.localName === 'navLabel');
-          const contentEl = [...point.children].find(el => el.localName === 'content');
-          addTocEntry(contentEl?.getAttribute('src'), labelEl?.textContent, ncxBase);
-        }
-      } catch {}
-    }
-  }
-
-  const firstHeading = root => {
-    for (const tag of ['h1', 'h2', 'h3']) {
-      const el = root.getElementsByTagNameNS('*', tag)[0];
-      const value = el?.textContent?.replace(/\s+/gu, ' ').trim();
-      if (value && value.length <= 96) return value;
-    }
-    return '';
-  };
-
   const chapters = [];
   const allScenes = [];
-  const tocEntries = [];
   let length = 0;
   for (const entry of manifest.getElementsByTagNameNS('*','itemref')) {
     if (entry.getAttribute('linear') === 'no') continue;
@@ -159,31 +95,8 @@ async function readEpub(file) {
     length += text.length + 2;
     if (length > maxBookText) throw Error(`This book exceeds the ${maxBookTextLabel} character limit.`);
     if (!text) continue;
-    const startPage = allScenes.length;
     const sectionScenes = paginateBook(text);
-    if (!sectionScenes.length) continue;
-    const pathToc = tocByPath.get(resolvedPath);
-    if (pathToc?.length) {
-      for (const item of pathToc) {
-        let matchedPage = startPage;
-        if (item.fragment) {
-          const targetEl = [...body.getElementsByTagNameNS('*', '*')].find(
-            el => el.getAttribute('id') === item.fragment || el.getAttribute('name') === item.fragment
-          );
-          const snippet = (targetEl?.textContent || targetEl?.nextElementSibling?.textContent || '')
-            .replace(/\s+/gu, ' ').trim().slice(0, 32);
-          if (snippet) {
-            const idx = sectionScenes.findIndex(scene => scene.join(' ').replace(/\s+/gu, ' ').includes(snippet));
-            if (idx >= 0) matchedPage = startPage + idx;
-          }
-        }
-        tocEntries.push({page: matchedPage, label: item.label});
-      }
-    } else {
-      const headingText = firstHeading(body);
-      if (headingText) tocEntries.push({page: startPage, label: headingText});
-    }
-    allScenes.push(...sectionScenes);
+    if (sectionScenes.length) allScenes.push(...sectionScenes);
     chapters.push(text);
   }
   return {
@@ -191,8 +104,7 @@ async function readEpub(file) {
     author: manifest.getElementsByTagNameNS('*','creator')[0]?.textContent.trim().slice(0,120),
     thumbnail,
     text: chapters.join('\n\n'),
-    ...(allScenes.length ? {scenes: allScenes} : {}),
-    ...(tocEntries.length ? {chapters: tocEntries} : {})
+    ...(allScenes.length ? {scenes: allScenes} : {})
   };
 }
 

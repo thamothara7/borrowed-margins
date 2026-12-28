@@ -4,7 +4,6 @@ import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due, enrichAnchor} from '../../shared/core.js';
 import {sampleBook} from '../lib/sample-book.js';
-import {detectChapters, isChapterHeading} from '../../shared/chapters.js';
 import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
@@ -565,7 +564,6 @@ function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   if (type === 'quote') return <p className="md-quote">{content}</p>;
   if (type === 'list') return <p className="md-list">{content}</p>;
   if (type === 'table') return <p className="md-table">{content}</p>;
-  if (isChapterHeading(text)) return <p className="prose-chapter-head">{content}</p>;
   return <p>{content}</p>;
 }
 
@@ -589,18 +587,9 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [hasSelection, setHasSelection] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState(String(page + 1));
-  const [tocOpen, setTocOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
-  const tocActiveRef = useRef(null);
-  const chapters = React.useMemo(() => detectChapters(book), [book]);
   const [detectedLang, setDetectedLang] = useState(book.language || '');
-
-  useEffect(() => {
-    if (tocOpen && tocActiveRef.current) {
-      tocActiveRef.current.scrollIntoView({block: 'center', behavior: 'instant'});
-    }
-  }, [tocOpen]);
 
   useEffect(() => {
     const onKeyDown = event => {
@@ -611,18 +600,9 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       const key = event.key.toLowerCase();
       if (key === 'f' && !event.shiftKey) {
         event.preventDefault();
-        setTocOpen(false);
         setFocusMode(prev => !prev);
-      } else if (key === 'c' && !event.shiftKey && chapters.length > 0) {
-        event.preventDefault();
-        setFocusMode(false);
-        setTocOpen(prev => !prev);
       } else if (event.key === 'Escape') {
-        if (tocOpen) {
-          event.preventDefault();
-          event.stopPropagation();
-          setTocOpen(false);
-        } else if (audioMenuOpen) {
+        if (audioMenuOpen) {
           event.preventDefault();
           event.stopPropagation();
           setAudioMenuOpen(false);
@@ -635,7 +615,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [tocOpen, focusMode, audioMenuOpen, chapters.length]);
+  }, [focusMode, audioMenuOpen]);
   const bookLang = detectedLang || book.language || 'en-IN';
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
@@ -1410,30 +1390,14 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         ? `~${remainingMins} min left`
         : '<1 min left';
 
-  const activeChapter = React.useMemo(() => {
-    let current = null;
-    for (const ch of chapters) {
-      if (ch.page <= page) current = ch;
-      else break;
-    }
-    return current;
-  }, [chapters, page]);
-  const activeChapterPage = activeChapter ? activeChapter.page : -1;
-
   return <>
     {!focusMode && <header>
       <div className="bar readbar">
         <Button action="shelf" icon="left" className="textbtn" label="Back to bookshelf" title="Back to bookshelf (Esc)"><span className="readbar-back-label">Bookshelf</span></Button>
         <span className="current">{book.title}</span>
         <div className="row">
-          {chapters.length > 0 && (
-            <button type="button" className={`icon ${tocOpen ? 'is-active' : ''}`} aria-label="Table of contents"
-              aria-expanded={tocOpen} title="Chapters (C)" onClick={() => setTocOpen(prev => !prev)}>
-              <Icon name="list" size={19}/>
-            </button>
-          )}
           <button type="button" className="icon" aria-label="Focus reading mode"
-            title="Focus mode (F)" onClick={() => { setTocOpen(false); setFocusMode(true); }}>
+            title="Focus mode (F)" onClick={() => setFocusMode(true)}>
             <Icon name="expand" size={18}/>
           </button>
           <PulseHeart
@@ -1462,44 +1426,13 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         Exit focus <kbd className="kbd">F</kbd>
       </button>
     )}
-    {tocOpen && (
-      <div className="toc-backdrop" onClick={() => setTocOpen(false)}>
-        <aside className="toc-drawer" role="dialog" aria-label="Chapters" onClick={event => event.stopPropagation()}>
-          <div className="toc-head">
-            <div>
-              <strong>Chapters</strong>
-              <small>{book.chapters?.length ? `${chapters.length} chapters` : `${chapters.length} detected`} · Scene {page + 1} of {totalScenes}</small>
-            </div>
-            <button type="button" className="icon" aria-label="Close chapters" onClick={() => setTocOpen(false)}>
-              <Icon name="close" size={18}/>
-            </button>
-          </div>
-          {!book.chapters?.length && book.sourceFormat === 'EPUB' && chapters.length <= 2 && (
-            <p className="toc-legacy-note">This EPUB was saved before chapter indexing. Remove and re-import the <code>.epub</code> file once to load its full Table of Contents.</p>
-          )}
-          <ul className="toc-list">
-            {chapters.map((chapter, idx) => {
-              const active = chapter.page === activeChapterPage;
-              return <li key={`${chapter.page}-${idx}`}>
-                <button type="button" ref={active ? tocActiveRef : undefined} className={`toc-item ${active ? 'is-active' : ''}`}
-                  aria-current={active ? 'location' : undefined}
-                  onClick={() => { setTocOpen(false); onJump?.(chapter.page); }}>
-                  <span className="toc-item-title">{chapter.label}</span>
-                  <span className="toc-item-page">{chapter.page + 1}</span>
-                </button>
-              </li>;
-            })}
-          </ul>
-        </aside>
-      </div>
-    )}
     <main className={`paper margin-${margin} ${focusMode ? 'is-focus' : ''} ${activeAudio ? 'has-audio' : ''}`}>
         {!focusMode && <>
         <div className="scene-meta-row">
           <div className="over">{eyebrow}</div>
           <span className="scene-progress-meta">{pctRead}% · {etaLabel}</span>
         </div>
-        <h1>{page === 0 ? book.title : activeChapter?.label || book.location || `Scene ${page + 1}`}</h1>
+        <h1>{page === 0 ? book.title : book.location || `Scene ${page + 1}`}</h1>
         {aiEnabled && <>
           <div className="reader-toolbar-wrap">
             <div className="reader-translate-bar" aria-label="Scene translation and voice">
@@ -1803,7 +1736,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       </div>
       <p className="footnote">
         <span className="autosave-inline">{propsStatusLabel(waiting.length)}</span>
-        {' '}<span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> scenes, <kbd className="kbd">C</kbd> chapters, <kbd className="kbd">F</kbd> focus</span>
+        {' '}<span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> scenes, <kbd className="kbd">F</kbd> focus</span>
       </p>
       </>}
       {activeAudio && !hasSelection && (
