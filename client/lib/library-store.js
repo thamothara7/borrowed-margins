@@ -44,6 +44,27 @@ function mergeNotes(base, local, current){
   return merged;
 }
 
+function mergePendingDeletes(base=[], local=[], current=[]){
+  const key=entry=>entry.id+':'+(entry.box==='out'?'out':'in');
+  const before=new Set(base.filter(Boolean).map(key));
+  const next=new Set(local.filter(Boolean).map(key));
+  const merged=[];
+  const seen=new Set();
+  for(const entry of current){
+    if(!entry?.id)continue;
+    const id=key(entry);
+    // Removed locally (flushed to server) -> do not re-add from stale snapshot.
+    if(before.has(id) && !next.has(id))continue;
+    if(!seen.has(id)){seen.add(id);merged.push(entry);}
+  }
+  for(const entry of local){
+    if(!entry?.id)continue;
+    const id=key(entry);
+    if(!seen.has(id)){seen.add(id);merged.push(entry);}
+  }
+  return merged;
+}
+
 function asMetadata(state){
   const {books,...other}=state;
   return {...other,bookOrder:books.map(book=>book.id)};
@@ -96,14 +117,15 @@ export async function openLibrary(){
         let result={...local,rev};
         if(reset)store.clear();
         if(concurrent && !reset){
-          const {bookOrder,notes,...rest}=local;
-          const {bookOrder:oldOrder,notes:oldNotes,...oldRest}=baseline;
+          const {bookOrder,notes,pendingCapsuleDeletes,...rest}=local;
+          const {bookOrder:oldOrder,notes:oldNotes,pendingCapsuleDeletes:oldDeletes,...oldRest}=baseline;
           const {books:legacyBooks,...latest}=current;
           const order=latest.bookOrder || legacyBooks?.map(book=>book.id) || [];
           const added=bookOrder.filter(id=>!saved.has(id) && !order.includes(id));
           result={...mergeEdits(oldRest,rest,latest),rev,
             bookOrder:[...added,...order.filter(id=>!saved.has(id)||next.has(id))],
-            notes:mergeNotes(oldNotes,notes,latest.notes||[])};
+            notes:mergeNotes(oldNotes,notes,latest.notes||[]),
+            pendingCapsuleDeletes:mergePendingDeletes(oldDeletes,pendingCapsuleDeletes,latest.pendingCapsuleDeletes||[])};
         }
         const retained=new Set(result.bookOrder);
         const existing=new Set(current?.bookOrder);

@@ -107,8 +107,14 @@ export async function ensureSchema() {
       CREATE INDEX IF NOT EXISTS bm_capsules_sender_idx
         ON bm_capsules (sender_provider, sender_owner, updated_at DESC);
 
+      CREATE INDEX IF NOT EXISTS bm_capsules_sender_cursor_idx
+        ON bm_capsules (sender_provider, sender_owner, updated_at DESC, capsule_id DESC);
+
       CREATE INDEX IF NOT EXISTS bm_capsules_recipient_idx
         ON bm_capsules (lower(recipient_email), created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS bm_capsules_recipient_cursor_idx
+        ON bm_capsules (lower(recipient_email), created_at DESC, capsule_id DESC);
 
       CREATE TABLE IF NOT EXISTS bm_capsule_hidden (
         capsule_id uuid NOT NULL,
@@ -269,22 +275,81 @@ export async function saveCapsule({
   return result.rowCount > 0;
 }
 
-export async function listCapsulesForAccount({provider, owner, email = ''}) {
+function encodeCapsuleCursor(timestamp, id) {
+  const iso = timestamp instanceof Date ? timestamp.toISOString() : String(timestamp || '');
+  if (!iso || !id) return null;
+  return Buffer.from(JSON.stringify({t: iso, id}), 'utf8').toString('base64url');
+}
+
+export function decodeCapsuleCursor(raw) {
+  if (!raw || typeof raw !== 'string' || raw.length > 200) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.t !== 'string' || typeof parsed.id !== 'string') return null;
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parsed.id)) return null;
+    const ms = Date.parse(parsed.t);
+    if (!Number.isFinite(ms)) return null;
+    return {t: parsed.t, id: parsed.id};
+  } catch {
+    return null;
+  }
+}
+
+export async function listCapsulesForAccount({
+  provider,
+  owner,
+  email = '',
+  ownCursor = null,
+  inboxCursor = null,
+  ownLimit = 200,
+  inboxLimit = 100,
+  scope = 'all'
+}) {
   const db = await ensureSchema();
   const cleanEmail = email ? email.trim().toLowerCase() : '';
-  const {rows: ownRows} = await db.query(`
-    SELECT capsule_id AS id, sender_name AS "senderName", sender_email AS "senderEmail",
-           (recipient_email IS NOT NULL OR recipient_owner IS NOT NULL) AS delivered,
-           recipient_email AS "recipientEmail", box, theme, reply_to AS "replyTo",
-           book_id AS "bookId", found_in AS "foundIn", found_on AS "foundOn",
-           where_label AS "where", packet, updated_at AS "updatedAt"
-    FROM bm_capsules
-    WHERE sender_provider = $1 AND sender_owner = $2
-    ORDER BY updated_at DESC
-    LIMIT 200
-  `, [provider, owner]);
+  const safeOwnLimit = Math.max(1, Math.min(200, Math.floor(Number(ownLimit) || 200)));
+  const safeInboxLimit = Math.max(1, Math.min(100, Math.floor(Number(inboxLimit) || 100)));
 
-  const res = await db.query(`
+  let own = [];
+  let ownNextCursor = null;
+  if (scope === 'all' || scope === 'own') {
+    const params = [provider, owner, safeOwnLimit + 1];
+    let cursorClause = '';
+    if (ownCursor) {
+      params.push(ownCursor.t, ownCursor.id);
+      cursorClause = 'AND (updated_at, capsule_id) < ($4::timestamptz, $5::uuid)';
+    }
+    const {rows: ownRows} = await db.query(`
+      SELECT capsule_id AS id, sender_name AS "senderName", sender_email AS "senderEmail",
+             (recipient_email IS NOT NULL OR recipient_owner IS NOT NULL) AS delivered,
+             recipient_email AS "recipientEmail", box, theme, reply_to AS "replyTo",
+             book_id AS "bookId", found_in AS "foundIn", found_on AS "foundOn",
+             where_label AS "where", packet, updated_at AS "updatedAt"
+      FROM bm_capsules
+      WHERE sender_provider = $1 AND sender_owner = $2
+        ${cursorClause}
+      ORDER BY updated_at DESC, capsule_id DESC
+      LIMIT $3
+    `, params);
+    if (ownRows.length > safeOwnLimit) {
+      own = ownRows.slice(0, safeOwnLimit);
+      const last = own[own.length - 1];
+      ownNextCursor = encodeCapsuleCursor(last.updatedAt, last.id);
+    } else {
+      own = ownRows;
+    }
+  }
+
+  let inbox = [];
+  let inboxNextCursor = null;
+  if (scope === 'all' || scope === 'inbox') {
+    const params = [cleanEmail, provider, owner, safeInboxLimit + 1];
+    let cursorClause = '';
+    if (inboxCursor) {
+      params.push(inboxCursor.t, inboxCursor.id);
+      cursorClause = 'AND (created_at, capsule_id) < ($5::timestamptz, $6::uuid)';
+    }
+    const res = await db.query(`
       SELECT capsule_id AS id, sender_name AS "senderName", sender_email AS "senderEmail",
              recipient_email AS "recipientEmail", 'waiting' AS box, theme, reply_to AS "replyTo",
              book_id AS "bookId", NULL AS "foundIn", NULL AS "foundOn",
@@ -298,10 +363,20 @@ export async function listCapsulesForAccount({provider, owner, email = ''}) {
           WHERE hidden.capsule_id = bm_capsules.capsule_id
             AND hidden.recipient_provider = $2 AND hidden.recipient_owner = $3
         )
-      ORDER BY created_at DESC
-      LIMIT 100
-    `, [cleanEmail, provider, owner]);
-  return {own: ownRows, inbox: res.rows};
+        ${cursorClause}
+      ORDER BY created_at DESC, capsule_id DESC
+      LIMIT $4
+    `, params);
+    if (res.rows.length > safeInboxLimit) {
+      inbox = res.rows.slice(0, safeInboxLimit);
+      const last = inbox[inbox.length - 1];
+      inboxNextCursor = encodeCapsuleCursor(last.updatedAt, last.id);
+    } else {
+      inbox = res.rows;
+    }
+  }
+
+  return {own, inbox, ownNextCursor, inboxNextCursor};
 }
 
 export async function deleteCapsule({provider, owner, email = '', capsuleId}) {

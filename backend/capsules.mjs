@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {isValidAudioDataUrl, validTheme, validateAnchorShape} from '../shared/core.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
 import {cacheDel, cacheGetJson, cacheSet} from './cache.mjs';
-import {deleteCapsule, listCapsulesForAccount, saveCapsule, replyRecipient, upsertUser} from './db.mjs';
+import {decodeCapsuleCursor, deleteCapsule, listCapsulesForAccount, saveCapsule, replyRecipient, upsertUser} from './db.mjs';
 import {verifyProviderAccount} from './library.mjs';
 import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
 
@@ -179,21 +179,48 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
       return Response.json({deleted: true, id}, {headers: {'Cache-Control': 'no-store', ...rlHeaders}});
     }
 
-    // GET capsules (own + received inbox)
-    const cachedOwn = await cacheGetJson(ownKey);
-    const cachedInbox = await cacheGetJson(inboxKey);
-    if (cachedOwn !== null && cachedInbox !== null) {
-      return Response.json(
-        {own: cachedOwn, inbox: cachedInbox},
-        {headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}}
-      );
+    // GET capsules (own + received inbox) with cursor pagination
+    const params = new URL(request.url).searchParams;
+    const rawOwnCursor = params.get('ownCursor') || '';
+    const rawInboxCursor = params.get('inboxCursor') || '';
+    const rawScope = params.get('scope') || 'all';
+    const scope = ['all', 'own', 'inbox'].includes(rawScope) ? rawScope : 'all';
+    const ownCursor = rawOwnCursor ? decodeCapsuleCursor(rawOwnCursor) : null;
+    const inboxCursor = rawInboxCursor ? decodeCapsuleCursor(rawInboxCursor) : null;
+    if ((rawOwnCursor && !ownCursor) || (rawInboxCursor && !inboxCursor)) {
+      return Response.json({error: 'Invalid pagination cursor.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+    }
+    const rawOwnLimit = params.get('ownLimit');
+    const rawInboxLimit = params.get('inboxLimit');
+    const ownLimit = rawOwnLimit ? Math.max(1, Math.min(200, Math.floor(Number(rawOwnLimit) || 200))) : 200;
+    const inboxLimit = rawInboxLimit ? Math.max(1, Math.min(100, Math.floor(Number(rawInboxLimit) || 100))) : 100;
+    const useCache = scope === 'all' && !rawOwnCursor && !rawInboxCursor && !rawOwnLimit && !rawInboxLimit;
+
+    if (useCache) {
+      const cachedOwn = await cacheGetJson(ownKey);
+      const cachedInbox = await cacheGetJson(inboxKey);
+      if (cachedOwn && Array.isArray(cachedOwn.rows) && cachedInbox && Array.isArray(cachedInbox.rows)) {
+        return Response.json(
+          {
+            own: cachedOwn.rows,
+            inbox: cachedInbox.rows,
+            ownNextCursor: cachedOwn.nextCursor || null,
+            inboxNextCursor: cachedInbox.nextCursor || null
+          },
+          {headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}}
+        );
+      }
     }
 
-    const {own, inbox} = await listCapsulesForAccount({provider, owner, email});
-    await cacheSet(ownKey, own, CAPSULES_TTL);
-    if (inboxKey) await cacheSet(inboxKey, inbox, CAPSULES_TTL);
+    const {own, inbox, ownNextCursor, inboxNextCursor} = await listCapsulesForAccount({
+      provider, owner, email, ownCursor, inboxCursor, ownLimit, inboxLimit, scope
+    });
+    if (useCache) {
+      await cacheSet(ownKey, {rows: own, nextCursor: ownNextCursor}, CAPSULES_TTL);
+      if (inboxKey) await cacheSet(inboxKey, {rows: inbox, nextCursor: inboxNextCursor}, CAPSULES_TTL);
+    }
     return Response.json(
-      {own, inbox},
+      {own, inbox, ownNextCursor, inboxNextCursor},
       {headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rlHeaders}}
     );
   } catch {

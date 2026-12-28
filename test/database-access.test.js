@@ -81,3 +81,48 @@ test('databaseFixedWindow enforces atomic cross-instance rate limits', {skip: !l
     await closeDatabase();
   }
 });
+
+test('listCapsulesForAccount cursor-paginates 201 sent capsules without duplicates or omissions', {skip: !localTestDatabase}, async () => {
+  process.env.DATABASE_URL = url;
+  const {decodeCapsuleCursor, listCapsulesForAccount, getPool, closeDatabase} = await import('../backend/db.mjs');
+  const owner = `pager-${randomUUID()}`;
+  const provider = 'google';
+  const ids = Array.from({length: 201}, () => randomUUID());
+  try {
+    assert.equal(decodeCapsuleCursor('not-valid-cursor'), null);
+    assert.equal(decodeCapsuleCursor(Buffer.from('{"t":"bad","id":"bad"}').toString('base64url')), null);
+
+    // Batch insert 201 sent capsules with deterministic timestamps (including ties).
+    const baseMs = Date.parse('2026-12-01T00:00:00.000Z');
+    const values = [];
+    const placeholders = ids.map((capsuleId, i) => {
+      const ts = new Date(baseMs + Math.floor(i / 3) * 1000).toISOString();
+      const packet = JSON.stringify({format: 'bm1', id: capsuleId, from: 'Pager', body: `Note ${i}`, theme: 'silence'});
+      const base = values.length;
+      values.push(capsuleId, provider, owner, 'Pager', 'outgoing', 'silence', packet, ts, ts);
+      return `($${base+1},$${base+2},$${base+3},$${base+4},$${base+5},$${base+6},$${base+7},$${base+8},$${base+9})`;
+    });
+    await getPool().query(
+      `INSERT INTO bm_capsules (capsule_id, sender_provider, sender_owner, sender_name, box, theme, packet, created_at, updated_at)
+       VALUES ${placeholders.join(',')}`,
+      values
+    );
+
+    const page1 = await listCapsulesForAccount({provider, owner, scope: 'own'});
+    assert.equal(page1.own.length, 200);
+    assert.ok(page1.ownNextCursor, 'expected cursor after 200 of 201 rows');
+    const cursor = decodeCapsuleCursor(page1.ownNextCursor);
+    assert.ok(cursor, 'expected valid decoded cursor');
+
+    const page2 = await listCapsulesForAccount({provider, owner, ownCursor: cursor, scope: 'own'});
+    assert.equal(page2.own.length, 1);
+    assert.equal(page2.ownNextCursor, null);
+
+    const seen = new Set([...page1.own, ...page2.own].map(r => r.id));
+    assert.equal(seen.size, 201);
+    for (const id of ids) assert.ok(seen.has(id), `missing capsule ${id}`);
+  } finally {
+    await getPool().query('DELETE FROM bm_capsules WHERE sender_provider = $1 AND sender_owner = $2', [provider, owner]);
+    await closeDatabase();
+  }
+});

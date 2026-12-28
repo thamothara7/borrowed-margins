@@ -103,18 +103,69 @@ export async function accountBackup(provider,{id,packet,method}={}){
   return httpMethod==='GET'&&id?response.text():response.json();
 }
 
-export async function syncCapsules(provider){
-  const response=await fetch('/api/capsules',{
-    method:'GET',
-    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
-    signal:AbortSignal.timeout(15000)
+async function fetchCapsulePage(provider, params = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const response = await fetch('/api/capsules' + suffix, {
+    method: 'GET',
+    headers: {Authorization: 'Bearer ' + accessToken(provider), 'X-BM-Provider': provider},
+    signal: AbortSignal.timeout(15000)
   });
-  if(!response.ok){
-    if(response.status===401)disconnect(provider);
-    const body=await response.json().catch(()=>null);
-    throw Error(body?.error||'Could not sync capsules.');
+  if (!response.ok) {
+    if (response.status === 401) disconnect(provider);
+    const body = await response.json().catch(() => null);
+    throw Error(body?.error || 'Could not sync capsules.');
   }
   return response.json();
+}
+
+export async function syncCapsules(provider, options = {}) {
+  const singlePage = Boolean(
+    options.ownCursor || options.inboxCursor || options.ownLimit || options.inboxLimit || options.scope
+  );
+  if (singlePage) return fetchCapsulePage(provider, options);
+
+  const maxPages = 50;
+  const own = [];
+  const inbox = [];
+  const ownIds = new Set();
+  const inboxIds = new Set();
+  const first = await fetchCapsulePage(provider);
+  for (const item of first.own || []) {
+    if (!ownIds.has(item.id)) { ownIds.add(item.id); own.push(item); }
+  }
+  for (const item of first.inbox || []) {
+    if (!inboxIds.has(item.id)) { inboxIds.add(item.id); inbox.push(item); }
+  }
+
+  let ownCursor = first.ownNextCursor || null;
+  let inboxCursor = first.inboxNextCursor || null;
+  let pages = 1;
+  while ((ownCursor || inboxCursor) && pages < maxPages) {
+    const scope = ownCursor && inboxCursor ? 'all' : ownCursor ? 'own' : 'inbox';
+    const next = await fetchCapsulePage(provider, {
+      scope,
+      ...(ownCursor ? {ownCursor} : {}),
+      ...(inboxCursor ? {inboxCursor} : {})
+    });
+    pages++;
+    if (scope !== 'inbox') {
+      for (const item of next.own || []) {
+        if (!ownIds.has(item.id)) { ownIds.add(item.id); own.push(item); }
+      }
+      ownCursor = next.ownNextCursor && next.ownNextCursor !== ownCursor ? next.ownNextCursor : null;
+    }
+    if (scope !== 'own') {
+      for (const item of next.inbox || []) {
+        if (!inboxIds.has(item.id)) { inboxIds.add(item.id); inbox.push(item); }
+      }
+      inboxCursor = next.inboxNextCursor && next.inboxNextCursor !== inboxCursor ? next.inboxNextCursor : null;
+    }
+  }
+  return {own, inbox, truncated: Boolean(ownCursor || inboxCursor)};
 }
 
 export async function saveCloudCapsule(provider,{id,packet,recipientEmail,box,where,foundIn,foundOn}){

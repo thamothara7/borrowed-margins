@@ -72,6 +72,11 @@ function hydrateState(loaded){
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!isSampleNote(note));
+  const seenDel=new Set();
+  next.pendingCapsuleDeletes=(Array.isArray(next.pendingCapsuleDeletes)?next.pendingCapsuleDeletes:[])
+    .filter(item=>item && typeof item.id==='string' && item.id)
+    .map(item=>({id:item.id,box:item.box==='out'?'out':'in',queuedAt:Number(item.queuedAt)||Date.now()}))
+    .filter(item=>{const k=`${item.id}:${item.box}`;if(seenDel.has(k))return false;seenDel.add(k);return true;});
   return next;
 }
 
@@ -113,19 +118,49 @@ async function pullCloudReaderState(){
   }
 }
 
+function queueCapsuleDelete(note){
+  if(!note?.id)return;
+  const box=note.box==='outgoing'?'out':'in';
+  const list=Array.isArray(state.pendingCapsuleDeletes)?state.pendingCapsuleDeletes:[];
+  if(!list.some(item=>item.id===note.id && item.box===box)){
+    state.pendingCapsuleDeletes=[...list,{id:note.id,box,queuedAt:Date.now()}];
+  }
+}
+
+function unqueueCapsuleDelete(id, box){
+  if(!Array.isArray(state.pendingCapsuleDeletes))return;
+  state.pendingCapsuleDeletes=state.pendingCapsuleDeletes.filter(item=>!(item.id===id && item.box===box));
+}
+
 let syncingCapsules=false;
 async function pullCloudCapsules({quiet=false}={}){
   const user=activeUser();
   if(!user||!libraryEnabled()||syncingCapsules)return;
   syncingCapsules=true;
   try{
-    const {own=[],inbox=[]}=await syncCapsules(user.provider);
-    let added=0, pushed=0;
+    let added=0, pushed=0, flushedDeletes=0;
+    // Step 1: Flush any durably queued offline deletes before pulling so removed notes cannot reappear.
+    const pendingDeletes=[...(state.pendingCapsuleDeletes||[])];
+    const pendingDeleteKeys=new Set(pendingDeletes.map(item=>`${item.id}:${item.box}`));
+    for(const item of pendingDeletes){
+      try{
+        await deleteCloudCapsule(user.provider,item.id);
+        unqueueCapsuleDelete(item.id,item.box);
+        pendingDeleteKeys.delete(`${item.id}:${item.box}`);
+        flushedDeletes++;
+      }catch{
+        // Keep in queue for next sync/reconnect; do not resurrect locally.
+      }
+    }
+    if(flushedDeletes)save();
+
+    const {own=[],inbox=[],truncated=false}=await syncCapsules(user.provider);
     const remoteOwnIds=new Set(own.map(item=>item.id));
     const known=new Set(state.notes.map(n=>`${n.id}:${n.box==='outgoing'?'out':'in'}`));
     for(const item of own){
       if(item.id===sampleBookNote.id)continue;
       const key=`${item.id}:out`;
+      if(pendingDeleteKeys.has(key))continue;
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id&&n.box==='outgoing');
         if(local && !local.synced){local.synced=true;added++;}
@@ -143,6 +178,7 @@ async function pullCloudCapsules({quiet=false}={}){
     for(const item of inbox){
       if(item.id===sampleBookNote.id)continue;
       const key=`${item.id}:in`;
+      if(pendingDeleteKeys.has(key))continue;
       if(known.has(key)){
         const local=state.notes.find(n=>n.id===item.id && n.box!=='outgoing');
         if(local && item.senderEmail && local.senderEmail!==item.senderEmail){local.senderEmail=item.senderEmail;added++;}
@@ -159,6 +195,8 @@ async function pullCloudCapsules({quiet=false}={}){
     // Push any local-only outgoing capsules up to PostgreSQL so nothing stays stuck locally.
     for(const local of state.notes){
       if(local.box!=='outgoing' || local.id===sampleBookNote.id || remoteOwnIds.has(local.id))continue;
+      if(pendingDeleteKeys.has(`${local.id}:out`))continue;
+      if(truncated && local.synced)continue;
       try{
         const raw=packet(local,state.books);
         await saveCloudCapsule(user.provider,{
@@ -175,7 +213,7 @@ async function pullCloudCapsules({quiet=false}={}){
     if(added||pushed){save();render();}
     if(inboxAdded)tell(`${inboxAdded} new ${inboxAdded===1?'capsule':'capsules'} arrived in your inbox!`);
     else if(pushed)tell(`Synced ${pushed} local ${pushed===1?'capsule':'capsules'} to your account.`);
-    else if(!quiet)tell(added?`Synced ${added} ${added===1?'capsule':'capsules'} from your account.`:'Capsules are up to date.');
+    else if(!quiet)tell((added||flushedDeletes)?`Synced ${added+flushedDeletes} ${added+flushedDeletes===1?'change':'changes'} with your account.`:'Capsules are up to date.');
   }catch(err){
     if(!quiet)tell(err.message);
   }finally{
@@ -202,6 +240,9 @@ async function init(){
   }
   render();
   upgradeStarterBooks();
+  window.addEventListener('online',()=>{
+    if(activeUser() && libraryEnabled())pullCloudCapsules({quiet:true});
+  });
   onAuthChange(()=>{
     syncAccountName();
     render();
@@ -684,7 +725,7 @@ async function seal(){
         render();
         if(res.delivered)tell(`Capsule sent to ${recipientEmail}!`);
       })
-      .catch(err=>tell(err.message));
+      .catch(()=>tell('Saved locally. Will sync to your account when online.'));
   }
   const k=state.notes.length-1;draft=null;render();
   modal(n.replyTo?'Reply sent':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${n.replyTo?'Your reply has been delivered to the original reader’s Capsules inbox.' : cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent. Share it privately using a link or exported file.'}</p>
@@ -1152,7 +1193,20 @@ async function action(a,v,el){
     case 'review':if(b){book=b;quiz=0;answers=[];showQuiz();}break;
     case 'grade':answers.push(v==='yes');quiz++;showQuiz();break;
     case 'dropbook':if(confirm('Remove this story and its progress? Discovered notes will remain.')){state.books=state.books.filter(x=>x.id!==v);state.notes=state.notes.filter(note=>!(note.box==='waiting'&&note.anchor?.book===v));delete state.reading[v];deleteBookTranslationCache(v);save();go('shelf')}break;
-    case 'remove':if(confirm('Delete this copy of the capsule?')){const removed=state.notes.splice(Number(v),1)[0];save();render();const u=activeUser();if(removed&&u&&libraryEnabled())deleteCloudCapsule(u.provider,removed.id).catch(()=>{});}break;
+    case 'remove':if(confirm('Delete this copy of the capsule?')){
+      const removed=state.notes.splice(Number(v),1)[0];
+      const u=activeUser();
+      const needsCloudDelete=Boolean(removed && (removed.synced || (u && libraryEnabled())));
+      const delBox=removed?.box==='outgoing'?'out':'in';
+      if(needsCloudDelete)queueCapsuleDelete(removed);
+      save();render();
+      if(needsCloudDelete && u && libraryEnabled()){
+        deleteCloudCapsule(u.provider,removed.id).then(()=>{
+          unqueueCapsuleDelete(removed.id,delBox);
+          save();
+        }).catch(()=>{});
+      }
+    }break;
     case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save({reset:true});book=null;draft=null;voice=null;go('shelf')}break;
   }
 }
