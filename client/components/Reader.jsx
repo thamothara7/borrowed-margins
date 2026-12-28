@@ -1423,7 +1423,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   return <>
     {!focusMode && <header>
       <div className="bar readbar">
-        <Button action="shelf" icon="left" className="textbtn" title="Back to bookshelf (Esc)">Bookshelf</Button>
+        <Button action="shelf" icon="left" className="textbtn" label="Back to bookshelf" title="Back to bookshelf (Esc)"><span className="readbar-back-label">Bookshelf</span></Button>
         <span className="current">{book.title}</span>
         <div className="row">
           {chapters.length > 0 && (

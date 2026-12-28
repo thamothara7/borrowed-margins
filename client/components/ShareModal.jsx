@@ -34,7 +34,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
-  const [foldWidth, setFoldWidth] = useState(420);
+  const [foldWidth, setFoldWidth] = useState(260);
   const foldWrapRef = useRef(null);
   const pendingShareRef = useRef(null);
 
@@ -42,7 +42,8 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     const el = foldWrapRef.current;
     if (!el) return;
     const measure = () => {
-      if (el.clientWidth > 0) setFoldWidth(Math.round(el.clientWidth));
+      const next = Math.min(460, Math.max(180, Math.round(el.clientWidth)));
+      if (el.clientWidth > 0) setFoldWidth(prev => prev === next ? prev : next);
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;

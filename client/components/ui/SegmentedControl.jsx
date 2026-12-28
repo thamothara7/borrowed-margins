@@ -8,23 +8,33 @@ export function SegmentedControl({options, value, onChange, label, disabled = fa
   const trackRef = useRef(null);
   const tabRefs = useRef([]);
   const [thumb, setThumb] = useState(null);
+  const [ready, setReady] = useState(false);
 
   useLayoutEffect(() => {
     const activeIdx = options.findIndex(opt => opt.value === value);
     const el = tabRefs.current[activeIdx];
     const track = trackRef.current;
     if (!el || !track) { setThumb(null); return; }
+    let raf = 0;
     const measure = () => {
+      if (!track.clientWidth || !el.offsetWidth) return;
       setThumb({left: el.offsetLeft, width: el.offsetWidth});
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    raf = requestAnimationFrame(() => {
+      measure();
+      setReady(true);
+    });
+    if (typeof ResizeObserver === 'undefined') return () => cancelAnimationFrame(raf);
     const ro = new ResizeObserver(measure);
     ro.observe(track);
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [value, options.length]);
 
-  return <div ref={trackRef} className={`ui-segmented ${thumb ? 'has-thumb' : ''} ${className}`} role="tablist" aria-label={label}>
+  return <div ref={trackRef} className={`ui-segmented ${thumb ? 'has-thumb' : ''} ${ready ? 'is-ready' : ''} ${className}`} role="tablist" aria-label={label}>
     {thumb && <span
       className="ui-segment-thumb"
       aria-hidden="true"
