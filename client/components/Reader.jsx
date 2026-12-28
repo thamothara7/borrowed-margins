@@ -4,6 +4,7 @@ import {flushSync} from 'react-dom';
 import {countWords} from '../../shared/exchange.js';
 import {computeReadingStats, due, enrichAnchor} from '../../shared/core.js';
 import {sampleBook} from '../lib/sample-book.js';
+import {detectChapters, isChapterHeading} from '../../shared/chapters.js';
 import {SARVAM_LANGUAGES, SARVAM_STYLES, SARVAM_VOICES, narrationPreset} from '../../shared/languages.js';
 import {paths} from '../lib/icons.js';
 import {loadBookTranslationCache, putTranslationCache} from '../lib/translation-cache.js';
@@ -552,40 +553,6 @@ function StyledText({text, pins, marks = [], activeRange = null}) {
   });
 }
 
-function isChapterHeading(text) {
-  const trimmed = String(text || '').trim();
-  if (!trimmed || trimmed.length > 64 || trimmed.includes('\n')) return false;
-  return /^(?:CHAPTER|BOOK|PART|VOLUME)\s+[IVXLC\d]+\.?$/i.test(trimmed)
-    || /^[IVXLC]{1,6}\.\s+[A-Z0-9][A-Z0-9\s,'"’-]{2,48}$/.test(trimmed)
-    || /^[IVXLC]{1,6}\.$/.test(trimmed);
-}
-
-function detectChapters(book) {
-  const found = [];
-  if (!Array.isArray(book?.scenes)) return found;
-  for (let p = 0; p < book.scenes.length; p++) {
-    const scene = book.scenes[p];
-    if (!Array.isArray(scene)) continue;
-    for (let i = 0; i < scene.length; i++) {
-      const styleType = book.styles?.[p]?.[i]?.type;
-      const text = String(scene[i] || '').trim();
-      if (!text) continue;
-      if (styleType === 'h1' || styleType === 'h2') {
-        found.push({page: p, label: text.replace(/\n+/g, ' · ').slice(0, 72)});
-        break;
-      }
-      if (isChapterHeading(text)) {
-        const nextLine = String(scene[i + 1] || '').trim();
-        const isShortSub = nextLine && nextLine.length <= 44 && !nextLine.includes('\n') && !/[.!?]$/.test(nextLine);
-        const label = text.replace(/\n+/g, ' · ');
-        found.push({page: p, label: isShortSub && !/^[IVXLC]{1,6}\.$/.test(text) ? `${label} — ${nextLine}` : label});
-        break;
-      }
-    }
-  }
-  return found;
-}
-
 function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   const type = style?.type || 'p';
   const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks} activeRange={activeRange}/></span>;
@@ -625,8 +592,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [tocOpen, setTocOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+  const tocActiveRef = useRef(null);
   const chapters = React.useMemo(() => detectChapters(book), [book]);
   const [detectedLang, setDetectedLang] = useState(book.language || '');
+
+  useEffect(() => {
+    if (tocOpen && tocActiveRef.current) {
+      tocActiveRef.current.scrollIntoView({block: 'center', behavior: 'instant'});
+    }
+  }, [tocOpen]);
 
   useEffect(() => {
     const onKeyDown = event => {
@@ -1504,7 +1478,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             {chapters.map((chapter, idx) => {
               const active = chapter.page === activeChapterPage;
               return <li key={`${chapter.page}-${idx}`}>
-                <button type="button" className={`toc-item ${active ? 'is-active' : ''}`}
+                <button type="button" ref={active ? tocActiveRef : undefined} className={`toc-item ${active ? 'is-active' : ''}`}
                   aria-current={active ? 'location' : undefined}
                   onClick={() => { setTocOpen(false); onJump?.(chapter.page); }}>
                   <span className="toc-item-title">{chapter.label}</span>
