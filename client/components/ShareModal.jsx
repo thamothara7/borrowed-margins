@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {bookPacket, readBookPacket} from '../../shared/exchange.js';
+import {decryptPacket, encryptPacket, isEncryptedPacket} from '../../shared/crypto.js';
 import {FoldSend} from './reactbits/FoldSend.jsx';
 import {
   activeUser, cloudSupported, connectDropbox, connectGoogle, downloadDropboxShare,
@@ -22,6 +23,7 @@ export function mountShare(container, component, props) {
 export function ShareBook({book, notes, origin, senderName, onDownload, onSignedIn, onOpenCloud}) {
   const [selected, setSelected] = useState(() => notes);
   const [mode, setMode] = useState('person'); // 'person' | 'anyone'
+  const [encryptLink, setEncryptLink] = useState(true);
   const [user, setUser] = useState(activeUser);
   const [customSender, setCustomSender] = useState(senderName || '');
   const [receiverId, setReceiverId] = useState('');
@@ -197,6 +199,13 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       const raw = bookPacket(book, selected, meta);
       if (!asLink) return onDownload(raw);
       setBusy('relay');
+      let body = raw;
+      let keySuffix = '';
+      if (encryptLink) {
+        const encrypted = await encryptPacket(raw);
+        body = encrypted.envelope;
+        keySuffix = '&key=' + encodeURIComponent(encrypted.key);
+      }
       const authSession = getAccount('google') || getAccount('dropbox');
       const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
       const response = await fetch('/api/shares', {
@@ -206,12 +215,12 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
           'X-BM-Request': '1',
           ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
         },
-        body: raw,
+        body,
         signal: AbortSignal.timeout(25000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not create a link.');
-      setLink(data.url);
+      setLink(data.url + keySuffix);
       setExternalUrl('');
       setCopied(false);
     } catch (e) {
@@ -230,6 +239,13 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     const raw = bookPacket(book, selected, meta);
     setBusy('relay');
     try {
+      let body = raw;
+      let keySuffix = '';
+      if (encryptLink) {
+        const encrypted = await encryptPacket(raw);
+        body = encrypted.envelope;
+        keySuffix = '&key=' + encodeURIComponent(encrypted.key);
+      }
       const authSession = getAccount('google') || getAccount('dropbox');
       const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
       const response = await fetch('/api/shares', {
@@ -239,12 +255,12 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
           'X-BM-Request': '1',
           ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
         },
-        body: raw,
+        body,
         signal: AbortSignal.timeout(25000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Could not create a link.');
-      pendingShareRef.current = {link: data.url, externalUrl: ''};
+      pendingShareRef.current = {link: data.url + keySuffix, externalUrl: ''};
     } catch (e) {
       setError(e.message || 'Sharing failed. Try downloading the book.');
       throw e;
@@ -309,6 +325,13 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
         <span>Notify by email via Google Drive</span>
       </label>}
     </div> : <p className="muted share-hint">Anyone holding this link can open a copy of the book and selected notes.</p>}
+
+    {primaryProvider === 'relay' && (
+      <label className="share-choice share-encrypt-choice">
+        <input type="checkbox" checked={encryptLink} disabled={Boolean(busy)} onChange={e => { setEncryptLink(e.target.checked); resetResult(); }}/>
+        <span><b>End-to-end encrypt link</b><br/><small>AES-256-GCM key stays in the URL <code>#key=</code> fragment and is never sent to the server.</small></span>
+      </label>
+    )}
 
     {notes.length > 0 && <details className="share-notes-panel">
       <summary>
@@ -425,8 +448,9 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   </div>;
 }
 
-export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
+export function SharedBook({token, encryptionKey = '', cloudShare, onImport, onSignedIn}) {
   const [book, setBook] = useState(null);
+  const [wasEncrypted, setWasEncrypted] = useState(false);
   const [error, setError] = useState('');
   const [pickerNeeded, setPickerNeeded] = useState(false);
   const [driveScopeNeeded, setDriveScopeNeeded] = useState(false);
@@ -460,12 +484,22 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
       });
       if (response.status === 404) throw Error('This link has expired or is unavailable.');
       if (!response.ok) throw Error('The reader could not retrieve this book. Try again.');
-      const parsed = readBookPacket(await response.text());
-      if (!controller.signal.aborted) setBook(parsed);
+      let rawText = await response.text();
+      let decrypted = false;
+      if (isEncryptedPacket(rawText)) {
+        if (!encryptionKey) throw Error('This share is end-to-end encrypted and is missing its #key= fragment.');
+        rawText = await decryptPacket(rawText, {key: encryptionKey});
+        decrypted = true;
+      }
+      const parsed = readBookPacket(rawText);
+      if (!controller.signal.aborted) {
+        setWasEncrypted(decrypted);
+        setBook(parsed);
+      }
     }
     load().catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [token, attempt]);
+  }, [token, encryptionKey, attempt]);
 
   useEffect(() => {
     if (!cloudShare || !account || recipientMismatch || book) return;
@@ -562,7 +596,10 @@ export function SharedBook({token, cloudShare, onImport, onSignedIn}) {
           <strong>{formatTitle(book.book.title)}</strong>
           <small>{book.book.scenes.length} scenes · {book.notes.length} shared notes</small>
         </div>
-        {book.book.sourceFormat && <Badge>{book.book.sourceFormat}</Badge>}
+        <div className="row">
+          {wasEncrypted && <Badge variant="ok">End-to-end encrypted</Badge>}
+          {book.book.sourceFormat && <Badge>{book.book.sourceFormat}</Badge>}
+        </div>
       </div>
       <p>Add this copy to your bookshelf to keep reading after the link closes.</p>
       <button className="primary full" onClick={() => {

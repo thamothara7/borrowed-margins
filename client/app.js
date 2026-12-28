@@ -954,10 +954,11 @@ function openSarvam(){
   shareView('Sarvam AI',SarvamPanel,{configured:ai,localCheck:authorServer});
 }
 function openIncomingLink(){
-  const relayMatch=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(location.hash);
+  const relayMatch=/^#book=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:&key=([A-Za-z0-9_-]{32,64}))?$/.exec(location.hash);
   if(relayMatch){
     shareView('Shared book',SharedBook,{
       token:relayMatch[1],
+      encryptionKey:relayMatch[2]||'',
       onSignedIn:user=>{syncAccountName(user);render();},
       onImport:shared=>{
         receiveBook(shared);

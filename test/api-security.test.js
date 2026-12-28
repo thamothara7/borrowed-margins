@@ -204,6 +204,18 @@ test('sharesRequest enforces same-origin CSRF on POST and UUID check on GET', as
 
   const badGet = await sharesRequest(new Request(origin + '/api/shares/not-a-uuid', {method: 'GET'}));
   assert.equal(badGet.status, 400);
+
+  const {parseSharePacket} = await import('../backend/shares.mjs');
+  const {encryptPacket, decryptPacket} = await import('../shared/crypto.js');
+  const {bookPacket} = await import('../shared/exchange.js');
+  const plain = bookPacket({id: id(), title: 'Private Story', scenes: [['A secret line.']]}, []);
+  const enc = await encryptPacket(plain);
+  const accepted = parseSharePacket(enc.envelope);
+  assert.equal(accepted.isEncrypted, true);
+  assert.equal(accepted.canonical.includes('Private Story'), false);
+  assert.equal(await decryptPacket(accepted.canonical, {key: enc.key}), plain);
+  assert.throws(() => parseSharePacket(JSON.stringify({format: 'bm-enc-1', alg: 'AES-256-GCM', iv: 'bad', ct: 'bad'})));
+  assert.throws(() => parseSharePacket(JSON.stringify({...JSON.parse(enc.envelope), kdf: {name: 'PBKDF2-SHA256'}})));
   resetRateLimits();
 });
 

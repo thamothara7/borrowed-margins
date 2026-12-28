@@ -560,6 +560,32 @@ function isChapterHeading(text) {
     || /^[IVXLC]{1,6}\.$/.test(trimmed);
 }
 
+function detectChapters(book) {
+  const found = [];
+  if (!Array.isArray(book?.scenes)) return found;
+  for (let p = 0; p < book.scenes.length; p++) {
+    const scene = book.scenes[p];
+    if (!Array.isArray(scene)) continue;
+    for (let i = 0; i < scene.length; i++) {
+      const styleType = book.styles?.[p]?.[i]?.type;
+      const text = String(scene[i] || '').trim();
+      if (!text) continue;
+      if (styleType === 'h1' || styleType === 'h2') {
+        found.push({page: p, label: text.replace(/\n+/g, ' · ').slice(0, 72)});
+        break;
+      }
+      if (isChapterHeading(text)) {
+        const nextLine = String(scene[i + 1] || '').trim();
+        const isShortSub = nextLine && nextLine.length <= 44 && !nextLine.includes('\n') && !/[.!?]$/.test(nextLine);
+        const label = text.replace(/\n+/g, ' · ');
+        found.push({page: p, label: isShortSub && !/^[IVXLC]{1,6}\.$/.test(text) ? `${label} — ${nextLine}` : label});
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 function ParagraphBlock({text, style, pins, index, activeRange = null}) {
   const type = style?.type || 'p';
   const content = <span data-passage={index}><StyledText text={text} pins={pins} marks={style?.marks} activeRange={activeRange}/></span>;
@@ -596,7 +622,46 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [hasSelection, setHasSelection] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState(String(page + 1));
+  const [tocOpen, setTocOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+  const chapters = React.useMemo(() => detectChapters(book), [book]);
   const [detectedLang, setDetectedLang] = useState(book.language || '');
+
+  useEffect(() => {
+    const onKeyDown = event => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="combobox"], [role="listbox"]')) return;
+      if (document.querySelector('dialog[open]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'f' && !event.shiftKey) {
+        event.preventDefault();
+        setTocOpen(false);
+        setFocusMode(prev => !prev);
+      } else if (key === 'c' && !event.shiftKey && chapters.length > 0) {
+        event.preventDefault();
+        setFocusMode(false);
+        setTocOpen(prev => !prev);
+      } else if (event.key === 'Escape') {
+        if (tocOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setTocOpen(false);
+        } else if (audioMenuOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setAudioMenuOpen(false);
+        } else if (focusMode) {
+          event.preventDefault();
+          event.stopPropagation();
+          setFocusMode(false);
+        }
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [tocOpen, focusMode, audioMenuOpen, chapters.length]);
   const bookLang = detectedLang || book.language || 'en-IN';
   const [targetLang, setTargetLang] = useState(() => (book.language === 'ta-IN' ? 'en-IN' : 'ta-IN'));
   const [translations, setTranslations] = useState({});
@@ -1372,12 +1437,31 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         ? `~${remainingMins} min left`
         : '<1 min left';
 
+  const activeChapterPage = React.useMemo(() => {
+    let current = -1;
+    for (const ch of chapters) {
+      if (ch.page <= page) current = ch.page;
+      else break;
+    }
+    return current;
+  }, [chapters, page]);
+
   return <>
-    <header>
+    {!focusMode && <header>
       <div className="bar readbar">
         <Button action="shelf" icon="left" className="textbtn" title="Back to bookshelf (Esc)">Bookshelf</Button>
         <span className="current">{book.title}</span>
         <div className="row">
+          {chapters.length > 0 && (
+            <button type="button" className={`icon ${tocOpen ? 'is-active' : ''}`} aria-label="Table of contents"
+              aria-expanded={tocOpen} title="Chapters (C)" onClick={() => setTocOpen(prev => !prev)}>
+              <Icon name="list" size={19}/>
+            </button>
+          )}
+          <button type="button" className="icon" aria-label="Focus reading mode"
+            title="Focus mode (F)" onClick={() => { setTocOpen(false); setFocusMode(true); }}>
+            <Icon name="expand" size={18}/>
+          </button>
           <PulseHeart
             liked={Boolean(state.reading[book.id]?.favorite)}
             showCount={false}
@@ -1398,8 +1482,42 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         </div>
       </div>
       <div className="meter" aria-hidden="true"><div style={{width: `${(page + 1) / totalScenes * 100}%`}}/></div>
-    </header>
-    <main className={`paper margin-${margin}`}>
+    </header>}
+    {focusMode && (
+      <button type="button" className="focus-exit-pill" onClick={() => setFocusMode(false)} title="Exit focus mode (F or Esc)">
+        Exit focus <kbd className="kbd">F</kbd>
+      </button>
+    )}
+    {tocOpen && (
+      <div className="toc-backdrop" onClick={() => setTocOpen(false)}>
+        <aside className="toc-drawer" role="dialog" aria-label="Chapters" onClick={event => event.stopPropagation()}>
+          <div className="toc-head">
+            <div>
+              <strong>Chapters</strong>
+              <small>{chapters.length} detected · Scene {page + 1} of {totalScenes}</small>
+            </div>
+            <button type="button" className="icon" aria-label="Close chapters" onClick={() => setTocOpen(false)}>
+              <Icon name="close" size={18}/>
+            </button>
+          </div>
+          <ul className="toc-list">
+            {chapters.map((chapter, idx) => {
+              const active = chapter.page === activeChapterPage;
+              return <li key={`${chapter.page}-${idx}`}>
+                <button type="button" className={`toc-item ${active ? 'is-active' : ''}`}
+                  aria-current={active ? 'location' : undefined}
+                  onClick={() => { setTocOpen(false); onJump?.(chapter.page); }}>
+                  <span className="toc-item-title">{chapter.label}</span>
+                  <span className="toc-item-page">{chapter.page + 1}</span>
+                </button>
+              </li>;
+            })}
+          </ul>
+        </aside>
+      </div>
+    )}
+    <main className={`paper margin-${margin} ${focusMode ? 'is-focus' : ''} ${activeAudio ? 'has-audio' : ''}`}>
+        {!focusMode && <>
         <div className="scene-meta-row">
           <div className="over">{eyebrow}</div>
           <span className="scene-progress-meta">{pctRead}% · {etaLabel}</span>
@@ -1549,93 +1667,9 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                 <Icon name="sound" size={14}/>{recap.audioLoading ? 'Loading voice…' : 'Listen to recap'}
               </button>}
           </div>}
-          {activeAudio && <div className="scene-audio-bar" aria-label="Scene audio player">
-            <div className="scene-audio-top">
-              <AudioPlayer
-                src={activeAudio.url}
-                autoPlay
-                hasPrev={activeAudio.index > 0}
-                hasNext={activeAudio.index + 1 < activeAudio.total}
-                onPrev={() => playParagraph(activeAudio.index - 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
-                onNext={() => playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
-                onEnded={() => {
-                  if (activeAudio.index + 1 < activeAudio.total) {
-                    playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
-                  } else {
-                    setTrackedIndex(null);
-                  }
-                }}
-                onProgress={info => {
-                  if (!lineTrackingEnabled) return;
-                  if (!info) { setTrackedIndex(null); setTrackedWord(null); return; }
-                  if (info.duration > 0) {
-                    const pIdx = activeAudio.index;
-                    const padStart = Math.min(0.08, info.duration * 0.04);
-                    const padEnd = Math.min(0.14, info.duration * 0.06);
-                    const span = Math.max(0.05, info.duration - padStart - padEnd);
-                    const ratio = Math.max(0, Math.min(1, (info.currentTime - padStart) / span));
-                    const pWords = paragraphWordsData[pIdx];
-                    const aligned = !showRoman && activeAudio.key ? wordAlignCacheRef.current.get(activeAudio.key) : null;
-                    const nextWord = aligned
-                      ? wordAtAlignedTime(pWords, aligned, info.currentTime)
-                      : wordAtWeightedRatio(pWords, ratio);
-                    if (nextWord) {
-                      setTrackedWord(prev => (
-                        prev && prev.paragraph === pIdx && prev.start === nextWord.start && prev.end === nextWord.end
-                          ? prev
-                          : {paragraph: pIdx, start: nextWord.start, end: nextWord.end}
-                      ));
-                      const sentIdx = sentenceIndexData.items.findIndex(s => s.paragraph === pIdx && nextWord.start >= s.start && nextWord.start <= s.end);
-                      if (sentIdx >= 0) setTrackedIndex(prev => prev === sentIdx ? prev : sentIdx);
-                    } else {
-                      const next = sentenceAtParagraphProgress(sentenceIndexData.items, pIdx, ratio);
-                      if (next !== null) setTrackedIndex(prev => prev === next ? prev : next);
-                    }
-                  }
-                }}
-              />
-              <button type="button" className="icon scene-audio-close" aria-label="Close audio player" onClick={stopSceneAudio}>
-                <Icon name="close" size={16}/>
-              </button>
-            </div>
-            <div className="scene-audio-meta">
-              <div className="scene-audio-select">
-                <Select
-                  label="Narrator voice"
-                  value={speaker}
-                  disabled={speaking}
-                  onChange={nextSpeaker => {
-                    setSpeaker(nextSpeaker);
-                    playParagraph(activeAudio.index ?? 0, {nextSpeaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
-                  }}
-                  options={[
-                    ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
-                    ...customVoices.map(v => ({value: v.id, label: `${v.name} (Custom)`}))
-                  ]}
-                />
-              </div>
-              {!isCustomVoice(speaker) && <div className="scene-audio-style">
-                <Select
-                  label="Narration style"
-                  value={narrationStyle}
-                  disabled={speaking}
-                  onChange={nextStyle => {
-                    setNarrationStyle(nextStyle);
-                    try { localStorage.setItem('bm-narration-style', nextStyle); } catch {}
-                    playParagraph(activeAudio.index ?? 0, {nextSpeaker: speaker, nextStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
-                  }}
-                  options={SARVAM_STYLES.map(s => ({value: s.id, label: s.label}))}
-                />
-              </div>}
-              {activeAudio.total > 1 && (
-                <span className="bm-audio-caption scene-audio-count">
-                  Paragraph {activeAudio.index + 1} of {activeAudio.total}
-                </span>
-              )}
-            </div>
-          </div>}
         </>}
-        {page === 0 && !translatedParagraphs && !romanParagraphs && (
+        </>}
+        {!focusMode && page === 0 && !translatedParagraphs && !romanParagraphs && (
           <p className="passage-help">
             <Icon name="mark" size={14}/>
             <span>Select text to add a note, or bookmark a whole paragraph.</span>
@@ -1757,6 +1791,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       </div>}
       {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}
+      {!focusMode && <>
       <div className="scene-divider" aria-hidden="true"><span/><span/><span/></div>
       <div className="pager">
         {page > 0 ? <Button action="prev" icon="left" className="textbtn" aria-keyshortcuts="ArrowLeft">Previous <kbd className="kbd">←</kbd></Button> : <span className="pager-spacer"/>}
@@ -1792,8 +1827,102 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       </div>
       <p className="footnote">
         <span className="autosave-inline">{propsStatusLabel(waiting.length)}</span>
-        {' '}<span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> to turn scenes, <kbd className="kbd">Enter</kbd> to continue</span>
+        {' '}<span className="shortcut-hint">· Use <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd> scenes, <kbd className="kbd">C</kbd> chapters, <kbd className="kbd">F</kbd> focus</span>
       </p>
+      </>}
+      {activeAudio && !hasSelection && (
+        <div className="floating-audio-dock" aria-label="Scene audio player">
+          {audioMenuOpen && (
+            <div className="floating-audio-popover">
+              <div className="scene-audio-select">
+                <Select
+                  label="Narrator voice"
+                  value={speaker}
+                  disabled={speaking}
+                  onChange={nextSpeaker => {
+                    setSpeaker(nextSpeaker);
+                    playParagraph(activeAudio.index ?? 0, {nextSpeaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                  }}
+                  options={[
+                    ...SARVAM_VOICES.map(v => ({value: v.id, label: v.label})),
+                    ...customVoices.map(v => ({value: v.id, label: `${v.name} (Custom)`}))
+                  ]}
+                />
+              </div>
+              {!isCustomVoice(speaker) && <div className="scene-audio-style">
+                <Select
+                  label="Narration style"
+                  value={narrationStyle}
+                  disabled={speaking}
+                  onChange={nextStyle => {
+                    setNarrationStyle(nextStyle);
+                    try { localStorage.setItem('bm-narration-style', nextStyle); } catch {}
+                    playParagraph(activeAudio.index ?? 0, {nextSpeaker: speaker, nextStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                  }}
+                  options={SARVAM_STYLES.map(s => ({value: s.id, label: s.label}))}
+                />
+              </div>}
+            </div>
+          )}
+          <div className="floating-audio-pill">
+            <AudioPlayer
+              src={activeAudio.url}
+              autoPlay
+              hasPrev={activeAudio.index > 0}
+              hasNext={activeAudio.index + 1 < activeAudio.total}
+              onPrev={() => playParagraph(activeAudio.index - 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+              onNext={() => playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs})}
+              onEnded={() => {
+                if (activeAudio.index + 1 < activeAudio.total) {
+                  playParagraph(activeAudio.index + 1, {nextSpeaker: speaker, nextStyle: narrationStyle, nextLang: activeAudio.lang, paragraphs: activeAudio.paragraphs});
+                } else {
+                  setTrackedIndex(null);
+                }
+              }}
+              onProgress={info => {
+                if (!lineTrackingEnabled) return;
+                if (!info) { setTrackedIndex(null); setTrackedWord(null); return; }
+                if (info.duration > 0) {
+                  const pIdx = activeAudio.index;
+                  const padStart = Math.min(0.08, info.duration * 0.04);
+                  const padEnd = Math.min(0.14, info.duration * 0.06);
+                  const span = Math.max(0.05, info.duration - padStart - padEnd);
+                  const ratio = Math.max(0, Math.min(1, (info.currentTime - padStart) / span));
+                  const pWords = paragraphWordsData[pIdx];
+                  const aligned = !showRoman && activeAudio.key ? wordAlignCacheRef.current.get(activeAudio.key) : null;
+                  const nextWord = aligned
+                    ? wordAtAlignedTime(pWords, aligned, info.currentTime)
+                    : wordAtWeightedRatio(pWords, ratio);
+                  if (nextWord) {
+                    setTrackedWord(prev => (
+                      prev && prev.paragraph === pIdx && prev.start === nextWord.start && prev.end === nextWord.end
+                        ? prev
+                        : {paragraph: pIdx, start: nextWord.start, end: nextWord.end}
+                    ));
+                    const sentIdx = sentenceIndexData.items.findIndex(s => s.paragraph === pIdx && nextWord.start >= s.start && nextWord.start <= s.end);
+                    if (sentIdx >= 0) setTrackedIndex(prev => prev === sentIdx ? prev : sentIdx);
+                  } else {
+                    const next = sentenceAtParagraphProgress(sentenceIndexData.items, pIdx, ratio);
+                    if (next !== null) setTrackedIndex(prev => prev === next ? prev : next);
+                  }
+                }
+              }}
+            />
+            {activeAudio.total > 1 && (
+              <span className="bm-audio-caption floating-audio-count">{activeAudio.index + 1}/{activeAudio.total}</span>
+            )}
+            <button type="button" className={`icon floating-audio-tune ${audioMenuOpen ? 'is-active' : ''}`}
+              aria-label="Voice and style settings" aria-expanded={audioMenuOpen}
+              title="Voice & style" onClick={() => setAudioMenuOpen(prev => !prev)}>
+              <Icon name="sliders" size={16}/>
+            </button>
+            <button type="button" className="icon scene-audio-close" aria-label="Close audio player"
+              onClick={() => { setAudioMenuOpen(false); stopSceneAudio(); }}>
+              <Icon name="close" size={16}/>
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   </>;
 }

@@ -18,6 +18,33 @@ export function shareCacheSeconds(expiresAt, now = Date.now()) {
   return Number.isFinite(remaining) ? Math.max(0, Math.min(3600, remaining)) : 0;
 }
 
+export function parseSharePacket(rawText) {
+  const candidate = JSON.parse(rawText);
+  if (candidate?.format === 'bm-enc-1') {
+    if (
+      candidate.alg !== 'AES-256-GCM' ||
+      candidate.kdf !== undefined ||
+      typeof candidate.iv !== 'string' || !/^[A-Za-z0-9_-]{16}$/.test(candidate.iv) ||
+      typeof candidate.ct !== 'string' || candidate.ct.length < 22 || !/^[A-Za-z0-9_-]+$/.test(candidate.ct)
+    ) {
+      throw Error('Invalid encrypted envelope.');
+    }
+    return {
+      isEncrypted: true,
+      canonical: JSON.stringify({format: 'bm-enc-1', alg: 'AES-256-GCM', iv: candidate.iv, ct: candidate.ct}),
+      parsed: null,
+      shareMeta: null
+    };
+  }
+  const parsed = readBookPacket(rawText);
+  return {
+    isEncrypted: false,
+    canonical: bookPacket(parsed.book, parsed.notes, parsed.share),
+    parsed,
+    shareMeta: parsed.share || null
+  };
+}
+
 export async function sharesRequest(request, {transport = fetch, clientIp} = {}) {
   const url = new URL(request.url);
   const ip = clientIp || clientIpFromRequest(request);
@@ -47,10 +74,11 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
       return Response.json({error: 'Share links are limited to 4 MB. Use file download for larger books.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
     }
 
-    let parsed, canonical;
+    const rawText = new TextDecoder().decode(buffer);
+    let parsed, canonical, isEncrypted = false;
+    let shareMeta = null;
     try {
-      parsed = readBookPacket(new TextDecoder().decode(buffer));
-      canonical = bookPacket(parsed.book, parsed.notes, parsed.share);
+      ({parsed, canonical, isEncrypted, shareMeta} = parseSharePacket(rawText));
     } catch {
       return Response.json({error: 'Invalid book package.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
     }
@@ -67,12 +95,12 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
     const expiresAt = new Date(Date.now() + SHARE_TTL_SECONDS * 1000).toISOString();
     await recordShareMetadata({
       shareId,
-      provider: parsed.share?.provider || provider || 'link',
+      provider: isEncrypted ? (provider || 'encrypted-link') : (shareMeta?.provider || provider || 'link'),
       senderOwner,
-      senderId: parsed.share?.from || null,
-      receiverId: parsed.share?.to || null,
-      bookId: parsed.book.id,
-      title: parsed.book.title,
+      senderId: isEncrypted ? null : (shareMeta?.from || null),
+      receiverId: isEncrypted ? null : (shareMeta?.to || null),
+      bookId: isEncrypted ? 'encrypted' : parsed.book.id,
+      title: isEncrypted ? 'Encrypted book share' : parsed.book.title,
       packet: canonical,
       expiresAt
     });
@@ -80,7 +108,7 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
 
     const origin = url.origin;
     return Response.json(
-      {id: shareId, url: `${origin}/#book=${shareId}`, expiresAt},
+      {id: shareId, url: `${origin}/#book=${shareId}`, encrypted: isEncrypted, expiresAt},
       {status: 201, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
     );
   }
