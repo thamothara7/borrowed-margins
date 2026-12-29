@@ -201,6 +201,10 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     if (targetEmail && (!authSession?.token || !provider)) {
       throw Error('Sign in with Google or Dropbox to send a book to another reader’s notifications, or switch to “Anyone with link”.');
     }
+    const ownEmail = (authSession?.user?.email || user?.email || '').trim().toLowerCase();
+    if (targetEmail && ownEmail && targetEmail === ownEmail) {
+      throw Error('You cannot share a book with yourself.');
+    }
 
     let body = raw;
     let keySuffix = '';

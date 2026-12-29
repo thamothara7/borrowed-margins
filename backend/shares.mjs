@@ -132,11 +132,24 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
       if (!senderAccount) {
         return Response.json({error: 'Sign in with Google or Dropbox to send a book to another reader’s notifications.'}, {status: 401, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
       }
+      const senderEmail = (senderAccount.email || '').trim().toLowerCase();
+      if (senderEmail && rawRecipient === senderEmail) {
+        return Response.json(
+          {error: 'You cannot share a book with yourself.', code: 'SELF_SHARE'},
+          {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
+        );
+      }
       recipientRecord = await findUserByEmail(rawRecipient);
       if (!recipientRecord) {
         return Response.json(
           {error: 'User not in Borrowed Margins.', code: 'USER_NOT_FOUND'},
           {status: 404, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
+        );
+      }
+      if (recipientRecord.provider === senderAccount.provider && recipientRecord.owner === senderAccount.owner) {
+        return Response.json(
+          {error: 'You cannot share a book with yourself.', code: 'SELF_SHARE'},
+          {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
         );
       }
       const rawKey = (request.headers.get('X-BM-Share-Key') || '').trim();
