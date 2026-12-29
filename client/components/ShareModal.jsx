@@ -577,17 +577,17 @@ export function SharedBook({token, encryptionKey = '', cloudShare, onImport, onS
     </>}
 
     {book && !recipientMismatch ? <>
-      <div className="share-book-header">
-        <div>
+      <div className="share-book-header share-book-card">
+        <div className="share-book-top">
           <strong>{formatTitle(book.book.title)}</strong>
-          <small>{book.book.scenes.length} scenes · {book.notes.length} shared notes</small>
-        </div>
-        <div className="row">
-          {wasEncrypted && <Badge variant="ok">End-to-end encrypted</Badge>}
           {book.book.sourceFormat && <Badge>{book.book.sourceFormat}</Badge>}
         </div>
+        <div className="share-book-meta">
+          <small>{book.book.scenes.length.toLocaleString()} {book.book.scenes.length === 1 ? 'scene' : 'scenes'} · {book.notes.length} shared {book.notes.length === 1 ? 'note' : 'notes'}</small>
+          {wasEncrypted && <Badge variant="ok">End-to-end encrypted</Badge>}
+        </div>
       </div>
-      <p>Add this copy to your bookshelf to keep reading after the link closes.</p>
+      <p className="share-import-hint">Add this copy to your bookshelf to keep reading after the link closes.</p>
       <button className="primary full" onClick={() => {
         try { onImport(book); } catch (e) { setError(e.message); }
       }}>Import shared book</button>
