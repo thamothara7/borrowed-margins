@@ -467,6 +467,14 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
       const detected = await detectLanguage(text.slice(0, 400), apiKey, transport).catch(() => null);
       if (detected?.languageCode && isValidLanguageCode(detected.languageCode)) src = detected.languageCode;
     }
+    if (src !== 'auto' && src === targetLanguage) {
+      return {
+        translatedText: sourceParagraphs.join('\n\n'),
+        paragraphs: sourceParagraphs,
+        sourceLanguage: src,
+        targetLanguage
+      };
+    }
   }
   const activeModel = !useMayura && src !== 'auto' ? 'sarvam-translate:v1' : 'mayura:v1';
 

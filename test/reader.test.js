@@ -351,6 +351,14 @@ test('Sarvam text and voice translation supports Sarvam Translate v1 caching and
   assert.equal(second.cached, true);
   assert.equal(calls, 1);
 
+  // Same-language inferred source short-circuits without hitting Sarvam (prevents 400 error)
+  const sameLang = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'Hi', target: 'en-IN'})), 'application/json', 'k', async () => {
+    throw Error('Should not call Sarvam for same-language text');
+  });
+  assert.equal(sameLang.translatedText, 'Hi');
+  assert.equal(sameLang.sourceLanguage, 'en-IN');
+  assert.equal(sameLang.targetLanguage, 'en-IN');
+
   // Explicit code-mixed mode falls back cleanly to mayura:v1
   const codeMixed = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'Hello friend', target: 'ta-IN', mode: 'code-mixed'})), 'application/json', 'k', async (url, options) => {
     const body = JSON.parse(options.body);
