@@ -137,7 +137,7 @@ export async function capsulesRequest(request, {transport = fetch, clientIp} = {
       if (record.replyTo) {
         const recipient = await replyRecipient({capsuleId: record.replyTo, provider, owner, email});
         if (!recipient) {
-          return json({error: 'The original note is not available in your account inbox.'}, 403);
+          return json({error: 'Could not deliver this reply. Replies work when the note was sent to your account or inside a book shared with your email.'}, 403);
         }
         record.recipientProvider=recipient.provider;
         record.recipientOwner=recipient.owner;

@@ -318,6 +318,7 @@ export async function getShareRecord(shareId) {
 
 export async function replyRecipient({capsuleId, provider, owner, email}) {
   const db = await ensureSchema();
+  const cleanEmail = email || '';
   const {rows} = await db.query(`
     SELECT sender_provider AS provider, sender_owner AS owner FROM bm_capsules
     WHERE capsule_id = $1 AND NOT (sender_provider = $3 AND sender_owner = $4)
@@ -328,8 +329,36 @@ export async function replyRecipient({capsuleId, provider, owner, email}) {
         WHERE hidden.capsule_id = bm_capsules.capsule_id
           AND hidden.recipient_provider = $3 AND hidden.recipient_owner = $4
       )
-  `, [capsuleId, email || '', provider, owner]);
-  return rows[0] || null;
+  `, [capsuleId, cleanEmail, provider, owner]);
+  if (rows[0]) return rows[0];
+
+  // Fallback: allow replying to a margin note that arrived inside an email-targeted book share (bm_shares).
+  const {rows: shareRows} = await db.query(`
+    SELECT c.sender_provider AS provider, c.sender_owner AS owner
+    FROM bm_capsules c
+    WHERE c.capsule_id = $1
+      AND NOT (c.sender_provider = $3 AND c.sender_owner = $4)
+      AND NOT EXISTS (
+        SELECT 1 FROM bm_capsule_hidden hidden
+        WHERE hidden.capsule_id = c.capsule_id
+          AND hidden.recipient_provider = $3 AND hidden.recipient_owner = $4
+      )
+      AND EXISTS (
+        SELECT 1 FROM bm_shares s
+        WHERE s.note_count > 0
+          AND (
+            (s.recipient_provider = $3 AND s.recipient_owner = $4)
+            OR ($2 <> '' AND lower(s.receiver_id) = lower($2))
+          )
+          AND (
+            (s.sender_owner IS NOT NULL AND s.sender_owner = c.sender_owner)
+            OR (s.sender_id IS NOT NULL AND c.sender_email IS NOT NULL AND lower(s.sender_id) = lower(c.sender_email))
+          )
+          AND (s.book_id = 'encrypted' OR c.book_id IS NULL OR s.book_id = c.book_id)
+      )
+    LIMIT 1
+  `, [capsuleId, cleanEmail, provider, owner]);
+  return shareRows[0] || null;
 }
 
 export async function saveCapsule({

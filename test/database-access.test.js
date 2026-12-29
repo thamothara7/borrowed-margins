@@ -168,6 +168,79 @@ test('share notifications check recipient account, list only for recipient, and 
   }
 });
 
+test('replyRecipient allows replies to margin notes inside email-targeted book shares', {skip: !localTestDatabase}, async () => {
+  process.env.DATABASE_URL = url;
+  const {saveCapsule, recordShareMetadata, dismissShareNotification, replyRecipient, getPool, closeDatabase} = await import('../backend/db.mjs');
+  const capsuleId = randomUUID();
+  const shareWithNotes = randomUUID();
+  const shareEmpty = randomUUID();
+  const sender = {provider: 'google', owner: `book-sender-${capsuleId}`, email: `bs-${capsuleId.slice(0, 8)}@example.test`};
+  const recipient = {provider: 'google', owner: `book-recipient-${capsuleId}`, email: `br-${capsuleId.slice(0, 8)}@example.test`};
+  const otherRecipient = {provider: 'google', owner: `book-empty-${capsuleId}`, email: `be-${capsuleId.slice(0, 8)}@example.test`};
+  const stranger = {provider: 'google', owner: `book-stranger-${capsuleId}`, email: `st-${capsuleId.slice(0, 8)}@example.test`};
+  try {
+    // Margin note stored by sender with NO direct recipient_email/owner (typical book note).
+    assert.equal(await saveCapsule({
+      capsuleId,
+      senderProvider: sender.provider,
+      senderOwner: sender.owner,
+      senderEmail: sender.email,
+      senderName: 'Book sender',
+      bookId: 'hpmor-fixture',
+      packet: JSON.stringify({format: 'bm1', id: capsuleId, from: 'Book sender', body: 'Hey, leaving a note'})
+    }), true);
+
+    // Encrypted share WITH notes to recipient.
+    await recordShareMetadata({
+      shareId: shareWithNotes,
+      provider: 'google',
+      senderOwner: sender.owner,
+      senderId: sender.email,
+      senderName: 'Book sender',
+      receiverId: recipient.email,
+      recipientProvider: recipient.provider,
+      recipientOwner: recipient.owner,
+      bookId: 'encrypted',
+      title: 'Encrypted book share',
+      bookTitle: 'Test Book',
+      noteCount: 1,
+      packet: JSON.stringify({format: 'bm-enc-1', test: true}),
+      expiresAt: new Date(Date.now() + 60_000).toISOString()
+    });
+
+    // Share with 0 notes to otherRecipient must NOT allow replying.
+    await recordShareMetadata({
+      shareId: shareEmpty,
+      provider: 'google',
+      senderOwner: sender.owner,
+      senderId: sender.email,
+      senderName: 'Book sender',
+      receiverId: otherRecipient.email,
+      recipientProvider: otherRecipient.provider,
+      recipientOwner: otherRecipient.owner,
+      bookId: 'encrypted',
+      title: 'Encrypted book share',
+      bookTitle: 'Test Book',
+      noteCount: 0,
+      packet: JSON.stringify({format: 'bm-enc-1', test: true}),
+      expiresAt: new Date(Date.now() + 60_000).toISOString()
+    });
+
+    assert.deepEqual(await replyRecipient({capsuleId, ...recipient}), {provider: sender.provider, owner: sender.owner});
+    assert.equal(await replyRecipient({capsuleId, ...otherRecipient}), null);
+    assert.equal(await replyRecipient({capsuleId, ...stranger}), null);
+    assert.equal(await replyRecipient({capsuleId, ...sender}), null);
+
+    // Recipient can still reply after dismissing the notification.
+    await dismissShareNotification({shareId: shareWithNotes, ...recipient});
+    assert.deepEqual(await replyRecipient({capsuleId, ...recipient}), {provider: sender.provider, owner: sender.owner});
+  } finally {
+    await getPool().query('DELETE FROM bm_shares WHERE share_id = ANY($1)', [[shareWithNotes, shareEmpty]]);
+    await getPool().query('DELETE FROM bm_capsules WHERE capsule_id = $1', [capsuleId]);
+    await closeDatabase();
+  }
+});
+
 test('bm_reader_state persists streaks and progress with atomic version CAS', {skip: !localTestDatabase}, async () => {
   process.env.DATABASE_URL = url;
   const {getReaderState, saveReaderState, getPool, closeDatabase} = await import('../backend/db.mjs');
