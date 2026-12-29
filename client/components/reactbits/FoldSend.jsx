@@ -123,7 +123,6 @@ export function FoldSend({
 
   const glyph = Math.round(height * 0.46);
   const weight = reduce ? 0 : Math.min(fold / 1000, 0.32);
-  const collapseDelay = pending ? weight * 0.22 : 0;
   const waiting = stage === 'wait' && !reduce;
   const travel = Math.min(width * 0.78, height * 2.35);
 
@@ -156,12 +155,8 @@ export function FoldSend({
         style={{background}}
         initial={false}
         animate={{
-          width: pending
-            ? height + 12
-            : done
-              ? Math.min(width, height + 37 + successLabel.length * height * 0.145)
-              : width,
-          borderRadius: pending ? Math.min(height / 2, radius + 4) : Math.min(height / 2, radius)
+          width,
+          borderRadius: Math.min(height / 2, radius)
         }}
         transition={{duration: weight, ease, delay: collapseDelay}}
       />
@@ -284,27 +279,22 @@ export function FoldSend({
           className="fold-send__label"
           initial={false}
           animate={{
-            width: pending ? 0 : 'auto',
-            opacity: pending ? 0 : 1,
-            x: pending ? -6 : 0,
-            filter: pending && !reduce ? 'blur(3px)' : 'blur(0px)'
+            width: 'auto',
+            opacity: 1,
+            x: 0,
+            filter: 'blur(0px)'
           }}
-          transition={{
-            duration: weight,
-            ease,
-            width: {duration: weight, ease, delay: collapseDelay},
-            opacity: {duration: weight * (pending ? 0.22 : 0.58), delay: pending ? 0 : weight * 0.35}
-          }}
+          transition={{duration: weight, ease}}
         >
           <motion.span
             className="fold-send__text"
             style={{width: 'max-content', maxWidth: Math.max(0, width - glyph - 24)}}
-            key={done || failed ? text : label}
-            initial={reduce || pending ? false : {opacity: 0, y: 5}}
+            key={stage === 'ready' ? label : text}
+            initial={reduce ? false : {opacity: 0, y: 5}}
             animate={{opacity: 1, y: 0}}
-            transition={{duration: weight * 0.8, ease}}
+            transition={{duration: Math.max(0.16, weight * 0.8), ease}}
           >
-            {done || failed ? text : label}
+            {stage === 'ready' ? label : text}
           </motion.span>
         </motion.span>
       </span>
