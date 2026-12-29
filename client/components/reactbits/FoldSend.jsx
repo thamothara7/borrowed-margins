@@ -158,7 +158,7 @@ export function FoldSend({
           width,
           borderRadius: Math.min(height / 2, radius)
         }}
-        transition={{duration: weight, ease, delay: collapseDelay}}
+        transition={{duration: weight, ease}}
       />
       <span className="fold-send__row" aria-hidden="true">
         <span className="fold-send__tile" style={{width: glyph, height: glyph}}>
