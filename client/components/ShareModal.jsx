@@ -335,6 +335,12 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     />
 
     {mode === 'person' ? <div className="share-field">
+      {!user && cloudOk && (
+        <div className="share-signin-banner">
+          <small>Sign in to deliver directly to a reader’s Notifications.</small>
+          <button type="button" className="outline share-signin-btn" onClick={() => onOpenCloud?.()}>Sign in</button>
+        </div>
+      )}
       <label htmlFor="share-recipient">Recipient email</label>
       <input id="share-recipient" type="email" maxLength={120} placeholder="friend@example.com"
         value={receiverId} disabled={Boolean(busy)}
@@ -353,10 +359,20 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
         <button type="button" className="textbtn" onClick={() => { setSelected(notes); resetResult(); }}>Select all</button>
         <button type="button" className="textbtn" onClick={() => { setSelected([]); resetResult(); }}>Clear</button>
       </div>
-      {notes.map(note => <label key={note.id} className="share-choice">
-        <input type="checkbox" checked={selected.includes(note)} onChange={() => toggle(note)}/>
-        <span><b>{note.audio ? 'Voice' : 'Text'} note · Scene {note.anchor.page + 1}</b><br/><small>{note.anchor.line}</small></span>
-      </label>)}
+      <div className="share-notes-scroll" role="group" aria-label="Margin notes to include">
+        {[...notes].sort((a, b) => (a.anchor.page - b.anchor.page) || ((a.anchor.paragraph ?? 0) - (b.anchor.paragraph ?? 0))).map(note => {
+          const preview = (note.body || '').trim();
+          const passage = (note.anchor?.line || '').replace(/\s+/g, ' ').trim();
+          return <label key={note.id} className="share-choice share-note-row">
+            <input type="checkbox" checked={selected.includes(note)} onChange={() => toggle(note)}/>
+            <span className="share-note-meta">
+              <b>{note.audio ? 'Voice' : 'Text'} note · Scene {note.anchor.page + 1}</b>
+              <span className="share-note-preview">{preview || (note.audio ? 'Voice recording attached' : 'No message text')}</span>
+              {passage && <small className="share-note-quote">“{passage}”</small>}
+            </span>
+          </label>;
+        })}
+      </div>
     </details>}
 
     {!link && <div className="share-actions">

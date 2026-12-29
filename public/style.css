@@ -382,6 +382,16 @@ dialog legend{padding:0 6px;font-weight:700;font-size:.9rem}
 .share-notes-panel[open] summary::before{transform:rotate(45deg)}
 .share-notes-tools{display:flex;gap:12px;margin:2px 0 6px}
 .share-notes-tools .textbtn{min-height:28px;font-size:.84rem;color:var(--green)}
+.share-notes-scroll{display:grid;gap:6px;max-height:240px;overflow-y:auto;padding-right:4px;overscroll-behavior:contain}
+.share-note-row{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin:0;align-items:flex-start}
+.share-note-row input{margin-top:3px}
+.share-note-meta{min-width:0;display:flex;flex-direction:column;gap:2px}
+.share-note-meta b{font-size:.86rem;line-height:1.25}
+.share-note-preview{font-size:.88rem;line-height:1.4;color:var(--ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.share-note-quote{margin:1px 0 0;font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.share-signin-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--green) 24%,var(--line));border-radius:11px;background:var(--sage);margin:2px 0 10px}
+.share-signin-banner small{margin:0;font-size:.82rem;color:var(--ink);line-height:1.35}
+.share-signin-btn{min-height:34px;padding:0 13px;font-size:.82rem;font-weight:600;border-radius:9px;flex-shrink:0}
 .share-secondary-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .share-secondary-row>button{flex:1;min-width:110px;min-height:40px;padding:8px 12px;font-size:.85rem}
 .share-result-card{border:1px solid #c9dfd3;background:var(--sage);border-radius:14px;padding:14px;margin-top:10px;display:grid;gap:10px}
