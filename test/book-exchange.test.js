@@ -251,3 +251,28 @@ test('encrypted packets support random-key and passphrase AES-256-GCM round-trip
   await assert.rejects(() => decryptPacket(pass.envelope, {passphrase: 'wrong-passphrase'}));
   await assert.rejects(() => encryptPacket(plain, {passphrase: '123'}));
 });
+
+test('encrypted packets gzip-compress large books, preserve server share parsing, and reject invalid cmp', async () => {
+  const {encryptPacket, decryptPacket} = await import('../shared/crypto.js');
+  const {parseSharePacket} = await import('../backend/shares.mjs');
+  const longBook = {
+    ...book,
+    title: 'Large Novel',
+    scenes: Array.from({length: 200}, (_, i) => [
+      `Scene ${i + 1}. The train slid quietly past the river bend while rain gathered along the windowpane.`
+    ])
+  };
+  const plain = bookPacket(longBook, []);
+  const encrypted = await encryptPacket(plain);
+  const parsedEnvelope = JSON.parse(encrypted.envelope);
+  assert.equal(parsedEnvelope.cmp, 'gzip');
+  assert.ok(encrypted.envelope.length < plain.length * 0.4, `expected strong compression: ${encrypted.envelope.length} vs ${plain.length}`);
+  assert.equal(await decryptPacket(encrypted.envelope, {key: encrypted.key}), plain);
+
+  // Server parseSharePacket preserves cmp: 'gzip' and rejects unknown cmp values.
+  const serverParsed = parseSharePacket(encrypted.envelope);
+  assert.equal(serverParsed.isEncrypted, true);
+  assert.equal(JSON.parse(serverParsed.canonical).cmp, 'gzip');
+  assert.equal(await decryptPacket(serverParsed.canonical, {key: encrypted.key}), plain);
+  assert.throws(() => parseSharePacket(JSON.stringify({...parsedEnvelope, cmp: 'br'})));
+});

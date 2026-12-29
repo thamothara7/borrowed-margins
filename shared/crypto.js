@@ -8,9 +8,47 @@ const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
 const MAX_ENVELOPE_BYTES = 45_000_000;
+const MAX_DECOMPRESSED_BYTES = 45_000_000;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+
+async function gzipCompress(bytes) {
+  if (typeof CompressionStream === 'undefined') return null;
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gzipDecompress(bytes) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw Error('This browser cannot decompress this encrypted share link.');
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_DECOMPRESSED_BYTES) {
+        await reader.cancel();
+        throw Error('Decompressed packet exceeds size limit.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 function bytesToBase64Url(bytes) {
   let binary = '';
@@ -76,10 +114,19 @@ export async function encryptPacket(plaintext, {passphrase} = {}) {
     exportKey = bytesToBase64Url(rawKey);
   }
 
-  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, enc.encode(plaintext)));
+  const rawPlain = enc.encode(plaintext);
+  let payloadBytes = rawPlain;
+  let cmp;
+  const compressed = await gzipCompress(rawPlain).catch(() => null);
+  if (compressed && compressed.byteLength < rawPlain.byteLength) {
+    payloadBytes = compressed;
+    cmp = 'gzip';
+  }
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, payloadBytes));
   const envelope = JSON.stringify({
     format: ENCRYPTED_FORMAT,
     alg: 'AES-256-GCM',
+    ...(cmp ? {cmp} : {}),
     iv: bytesToBase64Url(iv),
     ...(kdf ? {kdf} : {}),
     ct: bytesToBase64Url(ciphertext)
@@ -133,10 +180,17 @@ export async function decryptPacket(rawEnvelope, {key, passphrase} = {}) {
     cryptoKey = await importRawKey(rawKey);
   }
 
+  if (data.cmp !== undefined && data.cmp !== 'gzip') {
+    throw Error('Unsupported encrypted packet compression.');
+  }
+  let plainBytes;
   try {
-    const plainBytes = await crypto.subtle.decrypt({name: 'AES-GCM', iv}, cryptoKey, ct);
-    return dec.decode(plainBytes);
+    plainBytes = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv}, cryptoKey, ct));
   } catch {
     throw Error('Could not decrypt packet. Check the key or passphrase and try again.');
   }
+  if (data.cmp === 'gzip') {
+    plainBytes = await gzipDecompress(plainBytes);
+  }
+  return dec.decode(plainBytes);
 }

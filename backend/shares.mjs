@@ -24,6 +24,7 @@ export function parseSharePacket(rawText) {
     if (
       candidate.alg !== 'AES-256-GCM' ||
       candidate.kdf !== undefined ||
+      (candidate.cmp !== undefined && candidate.cmp !== 'gzip') ||
       typeof candidate.iv !== 'string' || !/^[A-Za-z0-9_-]{16}$/.test(candidate.iv) ||
       typeof candidate.ct !== 'string' || candidate.ct.length < 22 || !/^[A-Za-z0-9_-]+$/.test(candidate.ct)
     ) {
@@ -31,7 +32,13 @@ export function parseSharePacket(rawText) {
     }
     return {
       isEncrypted: true,
-      canonical: JSON.stringify({format: 'bm-enc-1', alg: 'AES-256-GCM', iv: candidate.iv, ct: candidate.ct}),
+      canonical: JSON.stringify({
+        format: 'bm-enc-1',
+        alg: 'AES-256-GCM',
+        ...(candidate.cmp === 'gzip' ? {cmp: 'gzip'} : {}),
+        iv: candidate.iv,
+        ct: candidate.ct
+      }),
       parsed: null,
       shareMeta: null
     };

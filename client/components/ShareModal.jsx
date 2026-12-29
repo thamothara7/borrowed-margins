@@ -190,6 +190,39 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     } finally { setBusy(''); }
   }
 
+  const maxShareLinkBytes = 4_000_000;
+
+  async function uploadShareLink(raw) {
+    let body = raw;
+    let keySuffix = '';
+    if (encryptLink) {
+      const encrypted = await encryptPacket(raw);
+      body = encrypted.envelope;
+      keySuffix = '&key=' + encodeURIComponent(encrypted.key);
+    }
+    if (new TextEncoder().encode(body).byteLength > maxShareLinkBytes) {
+      throw Error('This book is too large for a one-click share link (over 4 MB even compressed). Use “Download .marginbook file” below instead.');
+    }
+    const authSession = getAccount('google') || getAccount('dropbox');
+    const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
+    const response = await fetch('/api/shares', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-BM-Request': '1',
+        ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
+      },
+      body,
+      signal: AbortSignal.timeout(25000)
+    });
+    if (response.status === 413) {
+      throw Error('This book is too large for a one-click share link (over 4 MB). Use “Download .marginbook file” below instead.');
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || 'Could not create a link.');
+    return {link: data.url + keySuffix, externalUrl: ''};
+  }
+
   async function shareRelay(asLink) {
     setError('');
     try {
@@ -200,29 +233,9 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       const raw = bookPacket(book, selected, meta);
       if (!asLink) return onDownload(raw);
       setBusy('relay');
-      let body = raw;
-      let keySuffix = '';
-      if (encryptLink) {
-        const encrypted = await encryptPacket(raw);
-        body = encrypted.envelope;
-        keySuffix = '&key=' + encodeURIComponent(encrypted.key);
-      }
-      const authSession = getAccount('google') || getAccount('dropbox');
-      const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
-      const response = await fetch('/api/shares', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-BM-Request': '1',
-          ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
-        },
-        body,
-        signal: AbortSignal.timeout(25000)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw Error(data.error || 'Could not create a link.');
-      setLink(data.url + keySuffix);
-      setExternalUrl('');
+      const result = await uploadShareLink(raw);
+      setLink(result.link);
+      setExternalUrl(result.externalUrl);
       setCopied(false);
     } catch (e) {
       setError(e.message || 'Sharing failed. Try downloading the book.');
@@ -240,28 +253,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     const raw = bookPacket(book, selected, meta);
     setBusy('relay');
     try {
-      let body = raw;
-      let keySuffix = '';
-      if (encryptLink) {
-        const encrypted = await encryptPacket(raw);
-        body = encrypted.envelope;
-        keySuffix = '&key=' + encodeURIComponent(encrypted.key);
-      }
-      const authSession = getAccount('google') || getAccount('dropbox');
-      const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
-      const response = await fetch('/api/shares', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-BM-Request': '1',
-          ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
-        },
-        body,
-        signal: AbortSignal.timeout(25000)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw Error(data.error || 'Could not create a link.');
-      pendingShareRef.current = {link: data.url + keySuffix, externalUrl: ''};
+      pendingShareRef.current = await uploadShareLink(raw);
     } catch (e) {
       setError(e.message || 'Sharing failed. Try downloading the book.');
       throw e;
