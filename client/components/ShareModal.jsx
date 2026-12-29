@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {bookPacket, readBookPacket} from '../../shared/exchange.js';
 import {decryptPacket, encryptPacket, isEncryptedPacket} from '../../shared/crypto.js';
@@ -36,8 +36,74 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [copied, setCopied] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
   const [foldWidth, setFoldWidth] = useState(260);
+  const [previewNote, setPreviewNote] = useState(null);
+  const [previewPos, setPreviewPos] = useState(null);
   const foldWrapRef = useRef(null);
   const pendingShareRef = useRef(null);
+  const notesPanelRef = useRef(null);
+  const popoverRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const el = popoverRef.current;
+    if (!el || !previewPos || previewPos.placement !== 'side') return;
+    const h = el.getBoundingClientRect().height;
+    const maxTop = Math.max(16, window.innerHeight - h - 16);
+    if (previewPos.top > maxTop) {
+      setPreviewPos(prev => prev && prev.top > maxTop ? {...prev, top: maxTop} : prev);
+    }
+  }, [previewNote, previewPos]);
+
+  useEffect(() => {
+    const clear = () => { setPreviewNote(null); setPreviewPos(null); };
+    const dlg = notesPanelRef.current?.closest('dialog');
+    dlg?.addEventListener('scroll', clear, {passive: true});
+    dlg?.addEventListener('close', clear);
+    window.addEventListener('resize', clear);
+    return () => {
+      dlg?.removeEventListener('scroll', clear);
+      dlg?.removeEventListener('close', clear);
+      window.removeEventListener('resize', clear);
+    };
+  }, []);
+
+  function showNotePreview(note, el) {
+    if (!note || !el) return;
+    const rect = el.getBoundingClientRect();
+    const dlgRect = el.closest('dialog')?.getBoundingClientRect() || rect;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cardW = Math.min(320, vw - 24);
+    const gap = 14;
+    const estH = 220;
+    let left;
+    let top;
+    let placement;
+    if (vw - dlgRect.right >= cardW + gap + 12) {
+      left = dlgRect.right + gap;
+      top = Math.min(Math.max(16, rect.top - 8), vh - estH - 16);
+      placement = 'side';
+    } else if (dlgRect.left >= cardW + gap + 12) {
+      left = dlgRect.left - cardW - gap;
+      top = Math.min(Math.max(16, rect.top - 8), vh - estH - 16);
+      placement = 'side';
+    } else {
+      left = Math.min(Math.max(12, rect.left + (rect.width - cardW) / 2), vw - cardW - 12);
+      if (rect.top > estH + 24) {
+        top = Math.max(12, rect.top - gap);
+        placement = 'above';
+      } else {
+        top = Math.min(vh - 12, rect.bottom + gap);
+        placement = 'below';
+      }
+    }
+    setPreviewNote(note);
+    setPreviewPos({left, top, width: cardW, placement});
+  }
+
+  function hideNotePreview() {
+    setPreviewNote(null);
+    setPreviewPos(null);
+  }
 
   useEffect(() => {
     const el = foldWrapRef.current;
@@ -351,19 +417,26 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       </label>}
     </div> : <p className="muted share-hint">Anyone holding this link can open a copy of the book and selected notes.</p>}
 
-    {notes.length > 0 && <details className="share-notes-panel">
+    {notes.length > 0 && <details className="share-notes-panel" ref={notesPanelRef} onToggle={hideNotePreview}>
       <summary>
         Include margin notes ({selected.length}/{notes.length})
       </summary>
       <div className="share-notes-tools">
         <button type="button" className="textbtn" onClick={() => { setSelected(notes); resetResult(); }}>Select all</button>
         <button type="button" className="textbtn" onClick={() => { setSelected([]); resetResult(); }}>Clear</button>
+        <span className="share-notes-hint">Hover to preview</span>
       </div>
-      <div className="share-notes-scroll" role="group" aria-label="Margin notes to include">
+      <div className="share-notes-scroll" role="group" aria-label="Margin notes to include" onScroll={hideNotePreview}>
         {[...notes].sort((a, b) => (a.anchor.page - b.anchor.page) || ((a.anchor.paragraph ?? 0) - (b.anchor.paragraph ?? 0))).map(note => {
-          const preview = (note.body || '').trim();
+          const preview = (note.body || '').replace(/\s+/g, ' ').trim();
           const passage = (note.anchor?.line || '').replace(/\s+/g, ' ').trim();
-          return <label key={note.id} className="share-choice share-note-row">
+          const isActive = previewNote?.id === note.id;
+          return <label key={note.id}
+            className={`share-choice share-note-row${isActive ? ' is-previewing' : ''}`}
+            onMouseEnter={e => showNotePreview(note, e.currentTarget)}
+            onMouseLeave={hideNotePreview}
+            onFocus={e => showNotePreview(note, e.currentTarget.closest('.share-note-row') || e.currentTarget)}
+            onBlur={hideNotePreview}>
             <input type="checkbox" checked={selected.includes(note)} onChange={() => toggle(note)}/>
             <span className="share-note-meta">
               <b>{note.audio ? 'Voice' : 'Text'} note · Scene {note.anchor.page + 1}</b>
@@ -373,6 +446,20 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
           </label>;
         })}
       </div>
+      {previewNote && previewPos && (() => {
+        const body = (previewNote.body || '').trim();
+        const passage = (previewNote.anchor?.line || '').replace(/\s+/g, ' ').trim();
+        const clippedPassage = passage.length > 420 ? passage.slice(0, 420).trimEnd() + '…' : passage;
+        return <div ref={popoverRef} className={`share-note-popover is-${previewPos.placement}`} role="tooltip"
+          style={{left: previewPos.left, top: previewPos.top, width: previewPos.width}}>
+          <div className="share-note-popover-head">
+            <strong>{previewNote.audio ? 'Voice note' : 'Text note'}</strong>
+            <span>Scene {previewNote.anchor.page + 1}</span>
+          </div>
+          {passage && <blockquote className="share-note-popover-quote">“{clippedPassage}”</blockquote>}
+          <p className="share-note-popover-body">{body || (previewNote.audio ? 'Voice recording attached' : 'No message text')}</p>
+        </div>;
+      })()}
     </details>}
 
     {!link && <div className="share-actions">
