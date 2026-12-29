@@ -744,7 +744,7 @@ function openNote(k){
     <small>${safe(n.where||(sent?'Created on this device':n.replyTo?'In reply to your note':'Discovered'))}</small>
     ${n.anchor?`<details><summary>Pinned passage</summary><blockquote>${safe(n.anchor.line)}</blockquote></details>`:''}
     ${audioHtml(n)}${n.body?`<blockquote>${safe(n.body)}</blockquote>`:''}
-    ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div></div>`:''}
+    ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.body?btn('listennote',ico('sound',16)+'Listen','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div><div id="note-audio"></div></div>`:''}
     ${!n.replyTo?state.notes.map((reply,index)=>reply.replyTo===n.id?btn('view',safe(reply.box==='outgoing'?'Your reply':'Reply from '+reply.from),'outline full',index):'').join(''):''}
     ${original?`<details><summary>Original note</summary>${original.anchor?`<blockquote>${safe(original.anchor.line)}</blockquote>`:''}${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
     ${sent&&n.replyTo?(n.delivered?'<p>Reply delivered</p>':`<p>Your reply will return to the original reader’s account.</p>${btn('sendreply','Send reply','primary full',k)}`):''}
@@ -1160,6 +1160,7 @@ async function action(a,v,el){
       if(!n||busy)break;
       const target=$('#note-target-lang')?.value||'en-IN';
       const out=$('#note-translation');
+      const audioOut=$('#note-audio');
       const prev=el.innerHTML;
       el.disabled=true;el.textContent='Translating…';busy=true;
       try{
@@ -1172,7 +1173,44 @@ async function action(a,v,el){
           const res=await post('transcribe',blob,{'X-BM-Mode':'translate','X-BM-Target':target});
           text=res.transcript;
         }
-        if(out)out.innerHTML=`<blockquote class="translated-note">${safe(text)}</blockquote>`;
+        if(out){
+          out.dataset.text=text;
+          out.dataset.lang=target;
+          out.innerHTML=`<blockquote class="translated-note">${safe(text)}</blockquote>`;
+        }
+        if(audioOut)audioOut.innerHTML='';
+      }catch(err){warn(err.message);}
+      finally{busy=false;el.disabled=false;el.innerHTML=prev;}
+      break;
+    }
+    case 'listennote':{
+      if(!n||!n.body||busy)break;
+      const target=$('#note-target-lang')?.value||'en-IN';
+      const out=$('#note-translation');
+      const audioOut=$('#note-audio');
+      const cachedText=out?.dataset.lang===target&&out?.dataset.text?out.dataset.text:'';
+      const prev=el.innerHTML;
+      el.disabled=true;el.textContent='Loading audio…';busy=true;
+      try{
+        let res;
+        if(cachedText){
+          res=await post('speak',{text:cachedText.slice(0,2500),language:target});
+        }else if(target==='en-IN'){
+          res=await post('speak',{text:n.body.slice(0,2500),language:'en-IN'});
+        }else{
+          res=await post('translate-and-speak',{text:n.body.slice(0,2000),target});
+          if(out && res.translatedText){
+            out.dataset.text=res.translatedText;
+            out.dataset.lang=target;
+            out.innerHTML=`<blockquote class="translated-note">${safe(res.translatedText)}</blockquote>`;
+          }
+        }
+        if(typeof res?.audio!=='string'||!res.audio.startsWith('data:audio/')){
+          throw Error('No audio returned for this note.');
+        }
+        if(audioOut && audioOut.isConnected){
+          audioOut.innerHTML=`<audio controls autoplay preload="metadata" src="${safe(res.audio)}"></audio>`;
+        }
       }catch(err){warn(err.message);}
       finally{busy=false;el.disabled=false;el.innerHTML=prev;}
       break;
