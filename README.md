@@ -26,8 +26,8 @@ Lending a physical book is memorable because of the underlined sentences and not
 - **Local-first library** — Import **PDF, EPUB, DOCX, TXT, Markdown (`.md`), pasted text, or `.marginbook`** files up to **10 million characters**. The reader saves books, covers, progress, and streaks in your browser’s IndexedDB.
 - **Discover starter books** — Add *The Window Seat* (original short story with pre-generated narration) or Project Gutenberg editions of *Alice’s Adventures in Wonderland*, *Pride and Prejudice*, and *The Adventures of Sherlock Holmes* — available offline inside the portable bundle, with full Project Gutenberg licenses retained at the end.
 - **Passage-pinned capsules** — Highlight a sentence or tap a paragraph bookmark to seal a written note or **20-second voice recording**. Notes stay sealed until a friend finishes the matching scene. Direct passage-linked replies sync back to the sender’s account when signed in.
-- **Spoiler-free sharing** — Create **7-day one-click PostgreSQL links** (`#book=<uuid>`), **24-hour local/Docker Rust relay links**, Google Drive / Dropbox share links, or portable `.marginbook` downloads (up to 30 MB).
-- **Calm reading experience** — **Newsreader** + **Plus Jakarta Sans** typography, app-wide dark and light mode, adjustable text size and margins, **synced sentence line tracking** during audio narration (or `ArrowUp`/`ArrowDown`), reading streaks with 7-day history, auto-saved notes & drafts, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Enter`, `Cmd/Ctrl+K`), and a quick-search command palette.
+- **Spoiler-free sharing** — Create **7-day one-click PostgreSQL links** (gzip-compressed **AES-256-GCM** `#book=<uuid>&key=<key>`), **email-targeted Notifications** to signed-in Borrowed Margins users (with `"User not in Borrowed Margins"` check and self-share block), **24-hour local/Docker Rust relay links**, Google Drive / Dropbox share links, or portable `.marginbook` downloads (up to 30 MB).
+- **Calm reading experience** — **Figtree** + **Newsreader** typography, app-wide dark and light mode, adjustable text size and margins, **synced sentence & word-by-word tracking** during audio narration (or `ArrowUp`/`ArrowDown`), compact floating audio pill, Focus Reading Mode (`F`), **PostgreSQL-synced reading streaks** with 7-day history, auto-saved notes & drafts, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Enter`, `F`, `Cmd/Ctrl+K`), and a quick-search command palette.
 
 ---
 
@@ -50,14 +50,14 @@ Supports **English (`en-IN`), Tamil (`ta-IN`), Hindi (`hi-IN`), Telugu (`te-IN`)
 | Model | Endpoint | Role in the app |
 | --- | --- | --- |
 | **Saaras v4** | `POST /api/transcribe`, `POST /api/align-words` | Transcribes code-mixed voice capsules, powers **Dictate** inside *Leave a note* and voice Q&A, translates spoken notes, and returns `timestamp_granularity="word"` timestamps for exact word-by-word narration highlighting. |
-| **Mayura v1** | `POST /api/translate` | Parallel paragraph translation across 11 Indian languages with 24 h server cache, persistent IndexedDB cache, and `page +1/+2` prefetch. |
-| **Bulbul v3** | `POST /api/speak` | Narrates paragraph-by-paragraph with lookahead prefetch as cached **24 kHz MP3** audio (1 h TTL), **10 voices**, **Storyteller / Calm / Dramatic** `temperature` + `pace` presets, ellipsis-preserving cleanup, and an interactive landing-page sample player. |
-| **Story Q&A & Recap** | `POST /api/ask`, `POST /api/recap` | **Ask the book** companion (typed or voice-dictated, spoken answers) and **Catch me up** 2–3 sentence recaps. The reader sends the excerpt read so far; the server cannot independently verify progress in a local book. Cached 24 h. |
-| **Sarvam 105B** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
-| **Language ID** | `POST /api/detect-language` | Detects a book’s language and script on request from Book language in its shelf options (`/text-lid`, cached 24 h) so **Listen** and **Translate** pick accurate defaults. |
+| **Sarvam Translate v1** | `POST /api/translate` | Parallel literary translation across 11 Indian languages with auto script detection (plus **Mayura v1** fallback for `code-mixed`), 24 h server cache, persistent IndexedDB cache, and `page +1/+2` prefetch. |
+| **Bulbul v4 Flash** | `POST /api/speak`, `POST /api/translate-and-speak` | Narrates scenes and opened notes (**Listen** button in Note modal) as cached **48 kHz studio MP3** audio (1 h TTL), **12 curated audiobook/storytelling voices** (backward-compatible with legacy v3 speaker names), **Storyteller / Calm / Dramatic** `temperature` + `pace` presets, ellipsis-preserving cleanup, and an interactive landing-page sample player. |
+| **Story Q&A & Recap** | `POST /api/ask`, `POST /api/recap` | **Ask the book** companion (typed or voice-dictated, spoken answers) and **Catch me up** 2–3 sentence recaps (`sarvam-105b`, `reasoning_effort: "high"`). The reader sends the excerpt read so far; the server cannot independently verify progress in a local book. Cached 24 h. |
+| **Sarvam 105B (High)** | `POST /api/explain`, `POST /api/theme` | Explains highlighted passages in the selected language (`reasoning_effort: "high"`, spoiler-free, cached 24 h), and matches notes or finished scenes to 6 story themes with strict JSON schema and verbatim quote verification. |
+| **Language ID** | `POST /api/detect-language` | Detects a book’s language and script on request from **Book language** in its shelf options (`/text-lid`, cached 24 h) so **Listen** and **Translate** pick accurate defaults. |
 | **Transliteration** | `POST /api/transliterate` | Converts Indian-script scenes into phonetic Roman script (`Native` / `Roman` toggle, per-paragraph alignment, cached 24 h) while keeping native audio narration. |
 | **Voice Cloning (Beta)** | `POST /api/voices/*` | Creates, lists, deletes, and narrates with saved custom voice profiles (`/voices/*`, 16 kHz MP3, cached 1 h) directly inside the reader's narrator menu. |
-| **Sarvam Vision OCR** | `POST /api/ocr/*` | Imports photographed pages (PNG/JPEG/WebP) and scanned PDFs (up to 4 MB, printed or handwritten) as readable Markdown books via `/doc-ai/v1`. |
+| **Sarvam Vision v1** | `POST /api/ocr/*` | Imports photographed pages (PNG/JPEG/WebP) and scanned PDFs (up to 4 MB, printed or handwritten) as readable Markdown books via `/doc-ai/v1` (`model: "sarvam-vision-v1"`). |
 
 All Sarvam requests run through the backend (`SARVAM_API_KEY` is never exposed to the browser) with same-origin CSRF checks (`Origin` + `X-BM-Request: 1`). Rate limits use Redis when available, PostgreSQL when Redis is unavailable, and a per-process memory fallback when neither distributed store is available. The PostgreSQL fallback uses fixed windows.
 
@@ -104,8 +104,8 @@ Configure variables in `.env` (local/Docker) or your hosting provider (Vercel). 
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `SARVAM_API_KEY` | Optional | Enables Saaras v4, Mayura v1, Bulbul v3, and Sarvam 105B routes. |
-| `DATABASE_URL` | Optional | PostgreSQL connection string for account backups (`bm_library`), synced capsules (`bm_capsules`), 7-day share links (`bm_shares`), and distributed fixed-window limits (`bm_rate_limits`) when Redis is unavailable. |
+| `SARVAM_API_KEY` | Optional | Enables Saaras v4, Sarvam Translate v1 / Mayura v1, Bulbul v4 Flash, Sarvam 105B (High), and Sarvam Vision v1 routes. |
+| `DATABASE_URL` | Optional | PostgreSQL connection string for account backups (`bm_library`), synced capsules (`bm_capsules`), reading streaks/progress/profile (`bm_reader_state`), 7-day share links & email Notifications (`bm_shares`), and distributed fixed-window limits (`bm_rate_limits`) when Redis is unavailable. |
 | `REDIS_URL` | Optional | Shared Redis cache and atomic Lua sliding-window limits. Cache data falls back to a bounded in-memory store (500 entries / 16 MB); rate limits fall back to PostgreSQL, then per-process memory. |
 | `BM_GOOGLE_CLIENT_ID` | Optional | Google OAuth Web client ID (`drive.file`, `openid`, `email`, `profile`). |
 | `BM_GOOGLE_API_KEY` / `BM_GOOGLE_APP_ID` | Optional | Required only for legacy Google Drive Picker imports. |
@@ -124,8 +124,9 @@ Check live backend readiness at `GET /api/health`. The response distinguishes th
 - **Passage recovery** — New notes store quote/context fingerprints alongside exact positions. An imported note can follow a uniquely matching passage after normalization or scene movement. Repeated or missing matches remain unresolved so the app cannot attach a private note to the wrong text.
 - **Privacy boundary** — “Sealed” controls when the reader displays a note. Capsule packets, account backups, recordings, and share packets are stored as plaintext by their respective storage providers. Share only with people you trust; see [the technical audit](TECHNICAL_AUDIT.md) for precise guarantees.
 - **Session persistence**: Short-lived Google/Dropbox OAuth tokens persist in `localStorage` (`bm-oauth-sessions`) across reloads and sync across tabs until expiry or explicit sign-out (`401` responses disconnect immediately).
-- **Reader sync** — With Google Drive or Dropbox file access, the app uses `borrowed-margins-state.json` to sync progress, streaks, favorites, profile bio, and reader preferences across devices. The format remains `bm-state-1` and now carries a `syncVersion`; the client fetches, merges, and retries on detected conflicts. Dropbox uses an atomic revision check. Google Drive rechecks its revision before upload, but concurrent writes can still race. Book backups and share links contain the readable copy. See the [privacy notice](public/privacy.html) for storage details.
-- **Encryption status** — `shared/crypto.js` provides tested AES-256-GCM packet encryption helpers. The current share and export UI still writes plaintext `bm1` and `bm-book-1` packets; encryption is not active for user shares or account backups.
+- **Email-targeted Notifications & capsule sync** — Sharing a book to a **Specific person** checks `bm_users` (returning `"User not in Borrowed Margins"` if unknown and blocking self-shares) and delivers the book straight to the recipient’s navbar **Notifications** bell. Capsule sync uses **cursor pagination** (>200 sent notes) and a **durable offline delete queue** (`pendingCapsuleDeletes`) so removed notes never reappear after reload or reconnect.
+- **Reader state sync (PostgreSQL first)** — When PostgreSQL is enabled, reading streaks, book progress, favorites, profile bio, and reader preferences sync directly to **`bm_reader_state`** via `/api/library?readerState=1` with **atomic version CAS** (`409` → fetch-merge-retry via `runReaderStateSync`), working for both Google and Dropbox without requiring Drive scope. On static/Drive-only deployments, it falls back to `borrowed-margins-state.json` on Drive/Dropbox.
+- **Encryption status** — One-click share links use **gzip-compressed AES-256-GCM** (`shared/crypto.js`, `bm-enc-1`, `cmp: "gzip"`), fitting large novels like 5,300+ scene EPUBs under Vercel’s `4.5 MB` body limit. **“Anyone with link”** keeps the `#key=` fragment strictly client-side (zero-knowledge). Email-targeted notification shares store the key with the recipient-scoped notification row so the recipient can decrypt from their Bell inbox. Downloaded `.margin` / `.marginbook` files, account backups, and capsule packets remain plaintext JSON.
 
 ---
 
@@ -136,6 +137,7 @@ Check live backend readiness at `GET /api/health`. The response distinguishes th
 | `Cmd+K` / `Ctrl+K` | Global | Open quick-search command palette (books, Discover, theme, profile, tools) |
 | `ArrowLeft` / `ArrowRight` | Reader / Capsules / Walkthrough | Turn scenes, switch capsule tabs, or step walkthrough |
 | `ArrowUp` / `ArrowDown` | Reader | Step sentence-by-sentence line tracking (`Esc` clears) |
+| `F` | Reader | Toggle Focus Reading Mode (`F` or `Esc` exits) |
 | `Enter` | Reader / Shelf / Capsules / Dialogs | Add note to selection or advance scene / open first item / confirm primary button |
 
 ---
@@ -170,7 +172,7 @@ npm run build:preview    # verifies both portable bundle and Vercel site/ output
 BM_TEST_DATABASE_URL='postgres://...@127.0.0.1:5432/bm_audit_test' node --test test/database-access.test.js
 ```
 
-> **Note**: Unit tests exercise domain codecs, encryption helpers, sync conflict handling, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. Three PostgreSQL integration tests run only with an explicitly supplied **local** `bm_audit_test` database. Browser recording and signed-in cross-device sharing still need manual checks. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and limits.
+> **Note**: Unit tests (**56 passed**) exercise domain codecs, gzip AES-256-GCM encryption, sync conflict handling, Markdown sanitization, rate limiting, CSRF/CSP parity, OAuth helpers, and mocked Sarvam adapters. Six PostgreSQL integration tests (`test/database-access.test.js`) run against a disposable local `bm_audit_test` database (recipient authorization, share expiry, rate limits, 201-capsule cursor pagination, share notifications, and `bm_reader_state` atomic CAS). Four Rust relay tests pass via `cargo test --locked`. See [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md) for measured results and limits.
 
 ### Licenses & Credits
 
