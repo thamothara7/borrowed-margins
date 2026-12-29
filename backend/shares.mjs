@@ -1,16 +1,33 @@
 import {randomUUID} from 'node:crypto';
 import {bookPacket, maxBookPacket, readBookPacket} from '../shared/exchange.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
-import {cacheGet, cacheSet} from './cache.mjs';
-import {getShareRecord, isDatabaseConfigured, recordShareMetadata} from './db.mjs';
+import {cacheDel, cacheGet, cacheGetJson, cacheSet} from './cache.mjs';
+import {
+  dismissShareNotification, findUserByEmail, getShareRecord,
+  isDatabaseConfigured, listShareNotifications, recordShareMetadata, upsertUser
+} from './db.mjs';
 import {verifyProviderAccount} from './library.mjs';
 import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
 import {isSameOriginRequest} from './http.mjs';
 
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const keyPattern = /^[A-Za-z0-9_-]{43}$/;
 const SHARE_TTL_SECONDS = 7 * 86400; // 7 days for database shares
 const maxDbShareBytes = 4_000_000;
+const NOTIF_CACHE_TTL = 20;
 const shareCacheKey = id => `share:v2:${id}`;
+const notifCacheKey = (provider, owner) => `notif:v1:${provider}:${owner}`;
+
+function decodeHeaderText(raw, maxLen) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const text = decodeURIComponent(raw).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+    return text ? text.slice(0, maxLen) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function shareCacheSeconds(expiresAt, now = Date.now()) {
   if (expiresAt === null || expiresAt === undefined) return 3600;
@@ -91,11 +108,48 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
     }
 
     let senderOwner = null;
+    let senderAccount = null;
     const provider = request.headers.get('X-BM-Provider');
     const auth = request.headers.get('Authorization');
     if (['google', 'dropbox'].includes(provider) && /^Bearer [^\s]+$/.test(auth || '')) {
-      const account = await verifyProviderAccount(provider, auth, transport).catch(() => null);
-      if (account) senderOwner = account.owner;
+      senderAccount = await verifyProviderAccount(provider, auth, transport).catch(() => null);
+      if (senderAccount) {
+        senderOwner = senderAccount.owner;
+        await upsertUser(senderAccount).catch(() => {});
+      }
+    }
+
+    const rawRecipient = (request.headers.get('X-BM-Recipient-Email') || '').trim().toLowerCase();
+    let recipientRecord = null;
+    let shareKey = null;
+    let bookTitle = null;
+    let noteCount = 0;
+    let senderName = null;
+    if (rawRecipient) {
+      if (rawRecipient.length > 254 || !emailPattern.test(rawRecipient)) {
+        return Response.json({error: 'Enter a valid recipient email.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+      }
+      if (!senderAccount) {
+        return Response.json({error: 'Sign in with Google or Dropbox to send a book to another reader’s notifications.'}, {status: 401, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+      }
+      recipientRecord = await findUserByEmail(rawRecipient);
+      if (!recipientRecord) {
+        return Response.json(
+          {error: 'User not in Borrowed Margins.', code: 'USER_NOT_FOUND'},
+          {status: 404, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
+        );
+      }
+      const rawKey = (request.headers.get('X-BM-Share-Key') || '').trim();
+      if (isEncrypted && rawKey) {
+        if (!keyPattern.test(rawKey)) {
+          return Response.json({error: 'Invalid share key.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+        }
+        shareKey = rawKey;
+      }
+      bookTitle = decodeHeaderText(request.headers.get('X-BM-Book-Title'), 120) || (parsed?.book.title || null);
+      const rawCount = Number(request.headers.get('X-BM-Note-Count'));
+      noteCount = Number.isInteger(rawCount) && rawCount >= 0 ? Math.min(rawCount, 1000) : (parsed?.notes?.length || 0);
+      senderName = senderAccount.name || decodeHeaderText(request.headers.get('X-BM-Sender-Name'), 80) || null;
     }
 
     const shareId = randomUUID();
@@ -104,20 +158,79 @@ export async function sharesRequest(request, {transport = fetch, clientIp} = {})
       shareId,
       provider: isEncrypted ? (provider || 'encrypted-link') : (shareMeta?.provider || provider || 'link'),
       senderOwner,
-      senderId: isEncrypted ? null : (shareMeta?.from || null),
-      receiverId: isEncrypted ? null : (shareMeta?.to || null),
+      senderId: recipientRecord ? (senderAccount.email || senderAccount.owner || null) : (isEncrypted ? null : (shareMeta?.from || null)),
+      senderName,
+      receiverId: recipientRecord ? rawRecipient : (isEncrypted ? null : (shareMeta?.to || null)),
+      recipientProvider: recipientRecord?.provider || null,
+      recipientOwner: recipientRecord?.owner || null,
       bookId: isEncrypted ? 'encrypted' : parsed.book.id,
       title: isEncrypted ? 'Encrypted book share' : parsed.book.title,
+      bookTitle,
+      noteCount,
+      shareKey,
       packet: canonical,
       expiresAt
     });
     await cacheSet(shareCacheKey(shareId), canonical, Math.min(3600, SHARE_TTL_SECONDS));
+    if (recipientRecord) {
+      await cacheDel(notifCacheKey(recipientRecord.provider, recipientRecord.owner));
+    }
 
     const origin = url.origin;
     return Response.json(
-      {id: shareId, url: `${origin}/#book=${shareId}`, encrypted: isEncrypted, expiresAt},
+      {
+        id: shareId,
+        url: `${origin}/#book=${shareId}`,
+        encrypted: isEncrypted,
+        ...(recipientRecord ? {deliveredTo: rawRecipient, recipientName: recipientRecord.displayName || ''} : {}),
+        expiresAt
+      },
       {status: 201, headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}}
     );
+  }
+
+  if (request.method === 'DELETE') {
+    const notificationId = url.searchParams.get('notificationId') || '';
+    if (!uuidPattern.test(notificationId)) return json({error: 'Invalid notification ID.'}, 400);
+    if (!isDatabaseConfigured()) return json({error: 'Notifications are unavailable on this server.'}, 503);
+    const provider = request.headers.get('X-BM-Provider');
+    const auth = request.headers.get('Authorization');
+    if (!['google', 'dropbox'].includes(provider) || !/^Bearer [^\s]+$/.test(auth || '')) {
+      return json({error: 'Sign in to manage notifications.'}, 401);
+    }
+    const account = await verifyProviderAccount(provider, auth, transport).catch(() => null);
+    if (!account) return json({error: 'Reconnect to manage notifications.'}, 401);
+    const rate = await checkRateLimit('library-delete', `${provider}:${account.owner}`);
+    if (!rate.allowed) return rateLimitResponse(rate);
+    const dismissed = await dismissShareNotification({
+      provider: account.provider, owner: account.owner, email: account.email || '', shareId: notificationId
+    });
+    await cacheDel(notifCacheKey(account.provider, account.owner));
+    return Response.json({dismissed, id: notificationId}, {headers: {'Cache-Control': 'no-store', ...rateLimitHeaders(rate)}});
+  }
+
+  if (request.method === 'GET' && url.searchParams.get('notifications') === '1') {
+    if (!isDatabaseConfigured()) return json({notifications: []});
+    const provider = request.headers.get('X-BM-Provider');
+    const auth = request.headers.get('Authorization');
+    if (!['google', 'dropbox'].includes(provider) || !/^Bearer [^\s]+$/.test(auth || '')) {
+      return json({error: 'Sign in to view notifications.'}, 401);
+    }
+    const account = await verifyProviderAccount(provider, auth, transport).catch(() => null);
+    if (!account) return json({error: 'Reconnect to view notifications.'}, 401);
+    const rate = await checkRateLimit('library-read', `${provider}:${account.owner}`);
+    if (!rate.allowed) return rateLimitResponse(rate);
+    await upsertUser(account).catch(() => {});
+    const cacheKey = notifCacheKey(account.provider, account.owner);
+    const cached = await cacheGetJson(cacheKey);
+    if (Array.isArray(cached)) {
+      return Response.json({notifications: cached}, {headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rateLimitHeaders(rate)}});
+    }
+    const notifications = await listShareNotifications({
+      provider: account.provider, owner: account.owner, email: account.email || ''
+    });
+    await cacheSet(cacheKey, notifications, NOTIF_CACHE_TTL);
+    return Response.json({notifications}, {headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rateLimitHeaders(rate)}});
   }
 
   if (request.method === 'GET') {

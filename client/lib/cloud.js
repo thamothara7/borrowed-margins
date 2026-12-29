@@ -187,6 +187,34 @@ export async function saveCloudCapsule(provider,{id,packet,recipientEmail,box,wh
   return response.json();
 }
 
+export async function listShareNotifications(provider){
+  const response=await fetch('/api/shares?notifications=1',{
+    method:'GET',
+    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok){
+    if(response.status===401)disconnect(provider);
+    const body=await response.json().catch(()=>null);
+    throw Error(body?.error||'Could not load notifications.');
+  }
+  const data=await response.json().catch(()=>({}));
+  return Array.isArray(data.notifications)?data.notifications:[];
+}
+
+export async function dismissShareNotification(provider,id){
+  const response=await fetch('/api/shares?notificationId='+encodeURIComponent(id),{
+    method:'DELETE',
+    headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok && response.status!==404){
+    if(response.status===401)disconnect(provider);
+    const body=await response.json().catch(()=>null);
+    throw Error(body?.error||'Could not dismiss notification.');
+  }
+}
+
 export async function deleteCloudCapsule(provider,id){
   const response=await fetch('/api/capsules?id='+encodeURIComponent(id),{
     method:'DELETE',

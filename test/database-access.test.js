@@ -126,3 +126,44 @@ test('listCapsulesForAccount cursor-paginates 201 sent capsules without duplicat
     await closeDatabase();
   }
 });
+
+test('share notifications check recipient account, list only for recipient, and dismiss securely', {skip: !localTestDatabase}, async () => {
+  process.env.DATABASE_URL = url;
+  const {upsertUser, findUserByEmail, recordShareMetadata, listShareNotifications, dismissShareNotification, getPool, closeDatabase} = await import('../backend/db.mjs');
+  const shareId = randomUUID();
+  const sender = {provider: 'google', owner: `notif-sender-${shareId}`, email: `sender-${shareId}@example.test`, name: 'Sender Name'};
+  const recipient = {provider: 'google', owner: `notif-rcpt-${shareId}`, email: `rcpt-${shareId}@example.test`, name: 'Recipient Name'};
+  const stranger = {provider: 'google', owner: `notif-stranger-${shareId}`, email: `stranger-${shareId}@example.test`, name: 'Stranger'};
+  try {
+    assert.equal(await findUserByEmail(`missing-${shareId}@example.test`), null);
+    await upsertUser(sender);
+    await upsertUser(recipient);
+    const found = await findUserByEmail(recipient.email.toUpperCase());
+    assert.equal(found.owner, recipient.owner);
+
+    await recordShareMetadata({
+      shareId, provider: 'google',
+      senderOwner: sender.owner, senderId: sender.email, senderName: sender.name,
+      receiverId: recipient.email, recipientProvider: recipient.provider, recipientOwner: recipient.owner,
+      bookId: 'encrypted', title: 'Encrypted book share', bookTitle: 'Shared Novel',
+      noteCount: 2, shareKey: 'A'.repeat(43), packet: '{}',
+      expiresAt: new Date(Date.now() + 86400 * 1000).toISOString()
+    });
+
+    const rcptList = await listShareNotifications(recipient);
+    assert.equal(rcptList.length, 1);
+    assert.equal(rcptList[0].title, 'Shared Novel');
+    assert.equal(rcptList[0].noteCount, 2);
+    assert.equal(rcptList[0].shareKey, 'A'.repeat(43));
+    assert.equal((await listShareNotifications(sender)).length, 0);
+    assert.equal((await listShareNotifications(stranger)).length, 0);
+
+    assert.equal(await dismissShareNotification({...stranger, shareId}), false);
+    assert.equal(await dismissShareNotification({...recipient, shareId}), true);
+    assert.equal((await listShareNotifications(recipient)).length, 0);
+  } finally {
+    await getPool().query('DELETE FROM bm_shares WHERE share_id = $1', [shareId]);
+    await getPool().query('DELETE FROM bm_users WHERE owner = ANY($1)', [[sender.owner, recipient.owner, stranger.owner]]);
+    await closeDatabase();
+  }
+});

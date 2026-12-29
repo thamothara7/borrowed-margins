@@ -29,6 +29,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const [receiverId, setReceiverId] = useState('');
   const [sendEmail, setSendEmail] = useState(true);
   const [link, setLink] = useState('');
+  const [deliveredTo, setDeliveredTo] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -68,6 +69,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
 
   function resetResult() {
     setLink('');
+    setDeliveredTo('');
     setExternalUrl('');
     setCopied(false);
     setError('');
@@ -193,24 +195,39 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
   const maxShareLinkBytes = 4_000_000;
 
   async function uploadShareLink(raw) {
+    const authSession = getAccount('google') || getAccount('dropbox');
+    const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
+    const targetEmail = mode === 'person' ? receiverId.trim().toLowerCase() : '';
+    if (targetEmail && (!authSession?.token || !provider)) {
+      throw Error('Sign in with Google or Dropbox to send a book to another reader’s notifications, or switch to “Anyone with link”.');
+    }
+
     let body = raw;
     let keySuffix = '';
+    let rawKey = '';
     if (encryptLink) {
       const encrypted = await encryptPacket(raw);
       body = encrypted.envelope;
+      rawKey = encrypted.key;
       keySuffix = '&key=' + encodeURIComponent(encrypted.key);
     }
     if (new TextEncoder().encode(body).byteLength > maxShareLinkBytes) {
       throw Error('This book is too large for a one-click share link (over 4 MB even compressed). Use “Download .marginbook file” below instead.');
     }
-    const authSession = getAccount('google') || getAccount('dropbox');
-    const provider = getAccount('google') ? 'google' : (getAccount('dropbox') ? 'dropbox' : '');
+    const senderLabel = (user?.name && user.name !== 'Google reader' ? user.name : customSender || senderName || '').trim();
     const response = await fetch('/api/shares', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-BM-Request': '1',
-        ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {})
+        ...(authSession?.token && provider ? {Authorization: 'Bearer ' + authSession.token, 'X-BM-Provider': provider} : {}),
+        ...(targetEmail ? {
+          'X-BM-Recipient-Email': targetEmail,
+          'X-BM-Book-Title': encodeURIComponent(cleanTitle),
+          'X-BM-Note-Count': String(selected.length),
+          ...(senderLabel ? {'X-BM-Sender-Name': encodeURIComponent(senderLabel)} : {}),
+          ...(rawKey ? {'X-BM-Share-Key': rawKey} : {})
+        } : {})
       },
       body,
       signal: AbortSignal.timeout(25000)
@@ -219,8 +236,11 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       throw Error('This book is too large for a one-click share link (over 4 MB). Use “Download .marginbook file” below instead.');
     }
     const data = await response.json().catch(() => ({}));
+    if (response.status === 404 && data.code === 'USER_NOT_FOUND') {
+      throw Error('User not in Borrowed Margins. Switch to “Anyone with link” or download the .marginbook file to share.');
+    }
     if (!response.ok) throw Error(data.error || 'Could not create a link.');
-    return {link: data.url + keySuffix, externalUrl: ''};
+    return {link: data.url + keySuffix, externalUrl: '', deliveredTo: data.deliveredTo || ''};
   }
 
   async function shareRelay(asLink) {
@@ -235,6 +255,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
       setBusy('relay');
       const result = await uploadShareLink(raw);
       setLink(result.link);
+      setDeliveredTo(result.deliveredTo || '');
       setExternalUrl(result.externalUrl);
       setCopied(false);
     } catch (e) {
@@ -265,6 +286,7 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
     if (!ready) return;
     pendingShareRef.current = null;
     setLink(ready.link);
+    setDeliveredTo(ready.deliveredTo || '');
     setExternalUrl(ready.externalUrl || '');
     setCopied(false);
   }
@@ -408,9 +430,10 @@ export function ShareBook({book, notes, origin, senderName, onDownload, onSigned
 
     {link && <div className="share-result-card">
       <div className="between">
-        <strong>Link ready</strong>
-        <Badge variant="ok">{mode === 'person' && receiverId.trim() ? `For ${receiverId.trim()}` : 'Anyone with link'}</Badge>
+        <strong>{deliveredTo ? 'Sent to Notifications' : 'Link ready'}</strong>
+        <Badge variant="ok">{deliveredTo ? deliveredTo : (mode === 'person' && receiverId.trim() ? `For ${receiverId.trim()}` : 'Anyone with link')}</Badge>
       </div>
+      {deliveredTo && <small className="muted">This book now appears in their Borrowed Margins Notifications bell. You can also copy the link below.</small>}
       <input id="book-link" readOnly value={link} onFocus={event => event.target.select()}/>
       <div className="share-result-actions">
         <button type="button" className="primary fill" onClick={async () => {

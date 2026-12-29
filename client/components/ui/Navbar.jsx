@@ -10,7 +10,7 @@ function NavIcon({name, size = 18}) {
   </svg>;
 }
 
-export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account = null, streakDays = 0, night = false}) {
+export function Navbar({screen, waitingCount = 0, cloudEnabled = false, librarySync = false, notificationCount = 0, account = null, streakDays = 0, night = false}) {
   const friendlyName = account?.name && !['Google reader', 'Dropbox reader'].includes(account.name)
     ? account.name.split(' ')[0]
     : (account?.email ? account.email.split('@')[0] : account ? (account.provider === 'google' ? 'Google' : 'Dropbox') : 'Sign in');
@@ -52,6 +52,14 @@ export function Navbar({screen, waitingCount = 0, cloudEnabled = false, account 
           {streakDays ? <StreakIcon active size={14}/> : <NavIcon name="user" size={16}/>}
           {streakDays > 0 && <span className="bm-streak-count">{streakDays}</span>}
         </button>
+        {account && librarySync && (
+          <button type="button" data-a="notifications" className={`icon bm-nav-theme bm-notif-btn ${notificationCount > 0 ? 'has-unread' : ''}`}
+            aria-label={notificationCount > 0 ? `${notificationCount} shared book notifications` : 'Notifications'}
+            title={notificationCount > 0 ? `${notificationCount} new shared ${notificationCount === 1 ? 'book' : 'books'}` : 'Notifications'}>
+            <NavIcon name="bell" size={17}/>
+            {notificationCount > 0 && <span className="bm-notif-badge">{notificationCount > 9 ? '9+' : notificationCount}</span>}
+          </button>
+        )}
         <button type="button" data-a="theme" className="icon bm-nav-theme"
           aria-label={night ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-pressed={night}

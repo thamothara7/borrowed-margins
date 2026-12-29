@@ -1862,7 +1862,7 @@ function App(props) {
     {props.saveStatus === 'error' && !props.inMemory && <div className="alert" role="alert">Changes are unsaved. <button type="button" data-a="retrysave">Retry save</button></div>}
     {props.inMemory && <div className="alert">Temporary session only. Export your books and capsules before leaving.</div>}
     {props.screen === 'reader' ? <Reader key={props.book.id} {...props} waiting={waiting}/> : <>
-      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} account={props.account} streakDays={streak.current} night={Boolean(props.state.prefs.night)}/>
+      <Navbar screen={props.screen} waitingCount={waiting.length} cloudEnabled={props.cloudEnabled} librarySync={props.librarySync} notificationCount={props.notificationCount || 0} account={props.account} streakDays={streak.current} night={Boolean(props.state.prefs.night)}/>
       {props.screen === 'shelf' ? <Shelf {...props} waiting={waiting}/> : <CapsuleList {...props}/>}
       <Footer aiEnabled={props.aiEnabled}/>
     </>}

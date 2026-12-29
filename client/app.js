@@ -2,8 +2,8 @@ import {openLibrary} from './lib/library-store.js';
 import {deleteBookTranslationCache} from './lib/translation-cache.js';
 import {CloudPanel} from './components/CloudPanel.jsx';
 import {
-  activeUser, canSyncReaderState, cloudSupported, deleteCloudCapsule, disconnect, finishDropbox,
-  libraryEnabled, loadCloudReaderStateWithMeta, onAuthChange, parseShareHash,
+  activeUser, canSyncReaderState, cloudSupported, deleteCloudCapsule, disconnect, dismissShareNotification, finishDropbox,
+  libraryEnabled, listShareNotifications, loadCloudReaderStateWithMeta, onAuthChange, parseShareHash,
   runReaderStateSync, saveCloudCapsule, saveCloudReaderState, setRuntimeCloudDefaults, syncCapsules
 } from './lib/cloud.js';
 import {extractReaderSyncPayload, mergeReaderState, withNextSyncVersion} from '../shared/reader-sync.js';
@@ -132,6 +132,55 @@ function unqueueCapsuleDelete(id, box){
   state.pendingCapsuleDeletes=state.pendingCapsuleDeletes.filter(item=>!(item.id===id && item.box===box));
 }
 
+let shareNotifications=[];
+let loadingNotifications=false;
+async function pullShareNotifications({quiet=true}={}){
+  const user=activeUser();
+  if(!user||!libraryEnabled()||loadingNotifications)return;
+  loadingNotifications=true;
+  try{
+    shareNotifications=await listShareNotifications(user.provider);
+    render();
+  }catch(err){
+    if(!quiet)tell(err.message);
+  }finally{
+    loadingNotifications=false;
+  }
+}
+
+function relativeTime(iso){
+  const ms=Date.now()-Date.parse(iso||'');
+  if(!Number.isFinite(ms)||ms<60_000)return 'Just now';
+  if(ms<3_600_000)return `${Math.floor(ms/60_000)}m ago`;
+  if(ms<86_400_000)return `${Math.floor(ms/3_600_000)}h ago`;
+  return `${Math.floor(ms/86_400_000)}d ago`;
+}
+
+function openNotifications(){
+  const list=shareNotifications;
+  const rows=list.map(item=>{
+    const from=item.senderName?(item.senderEmail&&item.senderEmail!==item.senderName?`${item.senderName} (${item.senderEmail})`:item.senderName):(item.senderEmail||'A reader');
+    const noteLabel=item.noteCount?` · ${item.noteCount} ${item.noteCount===1?'note':'notes'}`:'';
+    return `<div class="notif-item">
+      <div class="notif-item-body">
+        <strong>${safe(item.title||'Shared book')}</strong>
+        <small>From ${safe(from)}${safe(noteLabel)} · ${safe(relativeTime(item.createdAt))}</small>
+      </div>
+      <div class="notif-actions">
+        ${btn('opennotif','Open book','primary',item.id)}
+        ${btn('dismissnotif',ico('close',16),'icon notif-dismiss',item.id)}
+      </div>
+    </div>`;
+  }).join('');
+  modal('Notifications',`<div class="notif-modal">
+    ${list.length?`<div class="notif-list">${rows}</div>`:'<p class="muted notif-empty">No shared books right now. When someone shares a book with your account email, it will appear here.</p>'}
+    <div class="end">
+      ${btn('refreshnotifs','Refresh','outline')}
+      ${btn('close','Done','textbtn')}
+    </div>
+  </div>`);
+}
+
 let syncingCapsules=false;
 async function pullCloudCapsules({quiet=false}={}){
   const user=activeUser();
@@ -241,12 +290,12 @@ async function init(){
   render();
   upgradeStarterBooks();
   window.addEventListener('online',()=>{
-    if(activeUser() && libraryEnabled())pullCloudCapsules({quiet:true});
+    if(activeUser() && libraryEnabled()){pullCloudCapsules({quiet:true});pullShareNotifications();}
   });
   onAuthChange(()=>{
     syncAccountName();
     render();
-    if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});
+    if(activeUser()&&libraryEnabled()){pullCloudCapsules({quiet:true});pullShareNotifications();}
     if(activeUser()&&canSyncReaderState(activeUser().provider))pullCloudReaderState();
   });
   try {
@@ -273,6 +322,7 @@ async function init(){
   if(activeUser() && libraryEnabled()){
     syncAccountName();
     pullCloudCapsules({quiet:true});
+    pullShareNotifications();
   }
   window.addEventListener('hashchange',openIncomingLink);
   let handledDropbox=null;
@@ -332,7 +382,7 @@ function render(){
   document.title=(reading?book.title:screen==='shelf'?'Bookshelf':'Capsules')+' · Borrowed Margins';
   renderView({
     state, screen, book, page, filter, inMemory, books:allBooks(),
-    authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), account:activeUser(),
+    authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), notificationCount:shareNotifications.length, account:activeUser(),
     saveStatus, lastSavedAt,
     onSelection:anchor=>compose(anchor),
     onToggleFavorite:(bookId,fav)=>{
@@ -1095,6 +1145,24 @@ async function action(a,v,el){
         await save();
       }
       startRead(target,0);
+      break;
+    }
+    case 'notifications':openNotifications();pullShareNotifications().then(()=>{if(dlg.open && $('.notif-modal'))openNotifications();});break;
+    case 'refreshnotifs':await pullShareNotifications({quiet:false});openNotifications();break;
+    case 'opennotif':{
+      const item=shareNotifications.find(x=>x.id===v);
+      if(!item)break;
+      const hash=item.shareKey?`#book=${encodeURIComponent(item.id)}&key=${encodeURIComponent(item.shareKey)}`:`#book=${encodeURIComponent(item.id)}`;
+      history.replaceState(null,'',location.pathname+location.search+hash);
+      openIncomingLink();
+      break;
+    }
+    case 'dismissnotif':{
+      const u=activeUser();
+      if(!u||!libraryEnabled())break;
+      shareNotifications=shareNotifications.filter(x=>x.id!==v);
+      render();openNotifications();
+      dismissShareNotification(u.provider,v).catch(()=>{});
       break;
     }
     case 'notes':filter=notes('waiting').length?'waiting':notes('open').length?'open':'outgoing';go('notes');if(activeUser()&&libraryEnabled())pullCloudCapsules({quiet:true});break;

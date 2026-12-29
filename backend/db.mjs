@@ -76,9 +76,20 @@ export async function ensureSchema() {
       );
 
       ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS packet text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS recipient_provider text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS recipient_owner text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS sender_name text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS book_title text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS note_count integer NOT NULL DEFAULT 0;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS share_key text;
+      ALTER TABLE bm_shares ADD COLUMN IF NOT EXISTS dismissed_at timestamptz;
 
       CREATE INDEX IF NOT EXISTS bm_shares_receiver_idx
         ON bm_shares (lower(receiver_id), created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS bm_shares_recipient_account_idx
+        ON bm_shares (recipient_provider, recipient_owner, created_at DESC)
+        WHERE dismissed_at IS NULL;
 
       CREATE TABLE IF NOT EXISTS bm_capsules (
         capsule_id uuid PRIMARY KEY,
@@ -202,14 +213,86 @@ export async function deleteLibraryBook(provider, owner, bookId) {
   return result.rowCount > 0;
 }
 
-export async function recordShareMetadata({shareId, provider, senderOwner = null, senderId = null, receiverId = null, bookId, title, packet = null, expiresAt = null}) {
+export async function findUserByEmail(email) {
+  const clean = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!clean) return null;
+  const db = await ensureSchema();
+  const {rows} = await db.query(`
+    SELECT provider, owner, email, display_name AS "displayName"
+    FROM bm_users
+    WHERE lower(email) = $1
+    ORDER BY last_seen_at DESC
+    LIMIT 1
+  `, [clean]);
+  return rows[0] || null;
+}
+
+export async function recordShareMetadata({
+  shareId, provider, senderOwner = null, senderId = null, senderName = null,
+  receiverId = null, recipientProvider = null, recipientOwner = null,
+  bookId, title, bookTitle = null, noteCount = 0, shareKey = null,
+  packet = null, expiresAt = null
+}) {
   if (!isDatabaseConfigured()) return;
   const db = await ensureSchema();
   await db.query(`
-    INSERT INTO bm_shares (share_id, provider, sender_owner, sender_id, receiver_id, book_id, title, packet, expires_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    INSERT INTO bm_shares (
+      share_id, provider, sender_owner, sender_id, sender_name,
+      receiver_id, recipient_provider, recipient_owner,
+      book_id, title, book_title, note_count, share_key, packet, expires_at
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
     ON CONFLICT (share_id) DO NOTHING
-  `, [shareId, provider, senderOwner, senderId, receiverId, bookId, title, packet, expiresAt]);
+  `, [
+    shareId, provider, senderOwner, senderId, senderName,
+    receiverId ? receiverId.toLowerCase() : null, recipientProvider, recipientOwner,
+    bookId, title, bookTitle, Math.max(0, Math.floor(Number(noteCount) || 0)), shareKey, packet, expiresAt
+  ]);
+}
+
+export async function listShareNotifications({provider, owner, email = ''}) {
+  if (!isDatabaseConfigured()) return [];
+  const cleanEmail = email ? email.trim().toLowerCase() : '';
+  const db = await ensureSchema();
+  const {rows} = await db.query(`
+    SELECT share_id AS id,
+           COALESCE(book_title, title) AS title,
+           sender_id AS "senderEmail",
+           sender_name AS "senderName",
+           note_count AS "noteCount",
+           share_key AS "shareKey",
+           created_at AS "createdAt",
+           expires_at AS "expiresAt"
+    FROM bm_shares
+    WHERE dismissed_at IS NULL
+      AND (expires_at IS NULL OR expires_at > now())
+      AND (
+        (recipient_provider = $1 AND recipient_owner = $2)
+        OR ($3 <> '' AND lower(receiver_id) = $3)
+      )
+      AND NOT (sender_owner IS NOT NULL AND sender_owner = $2)
+    ORDER BY created_at DESC
+    LIMIT 50
+  `, [provider, owner, cleanEmail]);
+  return rows;
+}
+
+export async function dismissShareNotification({provider, owner, email = '', shareId}) {
+  if (!isDatabaseConfigured()) return false;
+  const cleanEmail = email ? email.trim().toLowerCase() : '';
+  const db = await ensureSchema();
+  const result = await db.query(`
+    UPDATE bm_shares
+    SET dismissed_at = now()
+    WHERE share_id = $1
+      AND dismissed_at IS NULL
+      AND (
+        (recipient_provider = $2 AND recipient_owner = $3)
+        OR ($4 <> '' AND lower(receiver_id) = $4)
+      )
+    RETURNING share_id
+  `, [shareId, provider, owner, cleanEmail]);
+  return result.rowCount > 0;
 }
 
 export async function getShareRecord(shareId) {

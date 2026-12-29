@@ -982,6 +982,24 @@ button.reading-record:hover{border-color:var(--green)}
 .capsule-page .muted{font-size:.85rem}
 @media(max-width:520px){.capsule-page{width:92%}.capsule-page .tab{padding-inline:4px;font-size:.82rem}.capsule-page .page-head .actions{width:auto}.capsule-page .empty{padding-block:30px}}
 
+.bm-notif-btn{position:relative}
+.bm-notif-btn.has-unread{color:var(--green)}
+.bm-notif-badge{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--green);color:var(--call);font-size:.66rem;font-weight:700;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.notif-modal{display:flex;flex-direction:column;gap:12px}
+.notif-list{display:flex;flex-direction:column;gap:8px;max-height:56dvh;overflow-y:auto}
+.notif-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.notif-item-body{min-width:0;display:flex;flex-direction:column;gap:2px}
+.notif-item-body strong{font-size:.96rem;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.notif-item-body small{margin:0;font-size:.82rem;color:var(--muted)}
+.notif-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.notif-actions .primary{min-height:36px;padding:0 13px;font-size:.84rem;border-radius:9px}
+.notif-dismiss{width:32px;height:32px;min-height:32px}
+.notif-empty{padding:18px 4px;text-align:center;line-height:1.5}
+@media(max-width:480px){
+  .notif-item{flex-direction:column;align-items:stretch;gap:10px}
+  .notif-actions{justify-content:space-between}
+  .notif-actions .primary{flex:1}
+}
 .bm-nav-actions :is(.bm-cmd-trigger,.bm-streak-pill,.bm-nav-theme,.bm-nav-account.is-signed-in){
   border:0;background:transparent;box-shadow:none;border-radius:999px;color:var(--muted);
 }
