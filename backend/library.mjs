@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
 import {bookPacket, countWords, readBookPacket} from '../shared/exchange.js';
+import {MAX_STATE_SYNC_BYTES, parseReaderSyncPayload} from '../shared/reader-sync.js';
 import {json, publicCloudConfig} from './cloud-config.mjs';
 import {cacheDel, cacheGet, cacheGetJson, cacheSet} from './cache.mjs';
 import {checkRateLimit, clientIpFromRequest, rateLimitHeaders, rateLimitResponse} from './rate-limit.mjs';
 import {
-  deleteLibraryBook, getLibraryBook, listLibraryBooks, saveLibraryBook, upsertUser
+  deleteLibraryBook, getLibraryBook, getReaderState, listLibraryBooks, saveLibraryBook, saveReaderState, upsertUser
 } from './db.mjs';
 
 export const maxBackupBytes = 4_000_000;
@@ -77,10 +78,51 @@ export async function libraryRequest(request, {transport = fetch, clientIp} = {}
     if (!userLimit.allowed) return rateLimitResponse(userLimit);
     const rlHeaders = rateLimitHeaders(userLimit);
 
-    const id = new URL(request.url).searchParams.get('id');
+    const params = new URL(request.url).searchParams;
+    const isReaderState = params.get('readerState') === '1';
+    const id = params.get('id');
     if (id && !validId.test(id)) return Response.json({error: 'Invalid book ID.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
 
     await upsertUser(account).catch(() => {});
+
+    if (isReaderState) {
+      const stateKey = `rstate:v1:${provider}:${owner}`;
+      if (request.method === 'GET') {
+        const cached = await cacheGetJson(stateKey);
+        if (cached !== null) {
+          return Response.json(cached, {headers: {'Cache-Control': 'no-store', 'X-Cache': 'HIT', ...rlHeaders}});
+        }
+        const record = await getReaderState(provider, owner);
+        const body = record ? {payload: record.payload, syncVersion: record.syncVersion} : {payload: null, syncVersion: 0};
+        await cacheSet(stateKey, body, 20);
+        return Response.json(body, {headers: {'Cache-Control': 'no-store', 'X-Cache': 'MISS', ...rlHeaders}});
+      }
+      if (request.method === 'PUT') {
+        if (!request.headers.get('content-type')?.startsWith('application/json')) {
+          return Response.json({error: 'Expected JSON reader state.'}, {status: 415, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+        }
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength > MAX_STATE_SYNC_BYTES) {
+          return Response.json({error: 'Reader state exceeds size limit.'}, {status: 413, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+        }
+        const payload = parseReaderSyncPayload(new TextDecoder().decode(buf));
+        if (!payload) {
+          return Response.json({error: 'Invalid reader state payload.'}, {status: 400, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+        }
+        const rawExpected = request.headers.get('X-BM-Expected-Version');
+        const expectedVersion = rawExpected !== null && rawExpected !== '' && /^\d+$/.test(rawExpected)
+          ? Number(rawExpected) : null;
+        const result = await saveReaderState({
+          provider, owner, syncVersion: payload.syncVersion, expectedVersion, payload
+        });
+        await cacheDel(stateKey);
+        if (result.conflict) {
+          return Response.json({error: 'Reader state changed on another device.', conflict: true}, {status: 409, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+        }
+        return Response.json({ok: true, syncVersion: result.syncVersion}, {headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+      }
+      return Response.json({error: 'Method not allowed.'}, {status: 405, headers: {'Cache-Control': 'no-store', ...rlHeaders}});
+    }
 
     const listKey = `lib:list:${provider}:${owner}`;
     const bookKey = id ? `lib:book:${provider}:${owner}:${id}` : '';

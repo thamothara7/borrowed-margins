@@ -167,3 +167,46 @@ test('share notifications check recipient account, list only for recipient, and 
     await closeDatabase();
   }
 });
+
+test('bm_reader_state persists streaks and progress with atomic version CAS', {skip: !localTestDatabase}, async () => {
+  process.env.DATABASE_URL = url;
+  const {getReaderState, saveReaderState, getPool, closeDatabase} = await import('../backend/db.mjs');
+  const owner = `state-${randomUUID()}`;
+  const provider = 'google';
+  const basePayload = {
+    format: 'bm-state-1',
+    syncVersion: 1,
+    updatedAt: Date.now(),
+    activity: {days: {'2026-12-28': 2, '2026-12-29': 4}, totalScenes: 6, dailyGoal: 3},
+    reading: {alice: {page: 5, lastReadAt: Date.now()}},
+    bio: 'Sci-fi reader',
+    prefs: {size: 1, margin: 'medium', night: true}
+  };
+  try {
+    assert.equal(await getReaderState(provider, owner), null);
+    const created = await saveReaderState({provider, owner, syncVersion: 1, expectedVersion: null, payload: basePayload});
+    assert.deepEqual(created, {ok: true, conflict: false, syncVersion: 1});
+
+    // Duplicate create collides atomically.
+    const dup = await saveReaderState({provider, owner, syncVersion: 2, expectedVersion: null, payload: {...basePayload, syncVersion: 2}});
+    assert.equal(dup.conflict, true);
+
+    // Stale expectedVersion rejects cleanly.
+    const stale = await saveReaderState({provider, owner, syncVersion: 2, expectedVersion: 99, payload: {...basePayload, syncVersion: 2}});
+    assert.equal(stale.conflict, true);
+
+    // Matching expectedVersion updates cleanly.
+    const updatedPayload = {...basePayload, syncVersion: 2, activity: {...basePayload.activity, totalScenes: 8}};
+    const updated = await saveReaderState({provider, owner, syncVersion: 2, expectedVersion: 1, payload: updatedPayload});
+    assert.deepEqual(updated, {ok: true, conflict: false, syncVersion: 2});
+
+    const loaded = await getReaderState(provider, owner);
+    assert.equal(loaded.syncVersion, 2);
+    assert.equal(loaded.payload.activity.totalScenes, 8);
+    assert.equal(loaded.payload.activity.days['2026-12-29'], 4);
+    assert.equal(loaded.payload.bio, 'Sci-fi reader');
+  } finally {
+    await getPool().query('DELETE FROM bm_reader_state WHERE provider = $1 AND owner = $2', [provider, owner]);
+    await closeDatabase();
+  }
+});

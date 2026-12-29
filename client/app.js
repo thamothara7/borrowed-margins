@@ -88,7 +88,7 @@ function scheduleCloudReaderStatePush(){
   if(!user||!canSyncReaderState(user.provider))return;
   statePushTimer=setTimeout(()=>{
     pullCloudReaderState();
-  },4000);
+  },1500);
 }
 async function pullCloudReaderState(){
   const user=activeUser();
@@ -291,8 +291,13 @@ async function init(){
   upgradeStarterBooks();
   window.addEventListener('online',()=>{
     if(activeUser() && libraryEnabled()){pullCloudCapsules({quiet:true});pullShareNotifications();}
+    if(activeUser() && canSyncReaderState(activeUser().provider))pullCloudReaderState();
   });
   onAuthChange(()=>{
+    if(!activeUser()){
+      clearTimeout(statePushTimer);
+      shareNotifications=[];
+    }
     syncAccountName();
     render();
     if(activeUser()&&libraryEnabled()){pullCloudCapsules({quiet:true});pullShareNotifications();}

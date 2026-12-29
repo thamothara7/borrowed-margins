@@ -144,6 +144,15 @@ export async function ensureSchema() {
 
       CREATE INDEX IF NOT EXISTS bm_rate_limits_expires_idx
         ON bm_rate_limits (expires_at);
+
+      CREATE TABLE IF NOT EXISTS bm_reader_state (
+        provider text NOT NULL,
+        owner text NOT NULL,
+        sync_version integer NOT NULL DEFAULT 0,
+        state_json jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (provider, owner)
+      );
     `);
   })().catch(error => {
     schemaPromise = null;
@@ -529,6 +538,41 @@ export async function databaseStatus() {
   } catch {
     return {configured: true, connected: false};
   }
+}
+
+export async function getReaderState(provider, owner) {
+  const db = await ensureSchema();
+  const {rows} = await db.query(
+    'SELECT sync_version AS "syncVersion", state_json AS state FROM bm_reader_state WHERE provider = $1 AND owner = $2',
+    [provider, owner]
+  );
+  if (!rows[0]) return null;
+  return {
+    syncVersion: Number(rows[0].syncVersion) || 0,
+    payload: rows[0].state
+  };
+}
+
+export async function saveReaderState({provider, owner, syncVersion, expectedVersion = null, payload}) {
+  const db = await ensureSchema();
+  if (expectedVersion === null || expectedVersion === undefined) {
+    const inserted = await db.query(`
+      INSERT INTO bm_reader_state (provider, owner, sync_version, state_json, updated_at)
+      VALUES ($1, $2, $3, $4::jsonb, now())
+      ON CONFLICT (provider, owner) DO NOTHING
+      RETURNING sync_version AS "syncVersion"
+    `, [provider, owner, syncVersion, JSON.stringify(payload)]);
+    if (inserted.rowCount > 0) return {ok: true, conflict: false, syncVersion: Number(inserted.rows[0].syncVersion)};
+    return {ok: false, conflict: true};
+  }
+  const updated = await db.query(`
+    UPDATE bm_reader_state
+    SET sync_version = $3, state_json = $4::jsonb, updated_at = now()
+    WHERE provider = $1 AND owner = $2 AND sync_version = $5
+    RETURNING sync_version AS "syncVersion"
+  `, [provider, owner, syncVersion, JSON.stringify(payload), expectedVersion]);
+  if (updated.rowCount > 0) return {ok: true, conflict: false, syncVersion: Number(updated.rows[0].syncVersion)};
+  return {ok: false, conflict: true};
 }
 
 export async function closeDatabase() {

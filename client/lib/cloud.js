@@ -636,6 +636,7 @@ const stateFileIds=new Map();
 
 export function canSyncReaderState(provider){
   if(!provider || !isConnected(provider))return false;
+  if(serverLibrary)return true;
   if(provider==='google')return hasGoogleDriveScope();
   return provider==='dropbox';
 }
@@ -666,6 +667,22 @@ async function findGoogleStateFileMeta(){
 
 export async function loadCloudReaderStateWithMeta(provider){
   if(!canSyncReaderState(provider))return null;
+  if(serverLibrary){
+    const response=await fetch('/api/library?readerState=1',{
+      method:'GET',
+      headers:{Authorization:'Bearer '+accessToken(provider),'X-BM-Provider':provider},
+      signal:AbortSignal.timeout(15000)
+    });
+    if(!response.ok){
+      if(response.status===401)disconnect(provider);
+      const body=await response.json().catch(()=>null);
+      throw Error(body?.error||'Could not load synced streaks.');
+    }
+    const data=await response.json().catch(()=>null);
+    if(!data?.payload)return null;
+    const payload=parseReaderSyncPayload(JSON.stringify(data.payload));
+    return payload?{payload,rev:String(data.syncVersion??payload.syncVersion??0)}:null;
+  }
   if(provider==='dropbox'){
     try{
       const data=await dropboxRequest(api=>api.filesDownload({path:'/'+STATE_SYNC_FILE}));
@@ -694,6 +711,26 @@ export async function saveCloudReaderState(provider,payload,{expectedRev=''}={})
   if(!canSyncReaderState(provider)||!payload)return {ok:false,conflict:false,rev:''};
   const raw=JSON.stringify(payload);
   if(raw.length>MAX_STATE_SYNC_BYTES)return {ok:false,conflict:false,rev:''};
+  if(serverLibrary){
+    const response=await fetch('/api/library?readerState=1',{
+      method:'PUT',
+      headers:{
+        Authorization:'Bearer '+accessToken(provider),
+        'X-BM-Provider':provider,
+        'Content-Type':'application/json',
+        ...(expectedRev!==''&&expectedRev!==null&&expectedRev!==undefined?{'X-BM-Expected-Version':String(expectedRev)}:{})
+      },
+      body:raw,
+      signal:AbortSignal.timeout(15000)
+    });
+    if(response.status===409)return {ok:false,conflict:true,rev:''};
+    if(!response.ok){
+      if(response.status===401)disconnect(provider);
+      return {ok:false,conflict:false,rev:''};
+    }
+    const data=await response.json().catch(()=>null);
+    return {ok:true,conflict:false,rev:String(data?.syncVersion??payload.syncVersion??0)};
+  }
   if(provider==='dropbox'){
     const file=new Blob([raw],{type:'application/json'});
     // When expectedRev is known, Dropbox enforces atomic CAS via mode:'update'.
