@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {themes} from '../shared/stories.js';
 import {allowedAudio, verifiedEvidence} from '../shared/core.js';
-import {isValidLanguageCode, isValidSpeaker} from '../shared/languages.js';
+import {isValidLanguageCode, resolveSpeaker} from '../shared/languages.js';
 import {bad} from './http-error.mjs';
 import {cacheGetJson, cacheSet} from './cache.mjs';
 
@@ -13,7 +13,7 @@ const EXPLAIN_CACHE_TTL = 86400;
 const LID_CACHE_TTL = 86400;
 const TRANSLIT_CACHE_TTL = 86400;
 const TTS_CACHE_TTL = 3600;
-const MAX_TTS_CACHE_CHARS = 800_000;
+const MAX_TTS_CACHE_CHARS = 1_200_000;
 
 function splitForLimit(text, maxLen = 900) {
   const chunks = [];
@@ -278,6 +278,7 @@ export async function startOcrParse(content, type, apiKey, transport = fetch, {f
   body.set('language', lang);
   body.set('output_format', 'md');
   body.set('content_type', docType);
+  body.set('model', 'sarvam-vision-v1');
   const json = await callSarvam('doc-ai/v1/job/parse', {'api-subscription-key': apiKey}, body, transport, {
     timeoutMs: 30000,
     forbiddenMessage: 'Sarvam Vision OCR requires access on your Sarvam Studio key.',
@@ -424,13 +425,29 @@ function packParallelBatches(paragraphs, maxBatchChars = 380, maxBatches = 4) {
   return batches;
 }
 
-export async function translateText(text, targetLanguage, apiKey, transport = fetch, {sourceLanguage = 'auto', mode = 'modern-colloquial'} = {}) {
+function inferScriptLanguage(text) {
+  const sample = String(text || '');
+  if (/[\u0B80-\u0BFF]/.test(sample)) return 'ta-IN';
+  if (/[\u0C00-\u0C7F]/.test(sample)) return 'te-IN';
+  if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn-IN';
+  if (/[\u0D00-\u0D7F]/.test(sample)) return 'ml-IN';
+  if (/[\u0980-\u09FF]/.test(sample)) return 'bn-IN';
+  if (/[\u0A80-\u0AFF]/.test(sample)) return 'gu-IN';
+  if (/[\u0A00-\u0A7F]/.test(sample)) return 'pa-IN';
+  if (/[\u0B00-\u0B7F]/.test(sample)) return 'od-IN';
+  if (/[\u0900-\u097F]/.test(sample)) return 'devanagari';
+  if (/[A-Za-z]/.test(sample)) return 'en-IN';
+  return 'auto';
+}
+
+export async function translateText(text, targetLanguage, apiKey, transport = fetch, {sourceLanguage = 'auto', mode = 'formal'} = {}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
     bad(400, 'Choose text up to 2,000 characters to translate.');
   }
   if (!isValidLanguageCode(targetLanguage)) bad(400, 'Choose a supported target language.');
-  const src = sourceLanguage === 'auto' || isValidLanguageCode(sourceLanguage) ? sourceLanguage : 'auto';
-  const cleanMode = mode === 'formal' ? 'formal' : 'modern-colloquial';
+  let src = sourceLanguage === 'auto' || isValidLanguageCode(sourceLanguage) ? sourceLanguage : 'auto';
+  const useMayura = mode === 'code-mixed';
+  const cleanMode = useMayura ? 'code-mixed' : 'formal';
   const sourceParagraphs = text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
   if (src !== 'auto' && src === targetLanguage) {
     return {
@@ -441,7 +458,19 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
     };
   }
 
-  const cacheKey = `tr:${targetLanguage}:${cleanMode}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
+  // sarvam-translate:v1 requires an explicit source_language_code; infer directly from script when unambiguous.
+  if (!useMayura && src === 'auto') {
+    const inferred = inferScriptLanguage(text);
+    if (inferred !== 'devanagari' && inferred !== 'auto') {
+      src = inferred;
+    } else if (inferred === 'devanagari') {
+      const detected = await detectLanguage(text.slice(0, 400), apiKey, transport).catch(() => null);
+      if (detected?.languageCode && isValidLanguageCode(detected.languageCode)) src = detected.languageCode;
+    }
+  }
+  const activeModel = !useMayura && src !== 'auto' ? 'sarvam-translate:v1' : 'mayura:v1';
+
+  const cacheKey = `tr:v2:${activeModel}:${targetLanguage}:${cleanMode}:${createHash('sha256').update(text).digest('hex').slice(0, 24)}`;
   const cached = await cacheGetJson(cacheKey);
   if (cached?.translatedText) {
     const paragraphs = Array.isArray(cached.paragraphs) && cached.paragraphs.length
@@ -450,7 +479,7 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
     return {...cached, paragraphs, cached: true};
   }
 
-  // Split longer multi-paragraph scenes into up to 4 parallel Mayura v1 calls to cut latency.
+  // Split longer multi-paragraph scenes into up to 4 parallel calls to keep latency low.
   const batches = text.length > 420 && sourceParagraphs.length > 1
     ? packParallelBatches(sourceParagraphs, 380, 4)
     : [text];
@@ -463,8 +492,8 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
         input: batch,
         source_language_code: src,
         target_language_code: targetLanguage,
-        model: 'mayura:v1',
-        mode: cleanMode
+        model: activeModel,
+        mode: activeModel === 'sarvam-translate:v1' ? 'formal' : cleanMode
       }),
       transport
     );
@@ -481,7 +510,8 @@ export async function translateText(text, targetLanguage, apiKey, transport = fe
     translatedText: paragraphs.join('\n\n'),
     paragraphs,
     sourceLanguage: detectedSource,
-    targetLanguage
+    targetLanguage,
+    model: activeModel
   };
   await cacheSet(cacheKey, result, TRANSLATE_CACHE_TTL);
   return result;
@@ -513,14 +543,15 @@ export async function explainPassage(text, targetLanguage, apiKey, transport = f
     {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
     JSON.stringify({
       model: 'sarvam-105b',
-      reasoning_effort: 'none',
-      max_tokens: 260,
+      reasoning_effort: 'high',
+      max_tokens: 1024,
       messages: [
         {role: 'system', content: systemPrompt},
         {role: 'user', content: userPayload}
       ]
     }),
-    transport
+    transport,
+    {timeoutMs: 30000}
   );
   const explanation = String(json?.choices?.[0]?.message?.content || '').trim();
   if (!explanation) bad(502, 'Sarvam did not return an explanation. Try again.');
@@ -559,14 +590,15 @@ export async function answerBookQuestion(question, excerpt, targetLanguage, apiK
     {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
     JSON.stringify({
       model: 'sarvam-105b',
-      reasoning_effort: 'none',
-      max_tokens: 280,
+      reasoning_effort: 'high',
+      max_tokens: 1024,
       messages: [
         {role: 'system', content: systemPrompt},
         {role: 'user', content: JSON.stringify({...(cleanTitle ? {book: cleanTitle} : {}), excerpt: cleanExcerpt, question: cleanQ})}
       ]
     }),
-    transport
+    transport,
+    {timeoutMs: 30000}
   );
   const answer = String(json?.choices?.[0]?.message?.content || '').trim();
   if (!answer) bad(502, 'Sarvam did not return an answer. Try again.');
@@ -600,14 +632,15 @@ export async function recapStory(text, targetLanguage, apiKey, transport = fetch
     {'api-subscription-key': apiKey, 'Content-Type': 'application/json'},
     JSON.stringify({
       model: 'sarvam-105b',
-      reasoning_effort: 'none',
-      max_tokens: 240,
+      reasoning_effort: 'high',
+      max_tokens: 1024,
       messages: [
         {role: 'system', content: systemPrompt},
         {role: 'user', content: JSON.stringify({...(cleanTitle ? {book: cleanTitle} : {}), excerpt: sample})}
       ]
     }),
-    transport
+    transport,
+    {timeoutMs: 30000}
   );
   const recap = String(json?.choices?.[0]?.message?.content || '').trim();
   if (!recap) bad(502, 'Sarvam did not return a recap. Try again.');
@@ -616,7 +649,7 @@ export async function recapStory(text, targetLanguage, apiKey, transport = fetch
   return result;
 }
 
-export async function synthesizeSpeech(text, languageCode, apiKey, transport = fetch, {speaker = 'shubh', pace = 0.96, temperature = 0.78} = {}) {
+export async function synthesizeSpeech(text, languageCode, apiKey, transport = fetch, {speaker = 'shubh_en_audiobook', pace = 0.96, temperature = 0.78} = {}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 2500) {
     bad(400, 'Choose text up to 2,500 characters to read aloud.');
   }
@@ -626,11 +659,11 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
   if (languageCode !== undefined && !isValidLanguageCode(languageCode)) {
     bad(400, 'Choose a supported voice language.');
   }
-  const cleanSpeaker = isValidSpeaker(speaker) ? speaker : 'shubh';
+  const cleanSpeaker = resolveSpeaker(speaker, 'shubh_en_audiobook');
   const cleanPace = Number.isFinite(Number(pace)) ? Math.min(2, Math.max(0.5, Math.round(Number(pace) * 100) / 100)) : 0.96;
   const cleanTemp = Number.isFinite(Number(temperature)) ? Math.min(1, Math.max(0.05, Math.round(Number(temperature) * 100) / 100)) : 0.78;
 
-  const cacheKey = `tts:${cleanLang}:${cleanSpeaker}:${cleanPace}:${cleanTemp}:${createHash('sha256').update(spoken).digest('hex').slice(0, 24)}`;
+  const cacheKey = `tts:v4:${cleanLang}:${cleanSpeaker}:${cleanPace}:${cleanTemp}:${createHash('sha256').update(spoken).digest('hex').slice(0, 24)}`;
   const cached = await cacheGetJson(cacheKey);
   if (cached?.audio) return {...cached, cached: true};
 
@@ -640,11 +673,11 @@ export async function synthesizeSpeech(text, languageCode, apiKey, transport = f
     JSON.stringify({
       text: spoken,
       language_code: cleanLang,
-      model: 'bulbul:v3',
+      model: 'bulbul:v4-flash',
       speaker: cleanSpeaker,
       pace: cleanPace,
       temperature: cleanTemp,
-      speech_sample_rate: 24000,
+      speech_sample_rate: 48000,
       output_audio_codec: 'mp3'
     }),
     transport
@@ -885,8 +918,8 @@ export async function sarvam(path, content, type, apiKey, transport = fetch, opt
       JSON.stringify(themes);
     const body = JSON.stringify({
       model: 'sarvam-105b',
-      reasoning_effort: 'none',
-      max_tokens: 240,
+      reasoning_effort: 'high',
+      max_tokens: 800,
       messages: [
         {role: 'system', content: systemPrompt},
         {role: 'user', content: JSON.stringify({text: source})}
@@ -908,7 +941,7 @@ export async function sarvam(path, content, type, apiKey, transport = fetch, opt
         }
       }
     });
-    const json = await callSarvam('v2/chat/completions', headers, body, transport);
+    const json = await callSarvam('v2/chat/completions', headers, body, transport, {timeoutMs: 30000});
     let parsed;
     try { parsed = JSON.parse(json.choices[0].message.content); }
     catch { bad(502, 'Could not verify the suggestion. Please choose a moment.'); }

@@ -624,7 +624,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const [transliterating, setTransliterating] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState('');
-  const [speaker, setSpeaker] = useState('simran');
+  const [speaker, setSpeaker] = useState('simran_en_narration');
   const [narrationStyle, setNarrationStyle] = useState(() => {
     try { return localStorage.getItem('bm-narration-style') || 'storyteller'; } catch { return 'storyteller'; }
   });
@@ -875,7 +875,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   }
 
   async function fetchParagraphAudio(text, lang, spk, styleId, cacheKey) {
-    if(book.id===sampleBook.id && lang==='en-IN' && spk==='simran' && styleId==='storyteller'){
+    if(book.id===sampleBook.id && lang==='en-IN' && (spk==='simran_en_narration'||spk==='simran') && styleId==='storyteller'){
       const index=sampleBook.scenes[page]?.indexOf(text) ?? -1;
       if(index>=0){
         const filename='window-'+page+'-'+index+'.mp3';
@@ -1625,7 +1625,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
       {helper && <aside className="selection-helper" aria-label="Sarvam reading companion">
         <div className="between">
           <span className="selection-helper-eyebrow">
-            {helper.kind === 'explain' ? 'Sarvam 105B · Explanation' : 'Mayura v1 · Translation'}
+            {helper.kind === 'explain' ? 'Sarvam 105B (High) · Explanation' : 'Sarvam Translate v1 · Translation'}
           </span>
           <button type="button" className="icon selection-helper-close" aria-label="Close helper"
             onClick={() => { helperTicketRef.current++; setHelper(null); }}>

@@ -87,7 +87,7 @@ export function LandingHero({aiEnabled}) {
         body: JSON.stringify({
           text: activeSample.text,
           language: activeSample.code,
-          speaker: 'simran',
+          speaker: 'simran_en_narration',
           pace: 0.96,
           temperature: 0.78
         }),

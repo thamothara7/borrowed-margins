@@ -1,4 +1,4 @@
-// Supported Sarvam AI Mayura v1 + Saaras v4 languages (BCP-47 codes).
+// Supported Sarvam AI flagship model languages (BCP-47 codes).
 export const SARVAM_LANGUAGES = [
   {code: 'en-IN', label: 'English'},
   {code: 'ta-IN', label: 'Tamil (தமிழ்)'},
@@ -23,23 +23,38 @@ export function languageLabel(code) {
   return SARVAM_LANGUAGES.find(l => l.code === code)?.label || code;
 }
 
-// Curated Sarvam AI Bulbul v3 speaker voices (compatible with all 11 languages).
+// Curated Sarvam AI Bulbul v4 Flash audiobook & storytelling personas (verified across all languages).
 export const SARVAM_VOICES = [
-  {id: 'shubh', label: 'Shubh (Warm)'},
-  {id: 'simran', label: 'Simran (Storyteller)'},
-  {id: 'ritu', label: 'Ritu (Clear)'},
-  {id: 'priya', label: 'Priya (Calm)'},
-  {id: 'roopa', label: 'Roopa (Expressive)'},
-  {id: 'kabir', label: 'Kabir (Gentle)'},
-  {id: 'aditya', label: 'Aditya (Steady)'},
-  {id: 'kavya', label: 'Kavya (Bright)'},
-  {id: 'shruti', label: 'Shruti (Soft)'},
-  {id: 'rahul', label: 'Rahul (Deep)'}
+  {id: 'shubh_en_audiobook', label: 'Shubh (Audiobook)'},
+  {id: 'simran_en_narration', label: 'Simran (Storyteller)'},
+  {id: 'shubh_en_narration_gentle', label: 'Shubh (Gentle)'},
+  {id: 'ishita_en_stories', label: 'Ishita (Stories)'},
+  {id: 'aditi_en_stories', label: 'Aditi (Warm Stories)'},
+  {id: 'chandrika_en_stories', label: 'Chandrika (Classic)'},
+  {id: 'rustom_en_suspense', label: 'Rustom (Dramatic)'},
+  {id: 'girish_en_documentary', label: 'Girish (Documentary)'},
+  {id: 'gokul_ta_narration', label: 'Gokul (Tamil Narrator)'},
+  {id: 'meenakshi_ta_narration', label: 'Meenakshi (Tamil)'},
+  {id: 'roopa_hi_narration', label: 'Roopa (Hindi Narrator)'},
+  {id: 'shubh_hi_stories_dramatic', label: 'Shubh (Hindi Dramatic)'}
 ];
+
+const LEGACY_SPEAKER_MAP = {
+  shubh: 'shubh_en_audiobook',
+  simran: 'simran_en_narration',
+  ritu: 'aditi_en_stories',
+  priya: 'ishita_en_stories',
+  roopa: 'roopa_hi_narration',
+  kabir: 'shubh_en_narration_gentle',
+  aditya: 'girish_en_documentary',
+  kavya: 'chandrika_en_stories',
+  shruti: 'meenakshi_ta_narration',
+  rahul: 'rustom_en_suspense'
+};
 
 export const VALID_SPEAKERS = new Set(SARVAM_VOICES.map(v => v.id));
 
-// Prosody presets mapped to supported Bulbul v3 temperature & pace parameters.
+// Prosody presets mapped to supported Bulbul v4 Flash temperature & pace parameters.
 export const SARVAM_STYLES = [
   {id: 'storyteller', label: 'Storyteller', temperature: 0.86, pace: 1.0},
   {id: 'calm', label: 'Calm', temperature: 0.45, pace: 0.93},
@@ -53,5 +68,12 @@ export function narrationPreset(id, text = '') {
 }
 
 export function isValidSpeaker(speaker) {
-  return typeof speaker === 'string' && VALID_SPEAKERS.has(speaker);
+  return typeof speaker === 'string' && (VALID_SPEAKERS.has(speaker) || Object.hasOwn(LEGACY_SPEAKER_MAP, speaker));
+}
+
+export function resolveSpeaker(speaker, fallback = 'shubh_en_audiobook') {
+  if (typeof speaker !== 'string') return fallback;
+  if (VALID_SPEAKERS.has(speaker)) return speaker;
+  if (Object.hasOwn(LEGACY_SPEAKER_MAP, speaker)) return LEGACY_SPEAKER_MAP[speaker];
+  return fallback;
 }

@@ -14,12 +14,12 @@ const models = [
     where: 'Transcribe voice capsules, dictate notes and questions, and power exact word-by-word highlight timestamps.'
   },
   {
-    id: 'mayura', label: 'Translate a passage', model: 'Mayura v1',
-    where: 'Parallel paragraph translation across 11 Indian languages with IndexedDB caching.'
+    id: 'mayura', label: 'Translate a passage', model: 'Sarvam Translate v1',
+    where: 'Parallel paragraph translation across 11 Indian languages with IndexedDB caching (plus Mayura v1 for code-mixed text).'
   },
   {
-    id: 'bulbul', label: 'Listen to a scene', model: 'Bulbul v3',
-    where: '24 kHz paragraph-by-paragraph narration with 10 voices and Storyteller, Calm, and Dramatic presets.'
+    id: 'bulbul', label: 'Listen to a scene', model: 'Bulbul v4 Flash',
+    where: '48 kHz studio narration with 12 storytelling and audiobook voices plus Storyteller, Calm, and Dramatic presets.'
   },
   {
     id: 'lid', label: 'Detect book language', model: 'Language ID',
@@ -34,11 +34,11 @@ const models = [
     where: 'Create saved voice profiles from a short clip and choose them in the reader’s narrator menu.'
   },
   {
-    id: 'vision', label: 'Scan printed or handwritten books', model: 'Sarvam Vision OCR',
+    id: 'vision', label: 'Scan printed or handwritten books', model: 'Sarvam Vision v1',
     where: 'Turn photographed pages and scanned PDFs into readable Markdown books during import.'
   },
   {
-    id: '105b', label: 'Ask, recap & understand', model: 'Sarvam 105B',
+    id: '105b', label: 'Ask, recap & understand', model: 'Sarvam 105B (High)',
     where: 'Spoiler-free Ask the book (voice or text), Catch me up recaps, passage explanations, and theme matching.'
   }
 ];

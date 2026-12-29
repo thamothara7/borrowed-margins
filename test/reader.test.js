@@ -115,7 +115,7 @@ test('105B adapter limits outbound content, checks literal evidence and ignores 
       assert.equal(url, 'https://api.sarvam.ai/v2/chat/completions');
       const body = JSON.parse(options.body);
       assert.equal(body.model, 'sarvam-105b');
-      assert.equal(body.reasoning_effort, 'none');
+      assert.equal(body.reasoning_effort, 'high');
       assert.equal(body.response_format.type, 'json_schema');
       return Response.json({choices: [{message: {content: JSON.stringify({theme: 'included', quote, extra: 'hidden'})}}]});
     });
@@ -324,13 +324,14 @@ test('/api/capsules returns 503 when DATABASE_URL is unset and 401/405 when conf
   await closeCache();
 });
 
-test('Sarvam text and voice translation supports Mayura v1 caching and Saaras translate chaining', async () => {
+test('Sarvam text and voice translation supports Sarvam Translate v1 caching and Saaras translate chaining', async () => {
   let calls = 0;
   const mockTransport = async (url, options) => {
     calls++;
     if (url === 'https://api.sarvam.ai/translate') {
       const body = JSON.parse(options.body);
-      assert.equal(body.model, 'mayura:v1');
+      assert.equal(body.model, 'sarvam-translate:v1');
+      assert.equal(body.source_language_code, 'ta-IN');
       assert.equal(body.target_language_code, 'hi-IN');
       return Response.json({translated_text: 'मुझे अपनी जगह मिली।', source_language_code: 'ta-IN'});
     }
@@ -344,16 +345,26 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
   // Text translation + cache hit on repeat
   const first = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'எனக்கு இடம் கிடைத்தது.', target: 'hi-IN'})), 'application/json', 'k', mockTransport);
   assert.equal(first.translatedText, 'मुझे अपनी जगह मिली।');
+  assert.equal(first.model, 'sarvam-translate:v1');
   assert.equal(calls, 1);
   const second = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'எனக்கு இடம் கிடைத்தது.', target: 'hi-IN'})), 'application/json', 'k', mockTransport);
   assert.equal(second.cached, true);
   assert.equal(calls, 1);
 
+  // Explicit code-mixed mode falls back cleanly to mayura:v1
+  const codeMixed = await sarvam('/api/translate', Buffer.from(JSON.stringify({text: 'Hello friend', target: 'ta-IN', mode: 'code-mixed'})), 'application/json', 'k', async (url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'mayura:v1');
+    assert.equal(body.mode, 'code-mixed');
+    return Response.json({translated_text: 'ஹலோ நண்பா', source_language_code: 'en-IN'});
+  });
+  assert.equal(codeMixed.model, 'mayura:v1');
+
   // Direct voice -> English via saaras:v4 translate mode
   const enVoice = await sarvam('/api/transcribe', Buffer.from('audio'), 'audio/webm', 'k', mockTransport, {mode: 'translate', target: 'en-IN'});
   assert.equal(enVoice.transcript, 'English voice translation.');
 
-  // Voice -> Hindi chains saaras:v4 codemix + mayura:v1 translate
+  // Voice -> Hindi chains saaras:v4 codemix + sarvam-translate:v1
   const hiVoice = await sarvam('/api/transcribe', Buffer.from('audio'), 'audio/webm', 'k', async (url, options) => {
     if (url === 'https://api.sarvam.ai/speech-to-text') {
       assert.equal(options.body.get('mode'), 'codemix');
@@ -366,7 +377,7 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
   assert.equal(hiVoice.transcript, 'नमस्ते दोस्त।');
   assert.equal(hiVoice.originalTranscript, 'வணக்கம் நண்பா.');
 
-  // Multi-paragraph scenes > 420 chars split into parallel Mayura v1 batches with preserved order
+  // Multi-paragraph scenes > 420 chars split into parallel batches with preserved order
   let batchCalls = 0;
   const multiScene = Array.from({length: 4}, (_, i) => `Paragraph ${i + 1}: ` + 'Reading together across pages. '.repeat(6).trim()).join('\n\n');
   assert(multiScene.length > 600);
@@ -381,7 +392,7 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
       return Response.json({translated_text: 'TA:' + body.input, source_language_code: 'en-IN'});
     }
   );
-  assert(batchCalls >= 2, 'expected parallel Mayura batches for long multi-paragraph scene');
+  assert(batchCalls >= 2, 'expected parallel batches for long multi-paragraph scene');
   assert.equal(batched.paragraphs.length, 4);
   assert(batched.paragraphs[0].startsWith('TA:Paragraph 1:'));
 
@@ -393,16 +404,16 @@ test('Sarvam text and voice translation supports Mayura v1 caching and Saaras tr
   await closeCache();
 });
 
-test('Sarvam Bulbul v3 text-to-speech synthesizes scene audio with caching and validation', async () => {
+test('Sarvam Bulbul v4 Flash text-to-speech synthesizes 48kHz audio with legacy speaker mapping and caching', async () => {
   let calls = 0;
   const mockTransport = async (url, options) => {
     calls++;
     assert.equal(url, 'https://api.sarvam.ai/text-to-speech');
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'bulbul:v3');
+    assert.equal(body.model, 'bulbul:v4-flash');
     assert.equal(body.language_code, 'ta-IN');
-    assert.equal(body.speaker, 'priya');
-    assert.equal(body.speech_sample_rate, 24000);
+    assert.equal(body.speaker, 'ishita_en_stories');
+    assert.equal(body.speech_sample_rate, 48000);
     assert(body.temperature >= 0.4 && body.temperature <= 1);
     assert.equal(body.output_audio_codec, 'mp3');
     return Response.json({audios: ['SUQzBAAAAAA=']});
@@ -412,7 +423,7 @@ test('Sarvam Bulbul v3 text-to-speech synthesizes scene audio with caching and v
   const first = await sarvam('/api/speak', payload, 'application/json', 'k', mockTransport);
   assert.equal(first.audio, 'data:audio/mpeg;base64,SUQzBAAAAAA=');
   assert.equal(first.mime, 'audio/mpeg');
-  assert.equal(first.speaker, 'priya');
+  assert.equal(first.speaker, 'ishita_en_stories');
   assert.equal(calls, 1);
 
   const second = await sarvam('/api/speak', payload, 'application/json', 'k', mockTransport);
@@ -520,7 +531,8 @@ test('Sarvam /api/translate-and-speak chains translation + 16kHz MP3 TTS in one 
     }
     if (url === 'https://api.sarvam.ai/text-to-speech') {
       ttsCalls++;
-      assert.equal(body.speech_sample_rate, 24000);
+      assert.equal(body.speech_sample_rate, 48000);
+      assert.equal(body.model, 'bulbul:v4-flash');
       assert.equal(body.language_code, 'ta-IN');
       assert.equal(body.text, 'நண்பா வணக்கம்.');
       return Response.json({audios: ['SUQzBAAAAAA=']});

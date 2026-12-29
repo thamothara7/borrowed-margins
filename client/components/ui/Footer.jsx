@@ -54,7 +54,7 @@ export function Footer({aiEnabled = false}) {
           <FooterIcon name="sound" size={14}/>
           <span>Powered by Sarvam AI</span>
           <span className="bm-footer-pill-sep" aria-hidden="true">·</span>
-          <span className="bm-footer-pill-models">Saaras v4 · Mayura v1 · Bulbul v3 · 105B</span>
+          <span className="bm-footer-pill-models">Saaras v4 · Translate v1 · Bulbul v4 Flash · 105B High</span>
         </button>
         <span className="bm-footer-meta">Local-first reading<span className="bm-footer-shortcuts"> · Turn scenes with <kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd></span></span>
       </div>
