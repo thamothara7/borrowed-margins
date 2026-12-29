@@ -581,7 +581,7 @@ function rememberNarration(key, audio) {
   recentNarrationSize += audio.length;
 }
 
-function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFavorite, onJump}) {
+function Reader({book, page, state, waiting, aiEnabled, onSelection, onAddNote, onOpenBookNotes, onToggleFavorite, onJump}) {
   const prose = useRef(null);
   const selectionRef = useRef(null);
   const [hasSelection, setHasSelection] = useState(false);
@@ -1352,6 +1352,8 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
   const entries = state.notes.map((note, index) => ({note, index}));
   const hits = entries.filter(({note}) => note.box === 'open' && note.foundIn === book.id && note.foundOn === page);
   const pinned = entries.filter(({note}) => note.box !== 'waiting' && note.anchor?.book === book.id && note.anchor.page === page);
+  const bookPersonalNotes = (state.personalNotes || []).filter(item => item.bookId === book.id);
+  const scenePersonalNotes = bookPersonalNotes.filter(item => item.page === page);
   const sceneStyles = book.styles?.[page] || [];
   const margin = state.prefs.margin || 'medium';
   const eyebrow = page === 0
@@ -1393,10 +1395,15 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             className="readbar-fav"
             onChange={next => onToggleFavorite?.(book.id, next)}
           />
+          <button type="button" className="icon readbar-notes-btn" aria-label={`Private notes for this book (${bookPersonalNotes.length})`}
+            title="Private notes (never shared)" onClick={() => onOpenBookNotes?.()}>
+            <Icon name="edit" size={18}/>
+            {bookPersonalNotes.length > 0 && <span className="readbar-notes-count">{bookPersonalNotes.length > 99 ? '99+' : bookPersonalNotes.length}</span>}
+          </button>
           <Button action="share" value={book.id} icon="upload" className="icon" label="Share book"/>
           <Button action="theme" icon={state.prefs.night ? 'sun' : 'moon'} className="icon" label={state.prefs.night ? 'Light mode' : 'Dark mode'}/>
           <Button action="type" className="icon" label="Reading settings">Aa</Button>
-          <Button action="compose" icon="mic" className="icon" label="Leave a note"/>
+          <Button action="compose" icon="mic" className="icon" label="Leave a capsule" title="Leave a shareable capsule"/>
         </div>
       </div>
       <div className="meter" aria-hidden="true"><div style={{width: `${(page + 1) / totalScenes * 100}%`}}/></div>
@@ -1561,7 +1568,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
         {!focusMode && page === 0 && !translatedParagraphs && !romanParagraphs && (
           <p className="passage-help">
             <Icon name="mark" size={14}/>
-            <span>Select text to add a note, or bookmark a whole paragraph.</span>
+            <span>Select text to add a private note or leave a shareable capsule.</span>
           </p>
         )}
         {(translating || transliterating) && (
@@ -1593,6 +1600,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           <div ref={prose} className={`prose ${(translating || transliterating) ? 'is-busy' : ''}`} style={{fontSize: `${[1.06, 1.24, 1.44, 1.68][state.prefs.size]}rem`}}>
             {book.scenes[page].map((text, i) => {
               const pins = pinned.filter(({note}) => (note.anchor.paragraph ?? book.scenes[page].indexOf(note.anchor.line)) === i);
+              const privateNotes = scenePersonalNotes.filter(item => item.paragraph === i);
               const activeRange = activeSentence?.paragraph === i ? [activeSentence.start, activeSentence.end] : null;
               return <div key={i} className={`passage ${narrateIdx === i ? 'is-speaking' : ''}`}>
                 <div className="passage-row">
@@ -1604,19 +1612,26 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
                         <Icon name="play" size={14}/>
                       </button>
                     )}
-                    <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a note at paragraph ${i + 1}`}/>
+                    <Button action="addnote" value={i} icon="edit" className="pin" label={`Add private note at paragraph ${i + 1}`} title="Add private note (cannot be shared)"/>
+                    <Button action="pin" value={i} icon="mark" className="pin" label={`Leave a capsule at paragraph ${i + 1}`} title="Leave a shareable capsule"/>
                   </div>
                 </div>
-                {pins.length > 0 && <div className="passage-notes">{pins.map(({note, index}) =>
-                  <React.Fragment key={index}><Button action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
-                    {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice note' : 'text note'}
-                  </Button>
-                  {note.box === 'open' && <Button action="reply" value={index} icon="undo" className="link">Reply</Button>}
-                  {entries.filter(entry => entry.note.replyTo === note.id).map(entry =>
-                    <Button key={entry.index} action="view" value={entry.index} className="link" icon="inbox">
-                      {entry.note.box === 'outgoing' ? 'Your reply' : 'Reply from ' + entry.note.from}
+                {(privateNotes.length > 0 || pins.length > 0) && <div className="passage-notes">
+                  {privateNotes.map(pn =>
+                    <Button key={pn.id} action="viewpersonalnote" value={pn.id} className="link passage-note-private" icon="edit">
+                      Your note
                     </Button>)}
-                  </React.Fragment>)}</div>}
+                  {pins.map(({note, index}) =>
+                    <React.Fragment key={index}><Button action="view" value={index} className="link" icon={note.audio ? 'sound' : 'inbox'}>
+                      {note.box === 'outgoing' ? 'Your' : `${note.from}’s`} {note.audio ? 'voice capsule' : 'text capsule'}
+                    </Button>
+                    {note.box === 'open' && <Button action="reply" value={index} icon="undo" className="link">Reply</Button>}
+                    {entries.filter(entry => entry.note.replyTo === note.id).map(entry =>
+                      <Button key={entry.index} action="view" value={entry.index} className="link" icon="inbox">
+                        {entry.note.box === 'outgoing' ? 'Your reply' : 'Reply from ' + entry.note.from}
+                      </Button>)}
+                    </React.Fragment>)}
+                </div>}
               </div>;
             })}
           </div>
@@ -1642,13 +1657,21 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             <Icon name="sound" size={15}/>
             {helper.audioLoading ? 'Loading…' : 'Listen'}
           </button>}
+          <button type="button" className="outline" onClick={() => {
+            const anchor = helper.anchor;
+            setHelper(null);
+            onAddNote?.(anchor);
+          }}>
+            <Icon name="edit" size={15}/>
+            Add note
+          </button>
           <button type="button" className="primary" onClick={() => {
             const anchor = helper.anchor;
             setHelper(null);
             onSelection(anchor);
           }}>
-            <Icon name="edit" size={15}/>
-            Pin as note
+            <Icon name="mark" size={15}/>
+            Leave capsule
           </button>
         </div>}
       </aside>}
@@ -1668,7 +1691,18 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
           </button>
           <span className="selection-bar-divider" aria-hidden="true"/>
         </>}
-        <Button className="primary selection-bar-note selection-note" icon="edit"
+        <Button className="selection-bar-btn selection-note" icon="edit"
+          title="Save a private note (cannot be shared)"
+          onPointerDown={event => event.preventDefault()}
+          onClick={() => {
+            if (!selectionRef.current) return;
+            const anchor = selectionRef.current;
+            window.getSelection()?.removeAllRanges();
+            setHelper(null);
+            onAddNote?.(anchor);
+          }}>Add note</Button>
+        <Button className="primary selection-bar-note" icon="mark"
+          title="Leave a shareable capsule"
           onPointerDown={event => event.preventDefault()}
           onClick={() => {
             if (!selectionRef.current) return;
@@ -1676,7 +1710,7 @@ function Reader({book, page, state, waiting, aiEnabled, onSelection, onToggleFav
             window.getSelection()?.removeAllRanges();
             setHelper(null);
             onSelection(anchor);
-          }}>Add note</Button>
+          }}>Leave capsule</Button>
       </div>}
       {hits.filter(({note}) => !note.anchor).map(({note, index}) =>
         <Button key={index} action="view" value={index} icon="inbox" className="notice discovered">Open {note.from}’s note</Button>)}

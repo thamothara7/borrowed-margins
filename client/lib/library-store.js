@@ -44,6 +44,29 @@ function mergeNotes(base, local, current){
   return merged;
 }
 
+function mergePersonalNotes(base=[], local=[], current=[]){
+  const key=note=>note.id;
+  const before=new Map(base.filter(Boolean).map(note=>[key(note),note]));
+  const next=new Map(local.filter(Boolean).map(note=>[key(note),note]));
+  const merged=[];
+  const stored=new Set();
+  for(const note of current){
+    if(!note?.id)continue;
+    const id=key(note);
+    stored.add(id);
+    if(!before.has(id) && !next.has(id))merged.push(note);
+    else if(next.has(id)){
+      const localNote=next.get(id);
+      const baseNote=before.get(id);
+      if(JSON.stringify(localNote)===JSON.stringify(baseNote))merged.push(note);
+      else if((localNote.updatedAt||0)>=(note.updatedAt||0))merged.push(localNote);
+      else merged.push(note);
+    }
+  }
+  for(const [id,note] of next)if(!before.has(id) && !stored.has(id))merged.push(note);
+  return merged;
+}
+
 function mergePendingDeletes(base=[], local=[], current=[]){
   const key=entry=>entry.id+':'+(entry.box==='out'?'out':'in');
   const before=new Set(base.filter(Boolean).map(key));
@@ -117,14 +140,15 @@ export async function openLibrary(){
         let result={...local,rev};
         if(reset)store.clear();
         if(concurrent && !reset){
-          const {bookOrder,notes,pendingCapsuleDeletes,...rest}=local;
-          const {bookOrder:oldOrder,notes:oldNotes,pendingCapsuleDeletes:oldDeletes,...oldRest}=baseline;
+          const {bookOrder,notes,personalNotes,pendingCapsuleDeletes,...rest}=local;
+          const {bookOrder:oldOrder,notes:oldNotes,personalNotes:oldPersonalNotes,pendingCapsuleDeletes:oldDeletes,...oldRest}=baseline;
           const {books:legacyBooks,...latest}=current;
           const order=latest.bookOrder || legacyBooks?.map(book=>book.id) || [];
           const added=bookOrder.filter(id=>!saved.has(id) && !order.includes(id));
           result={...mergeEdits(oldRest,rest,latest),rev,
             bookOrder:[...added,...order.filter(id=>!saved.has(id)||next.has(id))],
             notes:mergeNotes(oldNotes,notes,latest.notes||[]),
+            personalNotes:mergePersonalNotes(oldPersonalNotes,personalNotes,latest.personalNotes||[]),
             pendingCapsuleDeletes:mergePendingDeletes(oldDeletes,pendingCapsuleDeletes,latest.pendingCapsuleDeletes||[])};
         }
         const retained=new Set(result.bookOrder);

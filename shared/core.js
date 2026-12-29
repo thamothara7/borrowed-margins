@@ -9,6 +9,7 @@ export function seed() {
     books:[],
     reading:{},
     notes:[],
+    personalNotes:[],
     prefs:{size:1,night:false,margin:'medium'},
     name:'',
     bio:'',

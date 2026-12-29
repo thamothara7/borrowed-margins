@@ -72,6 +72,18 @@ function hydrateState(loaded){
   if(isPlaceholderName(next.name))next.name='';
   delete next.usage;
   next.notes=(next.notes||[]).filter(note=>!isSampleNote(note));
+  next.personalNotes=(Array.isArray(next.personalNotes)?next.personalNotes:[])
+    .filter(item=>item && typeof item.id==='string' && item.id && typeof item.bookId==='string' && typeof item.body==='string')
+    .map(item=>({
+      id:item.id,
+      bookId:item.bookId,
+      page:Number.isInteger(item.page)?item.page:0,
+      paragraph:Number.isInteger(item.paragraph)?item.paragraph:0,
+      line:typeof item.line==='string'?item.line:'',
+      body:item.body.slice(0,2000),
+      createdAt:Number(item.createdAt)||Date.now(),
+      updatedAt:Number(item.updatedAt)||Date.now()
+    }));
   const seenDel=new Set();
   next.pendingCapsuleDeletes=(Array.isArray(next.pendingCapsuleDeletes)?next.pendingCapsuleDeletes:[])
     .filter(item=>item && typeof item.id==='string' && item.id)
@@ -390,6 +402,8 @@ function render(){
     authorServer, aiEnabled:ai, cloudEnabled:cloudSupported(), librarySync:libraryEnabled(), notificationCount:shareNotifications.length, account:activeUser(),
     saveStatus, lastSavedAt,
     onSelection:anchor=>compose(anchor),
+    onAddNote:anchor=>composePersonalNote(anchor),
+    onOpenBookNotes:()=>book&&openBookNotes(book),
     onToggleFavorite:(bookId,fav)=>{
       const entry=state.reading[bookId]||={page:0};
       entry.favorite=Boolean(fav);
@@ -550,6 +564,90 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], {type: mime});
 }
 
+let personalDraft=null;
+function composePersonalNote(anchor=null, existing=null){
+  const target=existing||{bookId:anchor.book,page:anchor.page,paragraph:anchor.paragraph??0,line:anchor.line||'',body:''};
+  personalDraft={existingId:existing?.id||null,anchor:target};
+  const isEdit=Boolean(existing);
+  modal(isEdit?'Edit private note':'Add private note',`
+    <div class="compose-private-hint"><strong>Private note</strong><span>Stays only in your reader. Notes cannot be shared.</span></div>
+    ${target.line?`<blockquote class="pinned-quote">${safe(target.line)}</blockquote>`:''}
+    <label for="personal-note-body">Your note</label>
+    <textarea id="personal-note-body" rows="5" maxlength="2000" placeholder="Write a thought just for yourself…">${safe(existing?.body||'')}</textarea>
+    <p class="error" id="warning" role="alert"></p>
+    <div class="end">${isEdit?btn('deletepersonalnote',ico('trash',15)+'Delete','danger',existing.id):''}${btn('close','Cancel')}${btn('savepersonalnote',isEdit?'Save changes':'Save note','primary')}</div>`);
+  const input=$('#personal-note-body');
+  if(input){input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);}
+}
+
+function savePersonalNote(){
+  if(!personalDraft)return;
+  const body=($('#personal-note-body')?.value||'').trim();
+  if(!body)throw Error('Write a note before saving.');
+  const now=Date.now();
+  if(personalDraft.existingId){
+    const target=state.personalNotes.find(x=>x.id===personalDraft.existingId);
+    if(target){target.body=body.slice(0,2000);target.updatedAt=now;}
+    personalDraft=null;
+    save();render();close();tell('Note updated.');
+    return;
+  }
+  const a=personalDraft.anchor;
+  state.personalNotes.push({
+    id:id(),
+    bookId:a.bookId,
+    page:Number.isInteger(a.page)?a.page:0,
+    paragraph:Number.isInteger(a.paragraph)?a.paragraph:0,
+    line:a.line||'',
+    body:body.slice(0,2000),
+    createdAt:now,
+    updatedAt:now
+  });
+  personalDraft=null;
+  save();render();close();tell('Private note saved.');
+}
+
+function openPersonalNote(noteId){
+  const item=(state.personalNotes||[]).find(x=>x.id===noteId);
+  if(!item)return;
+  const b=allBooks().find(x=>x.id===item.bookId);
+  const meta=[b?b.title:null,`Scene ${item.page+1}`,'Private note · cannot be shared'].filter(Boolean).join(' · ');
+  modal('Private note',`
+    <small>${safe(meta)}</small>
+    ${item.line?`<details open><summary>Passage</summary><blockquote>${safe(item.line)}</blockquote></details>`:''}
+    <p class="personal-note-body">${safe(item.body)}</p>
+    <div class="row personal-note-actions">
+      ${btn('editpersonalnote',ico('edit',15)+'Edit','outline fill',item.id)}
+      ${btn('deletepersonalnote',ico('trash',15)+'Delete','danger',item.id)}
+    </div>
+    ${b?btn('jumpnote',`Go to Scene ${item.page+1}`,'textbtn full',`${item.bookId}:${item.page}`):''}
+    ${btn('booknotes','All notes for this book','textbtn full',item.bookId)}`);
+}
+
+function openBookNotes(targetBook){
+  if(!targetBook)return;
+  const list=(state.personalNotes||[])
+    .filter(x=>x.bookId===targetBook.id)
+    .sort((a,b)=>(a.page-b.page)||(a.paragraph-b.paragraph)||(a.createdAt-b.createdAt));
+  modal(`Notes · ${safe(targetBook.title)}`,`
+    <div class="compose-private-hint"><strong>Private to you</strong><span>These notes stay in your reader and are never included when you share this book.</span></div>
+    ${list.length?`<div class="book-notes-list">${list.map(item=>{
+      const excerpt=item.line?(item.line.length>120?item.line.slice(0,120).trimEnd()+'…':item.line):'';
+      return `<article class="book-note-card">
+        <div class="between book-note-head">
+          <button type="button" class="textbtn book-note-scene" data-a="jumpnote" data-v="${safe(`${item.bookId}:${item.page}`)}">Scene ${item.page+1}</button>
+          <div class="row book-note-tools">
+            <button type="button" class="icon" data-a="editpersonalnote" data-v="${safe(item.id)}" aria-label="Edit note">${ico('edit',15)}</button>
+            <button type="button" class="icon" data-a="deletepersonalnote" data-v="${safe(item.id)}" aria-label="Delete note">${ico('trash',15)}</button>
+          </div>
+        </div>
+        ${excerpt?`<small class="book-note-quote">“${safe(excerpt)}”</small>`:''}
+        <p class="book-note-text">${safe(item.body)}</p>
+      </article>`;
+    }).join('')}</div>`:`<p class="muted book-notes-empty">No private notes in this book yet. Select text or click the note icon next to any paragraph to add one.</p>`}
+    <div class="end">${btn('close','Close','outline')}</div>`);
+}
+
 function compose(anchor=null,replyTo=null){
   draft={anchor,replyTo};voice=null;
   const savedDraft=!replyTo?loadDraft():null;
@@ -559,8 +657,8 @@ function compose(anchor=null,replyTo=null){
   const user=activeUser();
   const canCloudSend=Boolean(user && libraryEnabled());
   const parent=replyTo && state.notes.find(n=>n.id===replyTo && n.box==='open');
-  modal(replyTo?'Reply in the margin':'Leave a note',`
-  <p>${replyTo?'Leave a text or voice reply to '+safe(parent?.from || 'the reader')+'’s note.':'Record a voice memory or write a note for a friend to discover while reading.'}</p>
+  modal(replyTo?'Reply in the margin':'Leave a capsule',`
+  <p>${replyTo?'Leave a text or voice reply to '+safe(parent?.from || 'the reader')+'’s capsule.':'Create a voice memory or written capsule to share inside a book or send directly to a friend.'}</p>
   ${parent?.anchor?`<blockquote class="pinned-quote">${safe(parent.anchor.line)}</blockquote>`: ''}
   <label for="sender">Your name</label><input id="sender" value="${safe(defaultName)}" maxlength="40" placeholder="First name or nickname" autocomplete="off">
   ${canCloudSend&&!anchor&&!replyTo?`<label for="capsule-recipient">${replyTo?'Send reply to':'Send to friend’s email (optional)'}</label><input id="capsule-recipient" value="${safe(parent?.senderEmail||'')}" type="email" maxlength="120" placeholder="friend@example.com (delivers to their Capsules inbox)" autocomplete="off">`:''}
@@ -793,20 +891,21 @@ function openNote(k){
   if(n.replyTo && n.box==='open' && !n.replySeen){n.replySeen=true;save();render();}
   const sent=n.box==='outgoing';
   const original=n.replyTo&&state.notes.find(m=>m.id===n.replyTo&&m.box===(sent?'open':'outgoing'));
-  modal((n.replyTo?'Reply':'Note')+' from '+safe(n.from),`
-    <small>${safe(n.where||(sent?'Created on this device':n.replyTo?'In reply to your note':'Discovered'))}</small>
+  modal((n.replyTo?'Reply':'Capsule')+' from '+safe(n.from),`
+    <small>${safe(n.where||(sent?'Created on this device':n.replyTo?'In reply to your capsule':'Discovered'))}</small>
     ${n.anchor?`<details><summary>Pinned passage</summary><blockquote>${safe(n.anchor.line)}</blockquote></details>`:''}
     ${audioHtml(n)}${n.body?`<blockquote>${safe(n.body)}</blockquote>`:''}
-    ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate note to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.body?btn('listennote',ico('sound',16)+'Listen','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div><div id="note-audio"></div></div>`:''}
+    ${ai&&(n.body||n.audio)?`<div class="sarvam-translate-box"><select id="note-target-lang" aria-label="Translate capsule to">${langOptions('en-IN')}</select><div class="sarvam-inline-actions">${n.body?btn('translatenote','Translate text','outline',k):''}${n.body?btn('listennote',ico('sound',16)+'Listen','outline',k):''}${n.audio?btn('translaterecorded',ico('sound',16)+'Translate voice','outline',k):''}</div><div id="note-translation"></div><div id="note-audio"></div></div>`:''}
     ${!n.replyTo?state.notes.map((reply,index)=>reply.replyTo===n.id?btn('view',safe(reply.box==='outgoing'?'Your reply':'Reply from '+reply.from),'outline full',index):'').join(''):''}
-    ${original?`<details><summary>Original note</summary>${original.anchor?`<blockquote>${safe(original.anchor.line)}</blockquote>`:''}${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
+    ${original?`<details><summary>Original capsule</summary>${original.anchor?`<blockquote>${safe(original.anchor.line)}</blockquote>`:''}${audioHtml(original)}<p>${safe(original.body)}</p></details>`:''}
     ${sent&&n.replyTo?(n.delivered?'<p>Reply delivered</p>':`<p>Your reply will return to the original reader’s account.</p>${btn('sendreply','Send reply','primary full',k)}`):''}
     ${sent?`<p>${safe(n.anchor?'Pinned to “'+n.anchor.line+'”':themes[n.theme]||'Reply to a friend')}</p><small>Exported files contain the message in clear text and the recording when present.</small>${btn('export',ico('download')+'Export file',n.replyTo?'outline full':'primary full',k)}
       ${n.anchor&&allBooks().some(b=>b.id===n.anchor.book)?btn('share','Share with book','outline full',n.anchor.book):''}
       ${n.replyTo||state.notes.some(m=>m.id===n.id&&m.box!=='outgoing')?'':btn('try','Try it here','outline full',k)}`:
-    n.replyTo?'':`<p>Leave a reply for the reader who wrote this note.</p>
+    n.replyTo?'':`<p>Leave a reply for the reader who wrote this capsule.</p>
     ${btn('reply',ico('undo')+'Reply in the margin','primary full',k)}
-    ${screen==='reader'&&n.foundOn===page&&n.foundIn===book.id?btn('advance','Continue','textbtn full'):''}`}`)
+    ${screen==='reader'&&n.foundOn===page&&n.foundIn===book.id?btn('advance','Continue','textbtn full'):''}`}
+    ${btn('remove',ico('trash',15)+'Delete capsule','danger full',k)}`)
 }
 
 function download(data, filename){
@@ -1193,6 +1292,43 @@ async function action(a,v,el){
     case 'skipscene':reveal([]);break;
     case 'manual':if(validTheme($('#moment').value))reveal([$('#moment').value]);else warn('Choose a moment or skip.');break;
     case 'view':openNote(Number(v));break;
+    case 'addnote':{
+      const paragraph=Number(v), line=book.scenes[page][paragraph];
+      composePersonalNote(enrichAnchor({book:book.id,page,paragraph,line,start:0,end:line.length},book));break
+    }
+    case 'savepersonalnote':savePersonalNote();break;
+    case 'viewpersonalnote':openPersonalNote(v);break;
+    case 'editpersonalnote':{
+      const existing=(state.personalNotes||[]).find(x=>x.id===v);
+      if(existing)composePersonalNote(null,existing);
+      break;
+    }
+    case 'deletepersonalnote':{
+      if(!confirm('Delete this private note?'))break;
+      const target=(state.personalNotes||[]).find(x=>x.id===v);
+      state.personalNotes=(state.personalNotes||[]).filter(x=>x.id!==v);
+      save();render();
+      if(dlg.open && $('.book-notes-list') && target){
+        const tb=allBooks().find(x=>x.id===target.bookId);
+        if(tb)openBookNotes(tb);else close();
+      }else{
+        close();
+      }
+      tell('Private note deleted.');
+      break;
+    }
+    case 'booknotes':{
+      const tb=allBooks().find(x=>x.id===v)||book;
+      if(tb)openBookNotes(tb);
+      break;
+    }
+    case 'jumpnote':{
+      const [bookId,pageStr]=String(v).split(':');
+      const targetBook=allBooks().find(x=>x.id===bookId);
+      const targetPage=Math.max(0,Math.floor(Number(pageStr)||0));
+      if(targetBook){close();startRead(targetBook,targetPage);}
+      break;
+    }
     case 'pin':{
       const paragraph=Number(v), line=book.scenes[page][paragraph];
       compose(enrichAnchor({book:book.id,page,paragraph,line,start:0,end:line.length},book));break
@@ -1309,14 +1445,16 @@ async function action(a,v,el){
       const delBox=removed?.box==='outgoing'?'out':'in';
       if(needsCloudDelete)queueCapsuleDelete(removed);
       save();render();
+      if(dlg.open)close();
       if(needsCloudDelete && u && libraryEnabled()){
         deleteCloudCapsule(u.provider,removed.id).then(()=>{
           unqueueCapsuleDelete(removed.id,delBox);
           save();
         }).catch(()=>{});
       }
+      tell('Capsule deleted.');
     }break;
-    case 'reset':if(confirm('Permanently erase all your notes, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save({reset:true});book=null;draft=null;voice=null;go('shelf')}break;
+    case 'reset':if(confirm('Permanently erase all your notes, capsules, stories and progress from this browser?')){state={...hydrateState(null),rev:state.rev,walkthroughDone:true};save({reset:true});book=null;draft=null;personalDraft=null;voice=null;go('shelf')}break;
   }
 }
 
