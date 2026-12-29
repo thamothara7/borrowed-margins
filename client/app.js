@@ -728,10 +728,8 @@ async function seal(){
       .catch(()=>tell('Saved locally. Will sync to your account when online.'));
   }
   const k=state.notes.length-1;draft=null;render();
-  modal(n.replyTo?'Reply sent':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${n.replyTo?'Your reply has been delivered to the original reader’s Capsules inbox.' : cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent. Share it privately using a link or exported file.'}</p>
-    ${n.replyTo?'':'<p class="muted">Anyone with the file can access its contents. Only share with someone you trust.</p>'}
-    ${n.replyTo?'':btn('export',ico('download')+'Export capsule','primary full',k)}
-    ${n.anchor?btn('share',ico('upload')+'Share with book','outline full',n.anchor.book):''}
+  modal(n.replyTo?'Reply sent':(recipientEmail?'Capsule sent':'Capsule sealed'),`<p>${n.replyTo?'Your reply has been delivered to the original reader’s Capsules inbox.' : cloudSync?(recipientEmail?`Saved to your account and sent to <b>${safe(recipientEmail)}</b>. They will see it in their Capsules tab when they sign in.`:'Saved to your browser and synced to your account.'):'Saved under Created. No message has been sent yet.'}</p>
+    ${n.anchor?btn('share',ico('upload')+'Share with book','primary full',n.anchor.book):''}
     ${n.replyTo?'':btn('try','Try it here','outline full',k)}${btn('close','Done','textbtn full')}`)
 }
 
